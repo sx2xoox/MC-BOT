@@ -111,8 +111,8 @@ test('원목 분류', () => {
 test('네더에 들어가기 전에 식량을 채운다', () => {
   const m = mem({ foodSecured: true })
   const s = (food: number, extra: Partial<Snapshot> = {}): Snapshot => ({ ...snap({ ...STONE, iron_pickaxe: 1, obsidian: 10, cooked_beef: food }), route: 'speedrun', night: false, dimension: 'overworld', ...extra })
-  assert.equal(isStageDone('GET_FOOD', s(5), m), false)
-  assert.equal(isStageDone('GET_FOOD', s(6), m), true)
+  assert.equal(isStageDone('GET_FOOD', s(7), m), false)
+  assert.equal(isStageDone('GET_FOOD', s(8), m), true)
   assert.equal(isStageDone('GET_FOOD', s(2, { night: true }), m), true) // 밤에는 사냥하지 않는다
   assert.equal(isStageDone('GET_FOOD', s(1), mem({ foodSecured: true, obsidianPlaced: 4 })), true) // 짓던 포탈은 마저 짓는다
 })
