@@ -30,6 +30,8 @@ npm install && npm start
 
 ## 로컬 서버로 테스트하기
 
+맥이라면 서버와 봇을 한 번에 준비해 주는 [맥용 패키지](mac/README.md)를 쓰세요. 직접 준비하려면 아래를 따릅니다.
+
 ### 바닐라
 
 1. [공식 다운로드 페이지](https://www.minecraft.net/download/server)에서 `server.jar`를 받아 빈 폴더에 둡니다. 1.21.x는 Java 21이 필요합니다.

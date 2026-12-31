@@ -1,0 +1,42 @@
+#!/bin/bash
+# 로컬 전용 마인크래프트 1.21.4 서버
+. "$(dirname "$0")/common.sh"
+
+JAR_SHA1=4707d00eb834b446575d89a61a11b5d548d8c001
+JAVA_BASE="https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2"
+if [ "$CPU" = arm ]; then
+  JAVA_FILE=OpenJDK21U-jre_aarch64_mac_hotspot_21.0.13.1_2.tar.gz
+  JAVA_SHA=848feb1906c7de79de4f8391636042193fbd46eff86e26299506c4656f62c260
+else
+  JAVA_FILE=OpenJDK21U-jre_x64_mac_hotspot_21.0.13.1_2.tar.gz
+  JAVA_SHA=10cee6ba4cd83fd4613a3f0bb3ef9dddd68c68d5f3ccfcc7e456707c9e1eafe0
+fi
+
+mkdir -p "$SERVER_DIR"
+if ! grep -qs '^eula=true' "$SERVER_DIR/eula.txt"; then
+  echo "서버를 켜려면 마인크래프트 EULA에 동의해야 합니다: https://aka.ms/MinecraftEULA"
+  printf "읽고 동의하면 yes 를 입력하세요: "
+  read -r answer || answer=
+  [ "$answer" = yes ] || die "동의하지 않아 종료합니다."
+  echo "eula=true" > "$SERVER_DIR/eula.txt"
+fi
+
+install_runtime java "$JAVA_BASE/$JAVA_FILE" "$JAVA_SHA"
+[ -f "$SERVER_DIR/server-1.21.4.jar" ] || download "서버 1.21.4" \
+  "https://piston-data.mojang.com/v1/objects/$JAR_SHA1/server.jar" 1 "$JAR_SHA1" "$SERVER_DIR/server-1.21.4.jar"
+
+# server-ip: 닉네임을 사칭할 수 있는 오프라인 모드이므로 이 맥에서만 접속되게 한다
+[ -f "$SERVER_DIR/server.properties" ] || cat > "$SERVER_DIR/server.properties" <<'P'
+server-ip=127.0.0.1
+server-port=25565
+online-mode=false
+spawn-protection=0
+difficulty=normal
+gamemode=survival
+motd=MC-BOT
+P
+
+echo
+echo "서버를 켭니다. 'Done' 이 나오면 준비 완료입니다. 끌 때는 이 창에 stop 을 입력하세요."
+cd "$SERVER_DIR"
+exec "$RUNTIME_DIR/java/Contents/Home/bin/java" -Xmx2G -jar server-1.21.4.jar nogui
