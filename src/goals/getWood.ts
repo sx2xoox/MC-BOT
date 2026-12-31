@@ -22,7 +22,7 @@ export async function getWood(ctx: Ctx) {
   const logs = Object.keys(bot.registry.blocksByName).filter(isLog)
   while (logCount(snapshot(bot)) < target) {
     // 높은 곳의 원목은 발판이 필요해 경로 계산만 낭비하므로, 땅에서 손이 닿는 것만 캔다
-    const log = findBlocks(ctx, logs, 64, (p) => heightAboveGround(ctx, p) <= 5)[0]
+    const log = findBlocks(ctx, logs, 64, (p) => !ctx.memory.dangerous(p) && heightAboveGround(ctx, p) <= 5)[0]
     if (log) await attempt(collect(ctx, log))
     else await explore(ctx)
   }

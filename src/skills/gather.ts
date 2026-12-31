@@ -80,7 +80,7 @@ export async function gatherStone(ctx: Ctx, target: number) {
   const enough = () => stoneCount(snapshot(bot)) >= target
   for (let fails = 0; !enough() && fails < 4;) {
     if (isNight(bot) || !reachesSky(bot)) break
-    const p = findBlocks(ctx, STONE_BLOCKS, 40, (q) => exposed(bot, q) && safeToOpen(ctx, q) && Math.abs(q.y - bot.entity.position.y) < 20)[0]
+    const p = findBlocks(ctx, STONE_BLOCKS, 40, (q) => !memory.dangerous(q) && exposed(bot, q) && safeToOpen(ctx, q) && Math.abs(q.y - bot.entity.position.y) < 20)[0]
     if (!p || distance(bot, p) > 36) break
     if (!(await attempt(collect(ctx, p)))) fails++
   }
