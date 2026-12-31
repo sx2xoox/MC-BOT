@@ -75,7 +75,11 @@ export async function tunnelTo(ctx: Ctx, pos: Vec3, range = 2, opts: TunnelOptio
 /** 고정 방향으로 전진(필요하면 하강/상승)한다. 막히면 방향을 90도 튼다. */
 export async function tunnelAlong(ctx: Ctx, steps: number, dyFor: () => -1 | 0 | 1, onStep: () => Promise<boolean> | boolean) {
   const { memory } = ctx
+  const hasPickaxe = () => ctx.bot.inventory.items().some((i) => i.name.endsWith('_pickaxe'))
+  const started = hasPickaxe()
   for (let i = 0; i < steps; i++) {
+    // 맨손으로는 돌 한 칸에 7초가 넘게 걸린다. 도중에 부러졌으면 멈추고 도구 단계로 돌아가 새로 만든다
+    if (started && !hasPickaxe()) throw new SkillFailed('곡괭이가 부러짐')
     const dy = dyFor()
     const advance = async (options: (-1 | 0 | 1)[]) => {
       for (const turn of [0, 1, 3, 2]) {

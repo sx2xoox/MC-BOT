@@ -108,6 +108,7 @@ export const diamondDepth = (bot: Bot) => ((bot.game as { minY?: number }).minY 
 const SCULK_RADIUS = 20
 const ORE_RADIUS = 48
 const MAX_COAL = 16
+const NIGHT_ORE_TOP = 56
 
 /** 원하는 광석을 한 번 찾아 캔다: 노출 광석 → depth 높이까지 계단 굴착 → 가지치기 굴착 */
 export async function huntOre(ctx: Ctx, names: string[], done: () => boolean, depth = IRON_Y) {
@@ -124,7 +125,8 @@ export async function huntOre(ctx: Ctx, names: string[], done: () => boolean, de
   const reachable = (p: Vec3) => {
     if (memory.dangerous(p) || shriekers.some((q) => q.distanceTo(p) < SCULK_RADIUS)) return false
     if (!config.mineHiddenOres && !exposed(bot, p)) return false
-    return !night || p.y < bot.entity.position.y + 4 // 밤에는 지상으로 올라가지 않는다
+    // 밤에는 지상으로 올라가지 않는다. 지표 근처 광석을 노리면 천장을 뚫고 나왔다가 다시 숨기를 되풀이한다
+    return !night || p.y < Math.min(bot.entity.position.y + 4, NIGHT_ORE_TOP)
   }
   const ore = findBlocks(ctx, names, ORE_RADIUS, reachable)[0]
   if (ore) {

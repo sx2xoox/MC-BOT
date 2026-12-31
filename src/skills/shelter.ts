@@ -18,20 +18,27 @@ async function goToGround(ctx: Ctx) {
   if (p) await goTo(ctx, new goals.GoalBlock(p.x, p.y + 1, p.z), 30_000)
 }
 
+/** 발밑을 파서 곧장 내려간다. 아래가 물·용암이거나 maxFall칸보다 깊은 빈 곳이면 멈춘다. */
+export async function sinkDown(ctx: Ctx, depth: number, stop: () => boolean = () => false, maxFall = 0) {
+  const { bot } = ctx
+  for (let i = 0; i < depth && !stop(); i++) {
+    const below = feet(bot).offset(0, -1, 0)
+    let fall = 0
+    while (fall < maxFall && isAir(at(bot, below.offset(0, -1 - fall, 0)))) fall++
+    if (!isSolid(at(bot, below.offset(0, -1 - fall, 0))) || !safeToOpen(ctx, below)) break
+    if (!(await attempt(dig(ctx, below)))) break
+    for (let t = 0; t < 20 && feet(bot).y > below.y - fall; t++) await ctx.sleep(50)
+    await attempt(pickup(ctx, 1.5, undefined, 600))
+  }
+}
+
 /** 발밑을 3칸 파고 들어가 위를 막는다. 이미 굴 안이면 뚫린 곳만 막는다. */
 export async function bunker(ctx: Ctx) {
   const { bot } = ctx
   if (isEnclosed(bot)) return
   if (reachesSky(bot) && !GROUND.test(at(bot, feet(bot).offset(0, -1, 0))?.name ?? '')) await attempt(goToGround(ctx))
   await attempt(stepTo(ctx, feet(bot)))
-  for (let i = 0; i < 3 && reachesSky(bot); i++) {
-    const below = feet(bot).offset(0, -1, 0)
-    const under = at(bot, below.offset(0, -1, 0))
-    if (!isSolid(under) || !safeToOpen(ctx, below)) break // 아래가 동굴·물이면 여기서 멈추고 주변을 막는다
-    if (!(await attempt(dig(ctx, below)))) break
-    for (let t = 0; t < 20 && feet(bot).y > below.y; t++) await ctx.sleep(50)
-    await attempt(pickup(ctx, 1.5, undefined, 600))
-  }
+  await sinkDown(ctx, 3, () => !reachesSky(bot))
   if (!fillerCount(bot)) await gatherFiller(ctx)
   if (!(await sealSelf(ctx))) {
     await ctx.sleep(500) // 막을 수 없는 자리에서 헛돌지 않게

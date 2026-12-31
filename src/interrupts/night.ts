@@ -2,15 +2,17 @@ import type { Interrupt } from '../core/engine.ts'
 import { nextStage, worksUnderground } from '../core/planner.ts'
 import { attempt, type Ctx } from '../core/context.ts'
 import { snapshot } from '../skills/inventory.ts'
-import { bunker, canUseBed, sleepInBed, waitInside } from '../skills/shelter.ts'
+import { bunker, canUseBed, sinkDown, sleepInBed, waitInside } from '../skills/shelter.ts'
 import { explore } from '../skills/move.ts'
-import { isNight, reachesSky } from '../skills/world.ts'
+import { isEnclosed, isNight, reachesSky } from '../skills/world.ts'
 
 /** 지금 단계가 굴 안에서도 계속할 수 있는 일인가 */
 const canKeepDigging = ({ bot, memory }: Ctx) => {
   const s = snapshot(bot)
   return worksUnderground(nextStage(s, memory, memory.deferredStages()), s)
 }
+
+let exposures: number[] = []
 
 /**
  * 밤이 되면: 침대 → 자고 넘김. 없으면 벙커.
@@ -22,13 +24,20 @@ export const night: Interrupt = {
   should: (ctx) => isNight(ctx.bot) && (reachesSky(ctx.bot) || !canKeepDigging(ctx)),
   async run(ctx) {
     const { bot } = ctx
+    const hid = reachesSky(bot) && !isEnclosed(bot)
     if (reachesSky(bot)) {
       if (canUseBed(ctx) && await sleepInBed(ctx)) return
       if (bot.entity.isInWater) await explore(ctx)
       // 막을 블록도 팔 땅도 없는 곳이면 자리를 옮겨 다시 시도한다
       if (!(await attempt(bunker(ctx)))) { await explore(ctx); return }
     }
-    if (canKeepDigging(ctx)) return
+    if (canKeepDigging(ctx)) {
+      // 비탈의 지표 바로 밑에서는 옆으로 한 칸만 파도 하늘이 열려 숨고 뚫기를 밤새 되풀이한다
+      const now = Date.now()
+      exposures = [...exposures.filter((t) => now - t < 30_000), ...(hid ? [now] : [])]
+      if (hid && exposures.length >= 2) await sinkDown(ctx, 5, undefined, 3)
+      return
+    }
     await waitInside(ctx, () => !isNight(bot) || canKeepDigging(ctx))
   },
 }
