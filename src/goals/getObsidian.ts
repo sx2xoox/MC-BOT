@@ -53,7 +53,9 @@ async function mineObsidian(ctx: Ctx, p: Vec3) {
   if (memory.floodStand && (submerged() || !inReach(ctx, p))) await attempt(goTo(ctx, new goals.GoalBlock(memory.floodStand.x, memory.floodStand.y, memory.floodStand.z), 8000, 'combat'))
   const dry = submerged() && nearestStandable(bot, 8)
   if (dry) await swimTo(ctx, dry)
-  if (!inReach(ctx, p)) await attempt(goTo(ctx, new goals.GoalNear(p.x, p.y, p.z, 2), 10_000, 'combat'))
+  for (const mode of ['combat', 'travel'] as const) { // 막혀 있으면 어쩔 수 없이 파거나 놓으며 간다
+    if (!inReach(ctx, p)) await attempt(goTo(ctx, new goals.GoalNear(p.x, p.y, p.z, 2), 10_000, mode))
+  }
   if (!inReach(ctx, p)) throw new SkillFailed('흑요석에 손이 닿지 않음')
   bot.clearControlStates() // 길찾기가 물에서 누르던 점프가 남아 있으면 계속 떠 있게 된다
   // 물살에 떠 있는 채로 캐기 시작하면 공중 채굴로 계산돼 5배 느리다

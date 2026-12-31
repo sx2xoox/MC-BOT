@@ -38,8 +38,12 @@ export async function fillBucket(ctx: Ctx): Promise<boolean> {
     // 걸어서 못 가는 동굴 물이면 벽을 뚫고 간다
     if (!(await approachOre(ctx, water, false))) throw new SkillFailed('물에 접근하지 못함')
     // 서버는 시선이 벽에 막히면 물을 떠 주지 않으므로, 눈에서 곧게 보이는 물을 고른다
-    const eye = bot.entity.position.offset(0, 1.62, 0)
-    const target = findBlocks(ctx, ['water'], 6, (p) => isSource(ctx, p, 'water') && inReach(ctx, p) && clearLine(bot, eye, center(p)))[0]
+    const inSight = () => {
+      const eye = bot.entity.position.offset(0, 1.62, 0)
+      return findBlocks(ctx, ['water'], 6, (p) => isSource(ctx, p, 'water') && inReach(ctx, p) && clearLine(bot, eye, center(p)))[0]
+    }
+    let target = inSight()
+    if (!target && await attempt(goTo(ctx, new goals.GoalBlock(water.x, water.y, water.z), 8000, 'combat'))) target = inSight() // 물속에 들어가 발밑에서 뜬다
     if (!target) throw new SkillFailed('물이 가려져 있음')
     await useBucket(ctx, 'bucket', center(target), () => count(bot, 'water_bucket') > 0)
   } catch (err) {

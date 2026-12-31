@@ -123,6 +123,14 @@ export function nearestStandable(bot: Bot, radius: number, accept: (p: Vec3) => 
   return best
 }
 
+/** target 쪽으로 한 걸음 직진하면 용암에 빠지는가 */
+export function lavaAhead(bot: Bot, target: Vec3): boolean {
+  const ahead = target.minus(bot.entity.position)
+  ahead.y = 0
+  const next = bot.entity.position.plus(ahead.scaled(1 / Math.max(1, ahead.norm()))).floored()
+  return [0, -1, -2].some((y) => isLava(at(bot, next.offset(0, y, 0))))
+}
+
 /** 물에 잠긴 구덩이에서는 길찾기가 잘 안 풀리므로 뭍을 보고 점프하며 직진한다. */
 export async function swimTo(ctx: Ctx, shore: Vec3, maxMs = 4000): Promise<boolean> {
   const { bot } = ctx
@@ -130,10 +138,7 @@ export async function swimTo(ctx: Ctx, shore: Vec3, maxMs = 4000): Promise<boole
   const there = () => bot.entity.onGround && !isLiquid(at(bot, feet(bot))) && bot.entity.position.distanceTo(shore.offset(0.5, 0, 0.5)) < 1.5
   try {
     while (Date.now() < end && !there()) {
-      const ahead = shore.offset(0.5, 0, 0.5).minus(bot.entity.position)
-      ahead.y = 0
-      const next = bot.entity.position.plus(ahead.scaled(1 / Math.max(1, ahead.norm()))).floored()
-      if ([0, -1, -2].some((y) => isLava(at(bot, next.offset(0, y, 0))))) return false
+      if (lavaAhead(bot, shore.offset(0.5, 0, 0.5))) return false
       await bot.lookAt(shore.offset(0.5, 1.6, 0.5), true)
       bot.setControlState('jump', true)
       bot.setControlState('forward', true)

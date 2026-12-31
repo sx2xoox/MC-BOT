@@ -1,9 +1,10 @@
-import type { Vec3 } from 'vec3'
+import type { Bot } from 'mineflayer'
+import { Vec3 } from 'vec3'
 import type { Interrupt } from '../core/engine.ts'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { dig, placeFiller } from '../skills/blocks.ts'
 import { explore, goNear, goTo, goals, nearestStandable, stepTo, swimTo } from '../skills/move.ts'
-import { DIRS, HARMFUL, at, clearLine, feet, isAir, isLava, isLiquid, isSolid, touchesLava } from '../skills/world.ts'
+import { DIRS, HARMFUL, at, feet, isAir, isLava, isLiquid, isSolid, touchesLava } from '../skills/world.ts'
 
 const head = (ctx: Ctx) => feet(ctx.bot).offset(0, 1, 0)
 const falling = (name = '') => /sand|gravel|concrete_powder/.test(name)
@@ -45,12 +46,12 @@ export const lava: Interrupt = {
 async function escapeLava(ctx: Ctx) {
   const { bot } = ctx
   const started = Date.now()
-  const out = () => { const f = feet(bot); return bot.entity.onGround && ![f, f.offset(0, -1, 0)].some((p) => isLava(at(bot, p))) }
-  let nextFill = started + 700
+  // 점프를 누르고 있어 onGround는 믿을 수 없다(물속이면 영원히 false). 발밑이 단단한 블록이면 나온 것이다
+  const out = () => { const f = feet(bot); return !isLava(at(bot, f)) && (isSolid(at(bot, f.offset(0, -1, 0))) || at(bot, f)?.name === 'water') }
+  let nextFill = started + 300
   try {
     while (Date.now() - started < 12_000 && !out()) {
-      const eye = bot.entity.position.offset(0, 1.62, 0)
-      const shore = nearestStandable(bot, 6, (p) => clearLine(bot, eye, p.offset(0.5, 1.2, 0.5))) ?? nearestStandable(bot, 6)
+      const shore = lavaRefuge(bot)
       if (shore) await bot.lookAt(shore.offset(0.5, 1.6, 0.5), true)
       bot.setControlState('jump', true)
       bot.setControlState('forward', !!shore)
@@ -59,17 +60,45 @@ async function escapeLava(ctx: Ctx) {
       if (Date.now() < nextFill) continue
       nextFill = Date.now() + 300
       const f = feet(bot)
-      const ahead = shore ? DIRS.reduce((a, b) => (shore.minus(f).dot(b) > shore.minus(f).dot(a) ? b : a)) : DIRS[0]
-      const cells = [f.offset(0, -1, 0), f.plus(ahead).offset(0, -1, 0), f.plus(ahead)]
-      const hole = cells.find((p) => isLava(at(bot, p)))
+      const pos = bot.entity.position
+      // 올라설 곳이 없으면(벽이 두 칸) 몸이 닿지 않는 옆 용암 칸을 메워 발판으로 삼는다
+      const beside = DIRS.filter((d) => pos.minus(f.offset(0.5, 0, 0.5)).dot(d) <= 0.2).map((d) => f.plus(d))
+      const ahead = shore && DIRS.reduce((a, b) => (shore.minus(f).dot(b) > shore.minus(f).dot(a) ? b : a))
+      const cells = [f.offset(0, -1, 0), ...(ahead ? [f.plus(ahead).offset(0, -1, 0), f.plus(ahead)] : []), ...beside]
+      const hole = cells.find((p) => isLava(at(bot, p)) && !isSolid(at(bot, p.offset(0, 1, 0))))
       if (hole) await attempt(ctx.guard(placeFiller(ctx, hole), 800, '용암 메우기'))
     }
-  } finally { bot.clearControlStates() }
+  } finally { bot.clearControlStates(); ctx.progress() }
   if (!out()) throw new SkillFailed('용암에서 나오지 못함')
   // 메운 블록 위는 여전히 용암 한가운데이므로 뭍까지 건너간다
   const nearLava = (p: Vec3) => [-1, 0, 1].some((x) => [-1, 0, 1].some((z) => isLava(at(bot, p.offset(x, -1, z)))))
   const dry = nearestStandable(bot, 16, (p) => !nearLava(p))
   if (dry) await attempt(goTo(ctx, new goals.GoalBlock(dry.x, dry.y, dry.z), 15_000))
+}
+
+/** 용암에서 헤엄쳐 곧장 올라설 수 있는 가장 가까운 칸. 물은 불까지 꺼 주므로 좋은 피난처다. */
+export function lavaRefuge(bot: Bot): Vec3 | null {
+  const f = feet(bot)
+  let best: Vec3 | null = null
+  let bestCost = Infinity
+  for (let x = -6; x <= 6; x++) for (let z = -6; z <= 6; z++) for (let y = -1; y <= 1; y++) {
+    const p = f.offset(x, y, z)
+    const cost = Math.hypot(x, z) + Math.max(0, y)
+    if (cost >= bestCost || (!x && !z)) continue
+    const wet = at(bot, p)?.name === 'water'
+    const below = at(bot, p.offset(0, -1, 0))
+    if (!(wet || (isSolid(below) && isAir(at(bot, p)))) || isLava(below) || isSolid(at(bot, p.offset(0, 1, 0)))) continue
+    // 가는 길의 몸 높이가 벽으로 막혀 있으면 못 간다
+    const steps = Math.ceil(Math.hypot(x, z) * 2)
+    const top = Math.max(f.y, p.y)
+    let open = !isSolid(at(bot, new Vec3(f.x, top + 1, f.z)))
+    for (let i = 1; i < steps && open; i++) {
+      const c = new Vec3(f.x + 0.5 + x * i / steps, top, f.z + 0.5 + z * i / steps).floored()
+      open = !isSolid(at(bot, c)) && !isSolid(at(bot, c.offset(0, 1, 0)))
+    }
+    if (open) { best = p; bestCost = cost }
+  }
+  return best
 }
 
 /** 산소 부족 → 위로 헤엄친 뒤 뭍으로 */
