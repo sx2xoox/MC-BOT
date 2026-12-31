@@ -13,7 +13,7 @@ import type { RunLogger } from './ops/logger.ts'
 import { attachTracker } from './ops/tracker.ts'
 import { fixPickaxeBlocks } from './skills/blocks.ts'
 import { setRoute, snapshot } from './skills/inventory.ts'
-import { attachPathWatchdog, createMovements } from './skills/move.ts'
+import { attachEdgeGuard, attachPathWatchdog, createMovements } from './skills/move.ts'
 
 fixCollisions()
 
@@ -70,7 +70,8 @@ export function startSession(config: Config, log: RunLogger, memory: Memory, sta
       log.event('status', { hp: bot.health, food: bot.food, pos: bot.entity.position.floored(), task: engine!.currentName, items }, `${now} | ${have}`)
     }, 30_000)
     const stopWatchdog = attachPathWatchdog(bot)
-    await engine.run().finally(() => { clearInterval(heartbeat); stopWatchdog() })
+    const stopEdgeGuard = attachEdgeGuard(bot)
+    await engine.run().finally(() => { clearInterval(heartbeat); stopWatchdog(); stopEdgeGuard() })
   }
   bot.once('spawn', () => {
     play().catch((err: Error) => {

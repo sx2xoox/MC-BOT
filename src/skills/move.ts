@@ -141,6 +141,28 @@ export function cliffAhead(block: (p: Vec3) => Block | null, from: Vec3, to: Vec
   return true
 }
 
+/**
+ * 무엇을 하던 중이든 4칸 넘는 낭떠러지로 걸어 나가려 하면 웅크린다. 웅크리면 가장자리에서 멈춘다.
+ * 길찾기는 3칸 넘게 뛰어내리지 않으므로 정상 이동에는 걸리지 않는다.
+ */
+export function attachEdgeGuard(bot: Bot): () => void {
+  let held = false
+  const tick = () => {
+    const e = bot.entity
+    if (!e) return
+    const key = (name: 'forward' | 'back' | 'left' | 'right') => (bot.getControlState(name) ? 1 : 0)
+    const ahead = key('forward') - key('back'), side = key('right') - key('left')
+    const sin = Math.sin(e.yaw), cos = Math.cos(e.yaw)
+    // 가장자리에 멈춰 선 순간 웅크리기를 풀면 다시 밀려 나가므로, 속도와 함께 누르고 있는 방향도 본다
+    const ways = [new Vec3(e.velocity.x, 0, e.velocity.z), new Vec3(side * cos - ahead * sin, 0, -side * sin - ahead * cos)]
+    const risky = e.onGround && ways.some((v) => v.norm() > 0.02 && cliffAhead((p) => at(bot, p), e.position, e.position.plus(v.scaled(1 / v.norm()))))
+    if (risky) { held = true; bot.setControlState('sneak', true) }
+    else if (held && e.onGround) { held = false; bot.setControlState('sneak', false) }
+  }
+  bot.on('physicsTick', tick)
+  return () => { bot.removeListener('physicsTick', tick) }
+}
+
 export async function stepTo(ctx: Ctx, cell: Vec3, tolerance = 0.3) {
   const { bot } = ctx
   const target = cell.offset(0.5, 0, 0.5)
