@@ -3,7 +3,7 @@ import type { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { FILLER_BLOCKS } from '../core/items.ts'
 import { equip, equipToolFor, find } from './inventory.ts'
-import { lavaAhead, goals, goTo, centerOn } from './move.ts'
+import { cliffAhead, lavaAhead, goals, goTo, centerOn } from './move.ts'
 import { FACES, at, center, feet, isAir, isLava, isLiquid, isSolid, openings, touchesLava, touchesLiquid } from './world.ts'
 
 const REACH = 4.4
@@ -110,7 +110,7 @@ export async function pickup(ctx: Ctx, radius = 6, match: (name: string) => bool
       const end = Date.now() + 1200
       while (bot.entities[drop.id] && Date.now() < end) {
         const away = bot.entity.position.distanceTo(drop.position)
-        if (lavaAhead(bot, drop.position)) break
+        if (lavaAhead(bot, drop.position) || cliffAhead((c) => at(bot, c), bot.entity.position, drop.position)) break
         if (away > 0.8 && Math.abs(drop.position.y - bot.entity.position.y) < 1.2) {
           await bot.lookAt(drop.position.offset(0, bot.entity.height, 0), true)
           bot.setControlState('forward', true)

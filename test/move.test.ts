@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Vec3 } from 'vec3'
-import { cornerSafeAim, safeToBuild } from '../src/skills/move.ts'
+import { cliffAhead, cornerSafeAim, safeToBuild } from '../src/skills/move.ts'
 
 /** y<64는 땅, 그 위는 허공. solid로 추가 블록을 놓는다 */
 const world = (solid: (p: Vec3) => boolean = () => false) => (p: Vec3) => {
@@ -34,4 +34,11 @@ test('칸 가장자리에 있으면 꺾기 전에 가운데로 먼저 붙는다'
 test('용암 위로는 다리를 놓지 않는다', () => {
   const pool = (p: Vec3) => (p.y === 63 && p.x > 0 ? { name: 'lava', boundingBox: 'empty' } as never : world()(p))
   assert.equal(safeToBuild(pool, new Vec3(0, 64, 0), new Vec3(1, 64, 0)), false)
+})
+test('낭떠러지로는 곧장 걸어가지 않는다', () => {
+  const edge = (drop: number) => (p: Vec3) => { const hard = p.y < (p.x < 1 ? 64 : 64 - drop); return { name: hard ? 'stone' : 'air', boundingBox: hard ? 'block' : 'empty' } as never }
+  const from = new Vec3(0.6, 64, 0.5), to = new Vec3(1.8, 64, 0.5)
+  assert.equal(cliffAhead(edge(30), from, to), true)
+  assert.equal(cliffAhead(edge(2), from, to), false)
+  assert.equal(cliffAhead(edge(30), from, new Vec3(0.2, 64, 0.5)), false)
 })

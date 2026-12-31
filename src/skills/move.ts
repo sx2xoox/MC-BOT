@@ -93,6 +93,8 @@ export function attachPathWatchdog(bot: Bot): () => void {
     const right = mid.x * Math.cos(bot.entity.yaw) - mid.z * Math.sin(bot.entity.yaw)
     side = Math.abs(right) > 0.15 ? (right > 0 ? 'right' : 'left') : side === 'left' ? 'right' : 'left'
     const strafe = side
+    const sign = strafe === 'right' ? 1 : -1
+    if (cliffAhead((p) => at(bot, p), pos, pos.offset(Math.cos(bot.entity.yaw) * sign, 0, -Math.sin(bot.entity.yaw) * sign))) return
     bot.setControlState(strafe, true)
     setTimeout(() => bot.setControlState(strafe, false), 700)
   }
@@ -125,6 +127,20 @@ export const goNear = (ctx: Ctx, p: Vec3, range: number, timeoutMs?: number) =>
 export const distance = (bot: Bot, p: Vec3) => bot.entity.position.distanceTo(p)
 
 /** 인접 칸으로 직접 걸어간다(1칸 오르내림 포함). 좁은 굴에서는 pathfinder보다 빠르고 예측 가능하다. tolerance는 칸 중앙과의 허용 오차. */
+/** to 쪽으로 곧장 걸으면 곧 디딜 곳 없는 낭떠러지(4칸 이상)인가. 길찾기를 거치지 않는 걸음에서 쓴다. */
+export function cliffAhead(block: (p: Vec3) => Block | null, from: Vec3, to: Vec3): boolean {
+  const way = to.minus(from)
+  way.y = 0
+  const len = way.norm()
+  if (len < 0.05) return false
+  const p = from.plus(way.scaled(Math.min(1, 0.7 / len)))
+  for (let d = 0; d <= MAX_BUILD_DROP; d++) {
+    const b = block(new Vec3(p.x, p.y + 0.01 - d, p.z).floored())
+    if (!b || isSolid(b) || isLiquid(b)) return false
+  }
+  return true
+}
+
 export async function stepTo(ctx: Ctx, cell: Vec3, tolerance = 0.3) {
   const { bot } = ctx
   const target = cell.offset(0.5, 0, 0.5)
