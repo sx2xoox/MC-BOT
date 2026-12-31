@@ -50,6 +50,12 @@ export function threats(bot: Bot, scale = 1): Entity[] {
     })
     .sort((a, b) => danger(bot, a) - danger(bot, b))
 }
+/** 부풀기 시작한 크리퍼. 1.5초 뒤 터지는데, 방패를 들고 마주 보면 피해가 0이고 등지고 있으면 흉갑을 입고도 17이다. */
+const BLAST_RANGE = 7
+const swelling = (bot: Bot) => Object.values(bot.entities)
+  .filter((e) => e.name === 'creeper' && e.isValid && (e.metadata as unknown[])?.[16] === 1 && dist(bot, e) < BLAST_RANGE)
+  .sort((a, b) => dist(bot, a) - dist(bot, b))[0] as Entity | undefined
+
 /** 가까울수록, 크리퍼일수록 먼저 상대한다. */
 const danger = (bot: Bot, e: Entity) => dist(bot, e) - (e.name === 'creeper' ? 4 : 0)
 
@@ -77,12 +83,20 @@ export async function defend(ctx: Ctx) {
     chasing = e.id
   }
 
-  await equipWeapon(ctx)
+  if (!swelling(bot)) await equipWeapon(ctx)
   const started = Date.now()
   try {
     while (Date.now() - started < 30_000) {
       ctx.check()
       ctx.progress()
+      const bomb = hasShield(bot) && swelling(bot)
+      if (bomb) {
+        stopChase(); shield(true)
+        bot.setControlState('back', false)
+        await bot.lookAt(bomb.position.offset(0, 1, 0), true)
+        await ctx.sleep(50)
+        continue
+      }
       const list = threats(bot, 1.25)
       const foe = list[0]
       if (!foe) return
