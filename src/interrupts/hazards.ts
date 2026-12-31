@@ -12,6 +12,9 @@ import { DIRS, HARMFUL, at, dimensionOf, feet, isAir, isLava, isLiquid, isPassab
 const head = (ctx: Ctx) => feet(ctx.bot).offset(0, 1, 0)
 const falling = (name = '') => /sand|gravel|concrete_powder/.test(name)
 
+/** 마그마 블록은 몸이 닿는 칸이 아니라 딛고 선 칸이라 따로 본다. 0.5초마다 1씩 깎여 10초면 죽는다. */
+const onMagma = (bot: Bot) => bot.entity.onGround && at(bot, bot.entity.position.offset(0, -0.05, 0).floored())?.name === 'magma_block'
+
 /** 용암·불·선인장 등에 닿음 → 가장 가까운 안전한 칸으로 탈출하고 흘러오는 용암은 막는다. */
 export const lava: Interrupt = {
   name: '용암/화상 회피',
@@ -19,6 +22,7 @@ export const lava: Interrupt = {
   should: ({ bot }) => {
     const f = feet(bot)
     if ([f, f.offset(0, 1, 0)].some((p) => HARMFUL.has(at(bot, p)?.name ?? ''))) return true
+    if (onMagma(bot)) return true
     // 용암 표면에서 떠오른 순간에는 몸이 공기 중에 있어도 아직 빠져 있는 것이다
     if (isLava(at(bot, f.offset(0, -1, 0)))) return true
     // 바로 옆 칸이 용암이면 한 걸음만 잘못 디뎌도 빠진다

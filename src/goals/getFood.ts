@@ -25,7 +25,7 @@ export async function getFood(ctx: Ctx) {
     if (prey) { await attempt(hunt(ctx, prey)); continue }
     if (explored >= MAX_EXPLORE || trapped >= MAX_TRAPPED) {
       if (rawCount(ctx) > 0) break // 모은 만큼이라도 굽는다
-      const minutes = trapped >= MAX_TRAPPED || bot.health <= 10 ? 2 : 10
+      const minutes = trapped >= MAX_TRAPPED || bot.health <= 10 ? 2 : bot.food <= 12 ? 5 : 10
       memory.deferred.set('GET_FOOD', Date.now() + minutes * 60_000)
       log.event('defer', { stage: 'GET_FOOD' }, `주변에 동물이 없어 식량 단계를 ${minutes}분 미룸`)
       return

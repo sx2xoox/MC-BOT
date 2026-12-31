@@ -20,7 +20,7 @@ export async function netherKit(ctx: Ctx) {
     await craft(ctx, 'flint_and_steel')
     await reclaimStations(ctx)
   }
-  if (!count(bot, 'water_bucket')) await seek(ctx, '물', () => !!findWater(ctx), () => fillBucket(ctx), () => goToKnownWater(ctx))
+  if (!count(bot, 'water_bucket')) await seek(ctx, '물', () => !!findWater(ctx), () => fillBucket(ctx), () => goToKnownWater(ctx), true)
 }
 
 /** 자갈 하나를 놓고 캐기를 되풀이한다. 캘 때마다 10% 확률로 부싯돌이 나온다. */
@@ -77,7 +77,7 @@ async function goToKnownWater(ctx: Ctx): Promise<boolean> {
 const NIGHT_SEARCH_Y = 35
 
 /** 얻을 때까지 지상을 돌아다닌다. 땅속에서 올라가는 도중에 보이면 거기서 멈추고, 밤에는 땅속만 뒤진다. */
-async function seek(ctx: Ctx, what: string, visible: () => boolean, take: () => Promise<boolean>, recall: () => Promise<boolean> = async () => false) {
+async function seek(ctx: Ctx, what: string, visible: () => boolean, take: () => Promise<boolean>, recall: () => Promise<boolean> = async () => false, toWater = false) {
   for (let i = 0; i < 10; i++) {
     // 굴을 파다 곡괭이가 부러졌으면 도구 단계로 돌아가야 한다. 여기서 계속하면 맨손으로 판다
     if (!count(ctx.bot, (n) => n.endsWith('_pickaxe'))) throw new SkillFailed('곡괭이 없음')
@@ -87,7 +87,7 @@ async function seek(ctx: Ctx, what: string, visible: () => boolean, take: () => 
     if (await recall()) continue
     if (isNight(ctx.bot)) await tunnelAlong(ctx, 24, () => (feet(ctx.bot).y < NIGHT_SEARCH_Y ? 1 : 0), visible)
     else if (!reachesSky(ctx.bot)) await ensureSurface(ctx, visible)
-    else await explore(ctx)
+    else await explore(ctx, 1, toWater)
   }
   throw new SkillFailed(`${what}을(를) 찾지 못함`)
 }

@@ -249,12 +249,12 @@ export async function fleeFrom(ctx: Ctx, entity: Entity, range = 16, timeoutMs =
 }
 
 /** 새 청크를 보러 약 32칸 이동한다. 물을 피해 진행 방향을 고르고, 막히면 방향을 튼다. */
-export async function explore(ctx: Ctx, legs = 1) {
+export async function explore(ctx: Ctx, legs = 1, toWater = false) {
   const { memory, bot } = ctx
   for (let done = 0, tries = 0; done < legs && tries < legs + 5; tries++) {
     await ctx.sleep(50)
     const dist = 28 + Math.random() * 12
-    memory.exploreHeading = driestHeading(ctx, dist)
+    memory.exploreHeading = bestHeading(ctx, dist, toWater)
     const x = bot.entity.position.x + Math.cos(memory.exploreHeading) * dist
     const z = bot.entity.position.z + Math.sin(memory.exploreHeading) * dist
     const start = bot.entity.position.clone()
@@ -268,25 +268,34 @@ export async function explore(ctx: Ctx, legs = 1) {
 /**
  * 지금 방향에서 크게 벗어나지 않으면서 물이 가장 적은 방향. 바다에는 동물·나무가 없고 드라운드가 있다.
  * 다만 이미 여러 번 들른 곳이면 물보다도 꺼린다. 나무 없는 섬에서 시작하면 섬만 맴돌다 굶는다.
+ * 산으로 올라가는 쪽도 꺼린다. 물을 찾는 중(toWater)이면 반대로 물이 보이는 쪽, 물이 고이는 낮은 쪽을 고른다.
  */
-function driestHeading(ctx: Ctx, dist: number): number {
+function bestHeading(ctx: Ctx, dist: number, toWater: boolean): number {
   const { bot, memory } = ctx
   const pos = bot.entity.position
-  const wet = (heading: number) => [0.25, 0.5, 0.75, 1].filter((t) => {
-    const x = Math.floor(pos.x + Math.cos(heading) * dist * t)
-    const z = Math.floor(pos.z + Math.sin(heading) * dist * t)
-    for (let y = Math.floor(pos.y) + 16; y > pos.y - 16; y--) {
-      const b = at(bot, new Vec3(x, y, z))
-      if (b && !isAir(b)) return isLiquid(b)
+  /** 가는 길에 만나는 물의 칸 수(0~4)와 가장 높이 올라야 하는 정도 */
+  const look = (heading: number) => {
+    let wet = 0, climb = 0, end = -32
+    for (const t of [0.25, 0.5, 0.75, 1]) {
+      const x = Math.floor(pos.x + Math.cos(heading) * dist * t)
+      const z = Math.floor(pos.z + Math.sin(heading) * dist * t)
+      for (let y = Math.floor(pos.y) + 32; y > pos.y - 32; y--) {
+        const b = at(bot, new Vec3(x, y, z))
+        if (!b || isAir(b) || b.name.endsWith('_leaves') || b.name.endsWith('_log')) continue
+        if (isLiquid(b)) wet++
+        climb = Math.max(climb, y - pos.y)
+        if (t === 1) end = y - pos.y
+        break
+      }
     }
-    return false
-  }).length
+    return (toWater ? end / 10 - wet : wet) + Math.max(0, climb - 4) / 8
+  }
   const seen = (heading: number) => {
     const x = pos.x + Math.cos(heading) * dist, z = pos.z + Math.sin(heading) * dist
     return memory.explored.filter((p) => Math.hypot(p.x - x, p.z - z) < 24).length * 1.5
   }
   return [0, 1, -1, 2, -2, 3, -3, 4].map((turn) => ({ h: memory.exploreHeading + (turn * Math.PI) / 4, cost: Math.abs(turn) * 0.4 }))
-    .map(({ h, cost }) => ({ h, cost: cost + wet(h) + seen(h) }))
+    .map(({ h, cost }) => ({ h, cost: cost + look(h) + seen(h) }))
     .sort((a, b) => a.cost - b.cost)[0].h
 }
 
