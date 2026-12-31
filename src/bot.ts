@@ -4,6 +4,7 @@ import collectBlockPkg from 'mineflayer-collectblock'
 import type { Config } from './config.ts'
 import { Ctx, type Memory, type Stats } from './core/context.ts'
 import { Engine } from './core/engine.ts'
+import { fixCollisions } from './core/physicsFix.ts'
 import { createGoalRunner } from './core/goalRunner.ts'
 import { createInterrupts } from './interrupts/index.ts'
 import { attachChat, statusLines } from './ops/chat.ts'
@@ -12,6 +13,8 @@ import { attachTracker } from './ops/tracker.ts'
 import { fixPickaxeBlocks } from './skills/blocks.ts'
 import { setRoute, snapshot } from './skills/inventory.ts'
 import { attachPathWatchdog, createMovements } from './skills/move.ts'
+
+fixCollisions()
 
 export interface Session { done: Promise<{ reason: string; spawned: boolean }>; stop(reason: string): void }
 

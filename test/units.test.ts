@@ -9,6 +9,7 @@ import { Vec3 } from 'vec3'
 import { framePlan } from '../src/goals/enterNether.ts'
 import { loadConfig } from '../src/config.ts'
 import { formatMs, RunLogger } from '../src/ops/logger.ts'
+import { fixCollisions } from '../src/core/physicsFix.ts'
 import { fixPickaxeBlocks, scaffoldCell } from '../src/skills/blocks.ts'
 import { threats } from '../src/skills/combat.ts'
 import { fitRecipe } from '../src/skills/craft.ts'
@@ -123,4 +124,14 @@ test('1.21 이후 버전에서도 광석과 흑요석을 정상 속도로 캔다
     assert.equal(time('obsidian', 'diamond_pickaxe'), 9400)
     assert.equal(time('iron_ore', 'stone_pickaxe'), 1150)
   }
+})
+
+test('벽에 붙은 좌표의 소수 오차 때문에 벽을 뚫고 들어가지 않는다', () => {
+  fixCollisions()
+  const AABB = createRequire(import.meta.url)('prismarine-physics/lib/aabb')
+  const wall = new AABB(0, 0, 1, 1, 1, 2)
+  const player = new AABB(0.2, 0, 2.3 - 0.3, 0.8, 1.8, 2.3 + 0.3) // minZ = 1.9999999999999998
+  assert.equal(Math.abs(wall.computeOffsetZ(player, -0.2)), 0)
+  assert.equal(wall.computeOffsetY(player, -0.5), -0.5) // 붙어 있을 뿐인 벽을 바닥으로 보지도 않는다
+  assert.equal(wall.computeOffsetZ(player, 0.2), 0.2)
 })
