@@ -22,7 +22,8 @@ let outingUntil = 0
 
 /** 갖출 것을 갖췄으면 밤에도 잠깐은 바깥일을 할 수 있다. 다치면 바로 그만둔다. */
 const outing = ({ bot }: Ctx) => Date.now() < outingUntil && bot.health >= 12
-const geared = ({ bot }: Ctx) => armorPieces(bot) >= 4 && hasShield(bot) && bot.health >= 16
+// 스피드런은 흉갑과 방패까지만 만든다
+const geared = ({ bot }: Ctx) => armorPieces(bot) >= 1 && hasShield(bot) && bot.health >= 16
 
 /**
  * 밤이 되면: 침대 → 자고 넘김. 없으면 벙커.

@@ -161,7 +161,7 @@ export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
         bestTool(s, 'axe') >= STONE_TIER && has(s, 'furnace') && has(s, 'crafting_table')
     case 'GET_FOOD':
       // 밤에는 사냥할 수 없으니 스피드런에서는 굴착을 이어 가고 아침에 구한다
-      if (s.route === 'speedrun' && s.night && (ironCount(s) > 0 || bestTool(s, 'pickaxe') >= IRON_TIER)) return true
+      if (s.route === 'speedrun' && s.night) return true
       // 철을 캐고 있었다면 식량은 이미 확보했던 것 (봇을 껐다 켜도 사냥으로 되돌아가지 않게)
       return m.foodSecured || ironCount(s) > 0 || bestTool(s, 'pickaxe') >= IRON_TIER ? cookedCount(s) >= 1 : cookedCount(s) >= FOOD_TARGET
     case 'GET_IRON': return ironNeeded(s) === 0 || (ironCount(s) >= ironNeeded(s) && fuelReady(s))

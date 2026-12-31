@@ -42,6 +42,8 @@ test('스피드런은 밤에 음식이 없어도 캐던 철을 이어 간다', (
   const items = { ...STONE, spruce_planks: 40, raw_iron: 5 }
   assert.equal(nextStage({ ...snap(items), route: 'speedrun', night: true }, mem()), 'GET_IRON')
   assert.equal(nextStage({ ...snap(items), route: 'speedrun', night: false }, mem()), 'GET_FOOD')
+  // 철이 하나도 없어도 숨어서 기다리지 않고 캐러 간다
+  assert.equal(nextStage({ ...snap({ ...STONE, spruce_planks: 40 }), route: 'speedrun', night: true }, mem()), 'GET_IRON')
 })
 test('제작 도중에도 철 단계로 튕기지 않는다', () => {
   assert.equal(isStageDone('GET_IRON', snap({ ...STONE, shield: 1, iron_sword: 1, iron_ingot: 27 }), mem()), true)
