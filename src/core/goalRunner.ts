@@ -66,17 +66,14 @@ export function createGoalRunner(): EngineHooks {
       const loose = memory.stations.some((s) => distance(bot, s.pos) < (isNight(bot) ? 12 : 80))
       if (loose) return { name: '작업대·화로 회수', run: reclaimStations }
 
-      if (loop.stuck(ctx)) return { name: '되풀이 탈출', run: leaveArea }
-
       const stage = currentStage(ctx)
       if (stage !== lastStage) {
         log.event('stage', { from: lastStage, to: stage }, `${lastStage ?? '시작'} → ${stage}`)
         lastStage = stage
         failures = 0
       }
-      if (stage === 'CLEAR') {
-        return null
-      }
+      if (stage === 'CLEAR') return null // 다 끝나 서 있는 것은 되풀이가 아니다
+      if (loop.stuck(ctx)) return { name: '되풀이 탈출', run: leaveArea }
       return { name: stage, run: async (c) => { await equipBestGear(c); await dropJunk(c); await GOALS[stage](c); failures = 0 } }
     },
 
