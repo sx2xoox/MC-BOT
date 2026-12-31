@@ -1,16 +1,17 @@
 import type { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { BLAZE_RODS } from '../core/planner.ts'
+import { BLAZE_RODS, stoneCount, woodUnits } from '../core/planner.ts'
 import { gatherFiller, placeFiller } from '../skills/blocks.ts'
 import { findBlocks } from '../skills/gather.ts'
-import { count, fillerCount } from '../skills/inventory.ts'
+import { craft, reclaimStations } from '../skills/craft.ts'
+import { count, fillerCount, snapshot } from '../skills/inventory.ts'
 import { goals, goTo } from '../skills/move.ts'
 import { atPost, findPost, holdPost, takePost } from '../skills/post.ts'
 import { dash, inRock, tunnelStep, tunnelTo } from '../skills/tunnel.ts'
 import { DIRS, feet, openings } from '../skills/world.ts'
 
-/** 이 높이는 대부분 단단한 네더랙이라 가스트와 용암 바다를 피해 곧게 갈 수 있다. 천장 기반암은 122 위부터 */
-const TRAVEL_Y = 100
+/** 기반암 천장(Y 123부터) 바로 아래는 거의 빈틈없는 바위라 공동·용암 바다·가스트를 피해 곧게 갈 수 있다 */
+const TRAVEL_Y = 118
 const SIGHT = 120
 const rods = (ctx: Ctx) => count(ctx.bot, 'blaze_rod')
 
@@ -55,13 +56,21 @@ async function travel(ctx: Ctx, to?: Vec3) {
     const h = left ? DIRS.reduce((best, v, n) => (v.dot(left) > DIRS[best].dot(left) ? n : best), 0) : laneHeading(memory.course ??= pickCourse(p), p)
     const d = DIRS[h]
     const y = feet(bot).y
-    const dy = y < TRAVEL_Y - 4 ? 1 : y > TRAVEL_Y + 8 ? -1 : 0
+    const dy = y < TRAVEL_Y - 1 ? 1 : y > TRAVEL_Y + 1 ? -1 : 0
+    await stockUp(ctx)
+    await stockPicks(ctx)
     if (!dy && await dash(ctx, d, left ? Math.min(24, Math.ceil(left.dot(d))) : 24, () => false) > 0) { if (seen()) return; continue }
     if (dy === 1 && await climb(ctx, h)) continue
     let moved = false
-    for (const step of new Set([dy, 1, 0, -1])) if (!moved) moved = await tunnelStep(ctx, d, step as -1 | 0 | 1)
+    const here = feet(bot)
+    for (const step of new Set([dy, 1, 0, -1])) {
+      if (moved || walked.includes(String(here.plus(d).offset(0, step, 0)))) continue // 지나온 칸으로 돌아가면 오르내리기만 되풀이한다
+      moved = await tunnelStep(ctx, d, step as -1 | 0 | 1)
+    }
+    walked.push(String(here), String(feet(bot)))
     if (moved) { if (i % 8 === 7 && seen()) return; continue }
     // 용암 웅덩이나 동굴에 막혔다. 길찾기로 너머까지 돌아가고, 안 되면 옆으로 크게 비킨다
+    if (process.env.DEBUG_BOT) console.debug(`  · 우회 ${feet(bot)} 방향 ${h} 블록 ${fillerCount(bot)}`)
     await attempt(goTo(ctx, new goals.GoalNearXZ(p.x + d.x * 20, p.z + d.z * 20, 4), 20_000))
     if (bot.entity.position.minus(p).dot(d) > 6) continue
     if (await dash(ctx, DIRS[(h + side + 4) % 4], 12, () => false) < 3) side = -side as 1 | -1
@@ -70,25 +79,58 @@ async function travel(ctx: Ctx, to?: Vec3) {
 }
 let side: 1 | -1 = 1
 
+/** 다리 놓을 블록이 모자라면 바위 속에서 채운다. 이미 허공 위라면 마지막으로 지나온 바위까지 되돌아간다. */
+async function stockUp(ctx: Ctx) {
+  const { bot } = ctx
+  const inside = () => openings(bot).length < 6
+  if (inside()) lastRock = feet(bot)
+  if (fillerCount(bot) >= (inside() ? FILLER_LOW : 5)) return
+  if (!inside()) {
+    if (!lastRock || !(await attempt(goTo(ctx, new goals.GoalBlock(lastRock.x, lastRock.y, lastRock.z), 20_000)))) return
+  }
+  for (let n = 0, had = -1; n < 5 && fillerCount(bot) < FILLER_WANT && fillerCount(bot) > had; n++) {
+    had = fillerCount(bot)
+    await attempt(gatherFiller(ctx, FILLER_WANT))
+  }
+}
+let lastRock: Vec3 | null = null
+
+/** 한 칸 나아갈 때마다 곡괭이가 2씩 닳아 철·다이아만으로는 1000칸도 못 간다. 남은 조약돌과 나무로 돌 곡괭이를 만들어 쓴다. */
+async function stockPicks(ctx: Ctx) {
+  const { bot } = ctx
+  if (openings(bot).length >= 6 || bot.inventory.emptySlotCount() < 2 || Date.now() < picksRetryAt) return
+  if (bot.inventory.items().some((i) => i.name === 'stone_pickaxe' && i.maxDurability - (i.durabilityUsed ?? 0) > 10)) return
+  const s = snapshot(bot)
+  const n = Math.min(3, Math.floor(stoneCount(s) / 3), woodUnits(s) - (s.items.crafting_table ? 0 : 4))
+  if (n <= 0) return
+  picksRetryAt = Date.now() + 60_000
+  for (let i = 0; i < n; i++) if (!(await attempt(craft(ctx, 'stone_pickaxe')))) break
+  await reclaimStations(ctx)
+}
+let picksRetryAt = 0
+
 /** 바위 속으로만 한 칸 오른다. 위가 비었으면 바위 속에서 옆으로 옮겨 다시 오를 곳을 찾는다. 길이 없으면 false. */
 async function climb(ctx: Ctx, h: number): Promise<boolean> {
   const { bot } = ctx
-  if (fillerCount(bot) < FILLER_WANT) await attempt(gatherFiller(ctx, FILLER_WANT))
   const from = feet(bot)
-  walked = [...walked.slice(-200), String(from)]
+  const entering = !walked.includes(String(from))
+  walked = walked.slice(-200)
   for (const dy of [1, 0] as const) for (const turn of [0, 1, 3, 2]) {
     const dir = DIRS[(h + turn) % 4]
     if (walked.includes(String(from.plus(dir).offset(0, dy, 0))) || !inRock(bot, from, dir, dy)) continue
     if (await tunnelStep(ctx, dir, dy)) {
-      // 트인 곳에서 막 들어왔으면 따라오지 못하게 등 뒤를 막는다
-      for (const p of openings(bot)) if (p.minus(feet(bot)).dot(dir) < 0) await attempt(placeFiller(ctx, p))
+      walked.push(String(feet(bot)))
+      // 트인 곳에서 막 들어왔으면 따라오지 못하게 등 뒤를 막는다. 매 칸 막으면 블록이 금세 떨어진다
+      if (entering) for (const p of openings(bot)) if (p.minus(feet(bot)).dot(dir) < 0) await attempt(placeFiller(ctx, p))
       return true
     }
   }
   return false
 }
 let walked: string[] = []
-const FILLER_WANT = 12
+/** 천장 근처에는 큰 공동이 많아 다리를 놓을 블록이 넉넉해야 한다 */
+const FILLER_LOW = 16
+const FILLER_WANT = 40
 
 /** 벽돌은 보이는데 스포너가 아직 안 보인다. 안 가 본 쪽 벽돌로 다가가며 청크를 더 읽는다. */
 async function searchFortress(ctx: Ctx, bricks: Vec3[]) {

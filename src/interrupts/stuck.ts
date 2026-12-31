@@ -3,7 +3,7 @@ import type { Interrupt } from '../core/engine.ts'
 import { attempt, type Ctx } from '../core/context.ts'
 import { dig, safeToOpen } from '../skills/blocks.ts'
 import { explore } from '../skills/move.ts'
-import { DIRS, at, feet, isSolid } from '../skills/world.ts'
+import { DIRS, HARMFUL, at, feet, isLiquid, isSolid } from '../skills/world.ts'
 
 const STUCK_MS = 10_000
 
@@ -49,7 +49,15 @@ async function digAround(ctx: Ctx) {
 
 async function wiggle(ctx: Ctx) {
   const { bot } = ctx
-  await bot.look(Math.random() * Math.PI * 2, 0, true)
+  // 뛰어오르면 가장자리 보호가 듣지 않으므로, 네 칸 안에 낭떠러지나 용암이 있는 쪽으로는 뛰지 않는다
+  const from = bot.entity.position
+  const safe = Array.from({ length: 12 }, () => Math.random() * Math.PI * 2).find((yaw) => [1, 2, 3, 4].every((n) => {
+    const p = from.offset(-Math.sin(yaw) * n, 0, -Math.cos(yaw) * n)
+    const floor = [0, 1, 2, 3].map((d) => at(bot, p.offset(0, -d, 0).floored())).find((b) => isSolid(b) || isLiquid(b))
+    return isSolid(at(bot, p.floored())) || (isSolid(floor ?? null) && !HARMFUL.has(floor!.name))
+  }))
+  if (safe === undefined) return
+  await bot.look(safe, 0, true)
   bot.setControlState('forward', true)
   bot.setControlState('jump', true)
   await ctx.sleep(1200)

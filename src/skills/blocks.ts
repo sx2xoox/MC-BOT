@@ -124,7 +124,7 @@ export async function pickup(ctx: Ctx, radius = 6, match: (name: string) => bool
 }
 
 /** 캐면 막을 블록(FILLER_BLOCKS)이 나오는 블록 */
-const GIVES_FILLER = /^(stone|cobblestone|deepslate|cobbled_deepslate|dirt|grass_block|andesite|diorite|granite|tuff|netherrack)$/
+const GIVES_FILLER = /^(stone|cobblestone|deepslate|cobbled_deepslate|dirt|grass_block|andesite|diorite|granite|tuff|netherrack|soul_sand|soul_soil|basalt|blackstone)$/
 
 /** 막을 블록이 없으면 곁의 벽을 파서 얻는다. 가까운 벽부터, want개가 모일 때까지. */
 export async function gatherFiller(ctx: Ctx, want = 2) {
