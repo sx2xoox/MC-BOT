@@ -90,7 +90,7 @@ export async function sealSelf(ctx: Ctx): Promise<boolean> {
 }
 
 /** 근처에 떨어진 아이템을 줍는다. */
-export async function pickup(ctx: Ctx, radius = 6, match: (name: string) => boolean = () => true, maxMs = 12_000) {
+export async function pickup(ctx: Ctx, radius = 6, match: (name: string) => boolean = () => true, maxMs = 12_000, mode: 'travel' | 'combat' = 'travel') {
   const { bot, memory } = ctx
   const deadline = Date.now() + maxMs
   while (Date.now() < deadline) {
@@ -101,7 +101,7 @@ export async function pickup(ctx: Ctx, radius = 6, match: (name: string) => bool
       .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))[0]
     if (!drop) return
     const p = drop.position.floored()
-    const reached = await attempt(goTo(ctx, new goals.GoalNear(p.x, p.y, p.z, 1), 6000))
+    const reached = await attempt(goTo(ctx, new goals.GoalNear(p.x, p.y, p.z, 1), 6000, mode))
     if (reached) {
       // 마지막 한 칸은 직접 다가가서 습득 판정에 들어간다
       const end = Date.now() + 1200

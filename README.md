@@ -27,6 +27,7 @@ npm install && npm start
 | `MC_VERSION` | 서버 버전. 비우면 자동 감지 |
 | `OWNER_NAME` | 채팅 명령을 쓸 닉네임. 쉼표로 여러 명 |
 | `MINE_HIDDEN_ORES` | `true`면 벽 속 광석도 찾음(사실상 엑스레이). 기본 `false` |
+| `ROUTE` | `survival`(기본): 다이아 풀셋까지 튼튼하게. `speedrun`: 최소 장비로 네더 입장까지 최단 |
 | `LOG_DIR` | 로그 폴더 (기본 `logs`) |
 
 ## 로컬 서버로 테스트하기
@@ -98,6 +99,24 @@ Paper의 anti-xray를 켜면 벽 속 광석 정보가 가짜로 오므로 `MINE_
 | `DIAMOND_ARMOR` | 다이아 갑옷 4부위 (다이아 24개). 모이는 대로 흉갑부터 만듭니다 |
 | `SURVIVE_NIGHT` | 철 장비 이상을 갖춘 상태로 밤을 한 번 무사히 넘김 → 1단계 클리어. 보통 다이아를 캐는 동안 땅속에서 이미 달성합니다 |
 
+### 스피드런 경로 (`ROUTE=speedrun`)
+
+```bash
+ROUTE=speedrun npm start
+```
+
+`GET_IRON`까지는 같지만 철을 **16개만** 캡니다(방패 1, 곡괭이 3, 양동이 3, 흉갑 8, 부싯돌과 부시 1). 그다음은 아래 순서입니다.
+
+| 단계 | 완료 조건 | 구간 기록 |
+|---|---|---|
+| `SMELT_AND_GEAR` | 방패·흉갑·철 곡괭이·양동이 | `speedrunGearMs` |
+| `NETHER_KIT` | 자갈에서 부싯돌을 얻어 부싯돌과 부시 제작, 양동이에 물 담기. 밤이면 `DIAMOND_TOOLS`부터 합니다 | `netherKitMs` |
+| `DIAMOND_TOOLS` | 다이아 곡괭이 (다이아 3개) | `diamondPickaxeMs` |
+| `OBSIDIAN` | 용암 호숫가에 물을 부어 굳히고 흑요석 10개 채굴 | `obsidianMs` |
+| `ENTER_NETHER` | 모서리를 뺀 포탈을 짓고 점화해 네더로 들어감 | `netherMs` |
+
+네더에 들어가면 포탈 옆에 몸을 숨기고 멈춥니다. 블레이즈·엔더 진주·요새·엔더드래곤은 아직 구현하지 않았습니다.
+
 인터럽트는 100ms마다 검사하고 우선순위가 높으면 하던 일을 즉시 중단시킵니다.
 
 | 우선순위 | 인터럽트 | 조건 → 행동 |
@@ -124,7 +143,7 @@ Paper의 anti-xray를 켜면 벽 속 광석 정보가 가짜로 오므로 `MINE_
 ```
 
 - 주요 `type`: `stage`, `interrupt`, `craft`, `smelt`, `mine`, `kill`, `damage`, `death`(원인·잃은 아이템), `night`, `stuck`, `milestone`, `status`(30초마다)
-- 철 풀셋(`fullIronMs`), 1단계 클리어(`stage1ClearMs`), 다이아 도구(`diamondToolsMs`), 다이아 풀셋(`diamondSetMs`) 달성 시간은 `logs/records.json`의 최고 기록과 자동 비교합니다. 인벤토리가 빈 상태로 시작한 실행만 비교합니다.
+- 철 풀셋(`fullIronMs`), 1단계 클리어(`stage1ClearMs`), 다이아 도구(`diamondToolsMs`), 다이아 풀셋(`diamondSetMs`), 스피드런 구간별 달성 시간은 `logs/records.json`의 최고 기록과 자동 비교합니다. 인벤토리가 빈 상태로 시작한 실행만 비교합니다.
 - `DEBUG_BOT=1 npm start`로 실행하면 내부 스킬 실패 사유까지 콘솔에 나옵니다.
 
 ## 코드 구조
@@ -165,5 +184,5 @@ npm run typecheck
 | 확장 | 손댈 곳 |
 |---|---|
 | 농장·건축 (2단계) | `skills/blocks.ts`의 `placeAt`으로 설계도를 순서대로 설치. 거점 좌표는 `Memory`에 저장 |
-| 네더·엔더드래곤 (3단계) | `interrupts/`에 화염·가스트 대응 추가, `world.ts`의 밤/하늘 판정을 차원별로 분기 |
-| 스피드런 모드 | `ops/logger.ts`의 `Records`에 구간 키를 추가하고 `log.record()` 호출 |
+| 네더 이후 (3단계) | `core/planner.ts`의 `STAGES.speedrun` 끝에 요새 찾기·블레이즈·엔더 진주 단계를 잇고, `interrupts/`에 화염·가스트 대응 추가 |
+| 새 구간 기록 | `ops/logger.ts`의 `Records`에 키를 추가하고 `log.record()` 호출 |

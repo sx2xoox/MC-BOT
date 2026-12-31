@@ -5,7 +5,7 @@ import { dig, inReach, pickup, placeFiller, safeToOpen } from '../skills/blocks.
 import { fillBucket, isSource, pourWater } from '../skills/bucket.ts'
 import { diamondDepth, findBlocks } from '../skills/gather.ts'
 import { count, dropJunk } from '../skills/inventory.ts'
-import { goals, goNear, goTo, nearestStandable, swimTo } from '../skills/move.ts'
+import { goals, goTo, nearestStandable, swimTo } from '../skills/move.ts'
 import { tunnelAlong, tunnelTo } from '../skills/tunnel.ts'
 import { DIRS, FACES, HARMFUL, at, feet, isAir, isLava, isLiquid, isPassable, isSolid } from '../skills/world.ts'
 
@@ -15,9 +15,9 @@ const MIN_POOL = 8
 /** 용암 호숫가에 물을 부어 굳힌 뒤 흑요석을 캔다. 물을 틀어 둔 채 캐야 아래층 용암도 굳고 떨어진 흑요석이 타지 않는다. */
 export async function getObsidian(ctx: Ctx) {
   const { bot, memory } = ctx
-  await dropJunk(ctx)
   const enough = () => count(bot, 'obsidian') + memory.obsidianPlaced >= PORTAL_OBSIDIAN
   for (let misses = 0; !enough();) {
+    await dropJunk(ctx) // 가방이 차 있으면 캔 흑요석을 줍지 못한다
     const block = nextObsidian(ctx)
     if (block) {
       if (!(await attempt(mineObsidian(ctx, block)))) { memory.ban(block, 60_000); misses++ }
@@ -47,19 +47,22 @@ function nextObsidian(ctx: Ctx): Vec3 | undefined {
 
 async function mineObsidian(ctx: Ctx, p: Vec3) {
   const { bot, memory } = ctx
+  // 길찾기가 물길에 발판을 놓으면 물이 끊기므로, 여기서는 블록을 놓지 않는 이동만 쓴다('combat')
   // 머리가 물에 잠기면 5배 느려지므로 물을 부은 마른 자리로 돌아가서 캔다
   const submerged = () => isLiquid(at(bot, bot.entity.position.offset(0, 1.62, 0).floored()))
-  if (memory.floodStand && (submerged() || !inReach(ctx, p))) await attempt(goTo(ctx, new goals.GoalBlock(memory.floodStand.x, memory.floodStand.y, memory.floodStand.z), 8000))
+  if (memory.floodStand && (submerged() || !inReach(ctx, p))) await attempt(goTo(ctx, new goals.GoalBlock(memory.floodStand.x, memory.floodStand.y, memory.floodStand.z), 8000, 'combat'))
   const dry = submerged() && nearestStandable(bot, 8)
   if (dry) await swimTo(ctx, dry)
-  if (!inReach(ctx, p)) await goNear(ctx, p, 2, 10_000)
+  if (!inReach(ctx, p)) await attempt(goTo(ctx, new goals.GoalNear(p.x, p.y, p.z, 2), 10_000, 'combat'))
   if (!inReach(ctx, p)) throw new SkillFailed('흑요석에 손이 닿지 않음')
+  // 물살에 떠 있는 채로 캐기 시작하면 공중 채굴로 계산돼 5배 느리다
+  for (let i = 0; i < 40 && !bot.entity.onGround; i++) await ctx.sleep(50)
   await dig(ctx, p)
   // 구덩이에 빠지면 머리가 잠겨 다음 채굴이 5배 느려지므로 바로 메운다. 떨어진 아이템은 위로 밀려 나온다
   await attempt(placeFiller(ctx, p))
   await ctx.sleep(300)
   // 떨어진 흑요석은 물살을 타고 떠내려가므로 넓게 찾는다
-  await pickup(ctx, 9, (n) => n === 'obsidian', 5000)
+  await pickup(ctx, 9, (n) => n === 'obsidian', 5000, 'combat')
   const have = count(bot, 'obsidian')
   ctx.log.event('obsidian', { have }, `흑요석 ${have}/${PORTAL_OBSIDIAN}`)
 }
