@@ -1,8 +1,12 @@
+import type { Bot } from 'mineflayer'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { placeFiller, sealSelf } from './blocks.ts'
+import { gatherFiller, placeFiller, sealSelf } from './blocks.ts'
+import { isHostile } from './combat.ts'
+import { findBlocks } from './gather.ts'
 import { fillerCount } from './inventory.ts'
-import { stepPlan, tunnelStep } from './tunnel.ts'
+import { hasPick, stockPicks } from './picks.ts'
+import { inRock, stepPlan, tunnelStep } from './tunnel.ts'
 import { DIRS, FACES, HARMFUL, at, feet, isLiquid, isSolid, openings } from './world.ts'
 
 /** 길 계산에 쓰는 칸의 종류 */
@@ -38,6 +42,8 @@ export function stepCost(cell: (p: Vec3) => Cell, from: Vec3, dir: Vec3, dy: -1 
 /** 허공 걸음이 비싸 정확한 최적을 찾으려면 온 사방을 뒤지게 된다. 조금 돌더라도 목표 쪽부터 본다 */
 const GREED = 3
 const MAX_NODES = 100_000
+/** 용암 바다처럼 온통 트인 곳에서 쓰는 한도. 3초쯤 걸린다 */
+const WIDE_NODES = 400_000
 const keyOf = (p: Vec3) => (p.x * 65536 + p.z) * 1024 + p.y
 
 interface RouteOptions {
@@ -104,6 +110,7 @@ export async function findRoute(cell: (p: Vec3) => Cell, from: Vec3, goal: Vec3,
       push({ p: back, g, f: g + estimate(back), prev: node, step: { dir, dy, to: node.p } })
     }
   }
+  if (process.env.DEBUG_BOT) console.debug(`  · 길 계산 포기: ${done.size}칸 확인, 남은 후보 ${heap.length}`)
   return null
 }
 
@@ -116,8 +123,8 @@ export function classifier(ctx: Ctx): (p: Vec3) => Cell {
     let kind = memo.get(key)
     if (!kind) {
       const b = at(bot, p)
-      kind = !b ? 'unknown' : b.name === 'lava' ? 'lava' : HARMFUL.has(b.name) || isLiquid(b) ? 'harm'
-        : b.boundingBox === 'empty' ? 'open' : !b.diggable || /obsidian|ancient_debris/.test(b.name) ? 'hard' : /_(stem|hyphae|log|wood|planks)$/.test(b.name) ? 'wood'
+      kind = !b ? 'unknown' : b.name === 'lava' ? 'lava' : HARMFUL.has(b.name) || b.name === 'nether_portal' || isLiquid(b) ? 'harm'
+        : b.boundingBox === 'empty' ? 'open' : !b.diggable || /obsidian|ancient_debris|spawner/.test(b.name) ? 'hard' : /_(stem|hyphae|log|wood|planks)$/.test(b.name) ? 'wood'
         : /_(fence|wall|fence_gate)$/.test(b.name) ? 'fence' : 'soft' // 높이가 1.5칸이라 디디고 설 수 없다
       memo.set(key, kind)
     }
@@ -128,9 +135,21 @@ export function classifier(ctx: Ctx): (p: Vec3) => Cell {
 /** 목표가 이 안이면 엄폐하며 간다. 블레이즈는 48칸 밖에서도 쏜다 */
 const COVER_RANGE = 40
 const DEN_RADIUS = 7
+const CROWD_RADIUS = 10
+const CROWD_COST = 4
+/** 적이 이 안에 있으면 요새가 아니어도 통로를 두르며 간다 */
+const HIDE_RANGE = 24
+const hostiles = (bot: Bot, range: number) => Object.values(bot.entities).filter((e) => e.isValid && isHostile(e) && e.position.distanceTo(bot.entity.position) < range)
 const DEN_COST = 6
 /** 다리를 놓고 몸을 숨길 만큼은 남긴다 */
 const COVER_RESERVE = 16
+/** 스포너 방을 두를 몫. 가는 길에 다 쓰면 도착해서 방을 못 닫는다 */
+const DEN_RESERVE = 70
+const REFILL_BELOW = 12
+/** 블록을 캐러 들른 자리끼리 띄우는 거리 */
+const QUARRY_GAP = 12
+/** 아직 요새를 찾는 길이면 이만큼은 다리 놓을 몫으로 아낀다 */
+const BRIDGE_RESERVE = 48
 
 /** 깊은 허공으로 나가는 걸음이면 통로를 두르고 나아간다. 가스트나 블레이즈의 불덩이에 밀리면 용암까지 떨어진다. */
 export async function safeStep(ctx: Ctx, dir: Vec3, dy: -1 | 0 | 1): Promise<boolean> {
@@ -138,7 +157,7 @@ export async function safeStep(ctx: Ctx, dir: Vec3, dy: -1 | 0 | 1): Promise<boo
   const { floor } = stepPlan(from, dir, dy)
   let deep = true
   for (let k = 0; k <= DROP && deep; k++) deep = !isSolid(at(ctx.bot, floor.offset(0, -k, 0)))
-  if (deep) await encase(ctx, from, dir, dy)
+  if (deep && fillerCount(ctx.bot) > BRIDGE_RESERVE) await encase(ctx, from, dir, dy)
   return tunnelStep(ctx, dir, dy)
 }
 
@@ -155,29 +174,90 @@ async function encase(ctx: Ctx, from: Vec3, dir: Vec3, dy: -1 | 0 | 1) {
   }
 }
 
+/** 블록을 캘 수 있던 마지막 자리 */
+let lastRock: Vec3 | null = null
+
+/** 바위 속으로 파고들며 막을 블록을 want개까지 모은다. */
+async function quarry(ctx: Ctx, want: number) {
+  const { bot } = ctx
+  let last: Vec3 | undefined
+  for (let n = 0; n < want && fillerCount(bot) < want; n++) {
+    const from = feet(bot)
+    const back = last?.scaled(-1)
+    const dirs = [...(last ? [last] : []), ...DIRS].filter((d) => !back || !d.equals(back))
+    const dir = dirs.find((d) => inRock(bot, from, d, 0))
+    if (!dir || !(await tunnelStep(ctx, dir, 0))) break
+    last = dir
+    ctx.progress()
+  }
+  if (fillerCount(bot) < want) await attempt(gatherFiller(ctx, want))
+  if (process.env.DEBUG_BOT) console.debug(`  · 블록 ${fillerCount(bot)}/${want}개까지 캠`)
+}
+
+/** 마지막으로 바위였던 자리나 가까운 네더랙 속으로 가서 막을 블록을 want개까지 채운다. */
+export async function restock(ctx: Ctx, want: number) {
+  const { bot } = ctx
+  const rocky = (p: Vec3) => DIRS.some((d) => inRock(bot, p, d, 0))
+  const spot = lastRock && lastRock.distanceTo(feet(bot)) < 64 && rocky(lastRock) ? lastRock : findBlocks(ctx, ['netherrack'], 48, (p) => rocky(p), 512)[0]
+  if (!spot) throw new SkillFailed('블록을 캘 바위가 없음')
+  await routeTo(ctx, spot, undefined, 4)
+  await quarry(ctx, want)
+}
+
 /** 되도록 바위 속으로 goal까지 간다. threat을 주면 그 가까이에서는 통로를 두르며 간다. 걸음이 막히면 그 자리에서 다시 계산한다. */
 export async function routeTo(ctx: Ctx, goal: Vec3, threat?: Vec3, tries = 6) {
   const { bot } = ctx
+  const failed = new Set<string>() // 해 보니 안 되던 칸은 다음 셈에서 뺀다
+  const quarried: Vec3[] = []
   for (let t = 0; t < tries; t++) {
     const from = feet(bot)
     if (from.equals(goal)) return
     // 다리 위에 서서 길을 셈하다 불덩이에 밀려 떨어지곤 한다
     if (threat && openings(bot).length > 2) await sealSelf(ctx)
     const cell = classifier(ctx)
+    // 적이 어슬렁거리는 트인 곳은 피한다. 피글린 무리는 3초면 철 흉갑을 입은 사람도 죽인다
+    const foes = hostiles(bot, 64).map((e) => e.position)
+    const crowd = (p: Vec3) => (cell(p) === 'open' || cell(p.offset(0, 1, 0)) === 'open' ? foes.filter((q) => q.distanceTo(p) < CROWD_RADIUS).length * CROWD_COST : 0)
     // 스포너 둘레의 트인 칸은 블레이즈가 태어나 바로 때리는 곳이다. 받침 기둥 속으로 돌아 올라간다
-    const extra = (p: Vec3) => (!threat || p.equals(goal) || p.distanceTo(threat) > DEN_RADIUS ? 0
+    const extra = (p: Vec3) => (failed.has(String(p)) ? Infinity : !threat || p.equals(goal) || p.distanceTo(threat) > DEN_RADIUS ? crowd(p)
       : [p, ...DIRS.map((d) => p.plus(d))].filter((c) => cell(c.offset(0, 1, 0)) === 'open').length * DEN_COST)
     const pause = async () => { ctx.progress(); await ctx.sleep(1) }
     // 허공이 넓으면 덜 트인 길을 찾다 끝나지 않는다. 그때는 좀 트였어도 이어지는 길로 간다
-    const steps = await findRoute(cell, from, goal, { pause, extra }) ?? await findRoute(cell, from, goal, { pause, caution: 0.15 })
+    const steps = await findRoute(cell, from, goal, { pause, extra }) ?? await findRoute(cell, from, goal, { pause, caution: 0.15, maxNodes: WIDE_NODES, extra: (p) => (failed.has(String(p)) ? Infinity : 0) })
+    if (!steps && process.env.DEBUG_BOT) console.debug(`  · 길 없음: 출발 ${from} 둘레 ${DIRS.flatMap((d) => [0, 1, -1].map((y) => `${d.x},${d.z},${y}=${stepCost(cell, from, d, y as 0, 1)}`)).join(' ')} 목표 ${DIRS.map((d) => stepCost(cell, goal.minus(d), d, 0, 1)).join(' ')}`)
     if (!steps) throw new SkillFailed(`${goal}까지 갈 길이 없음`)
     if (process.env.DEBUG_BOT) console.debug(`  · 길 ${from} → ${goal}: ${steps.length}걸음`)
-    for (const { dir, dy, to } of steps) {
-      if (threat && Math.hypot(threat.x - to.x, threat.z - to.z) < COVER_RANGE) await encase(ctx, feet(bot), dir, dy)
+    // 허공 한가운데서 디딤돌이 떨어지면 오도 가도 못한다. 모자라면 떠나기 전에 바위에서 캐 채우고 다시 셈한다
+    // 허공에서 오르는 걸음은 디딜 곳과 그 받침까지 두 개가 든다
+    const cost = steps.map<number>(({ to, dy }) => (cell(to.offset(0, -1, 0)) !== 'open' ? 0 : dy === 1 ? 2 : 1))
+    let stones = cost.reduce((a, b) => a + b, 0)
+    const rocky = (p: Vec3) => DIRS.some((d) => inRock(bot, p, d, 0))
+    if (stones > 0 && fillerCount(bot) < Math.min(stones, REFILL_BELOW * 2) && !rocky(from)) {
+      // 허공에 떠서 디딤돌이 다 떨어졌다. 온 길을 되짚어 바위로 돌아가 캐 온다
+      const rock = lastRock
+      lastRock = null
+      if (!rock || rock.distanceTo(from) > 96) throw new SkillFailed('디딤돌이 모자라고 돌아갈 바위도 모름')
+      await routeTo(ctx, rock, threat, 3)
+      await quarry(ctx, stones + REFILL_BELOW * 2)
+      t--
+      continue
+    }
+    for (const [i, { dir, dy, to }] of steps.entries()) {
+      const here = feet(bot)
+      if (rocky(here)) lastRock = here
+      if (!hasPick(bot)) await stockPicks(ctx) // 맨손으로는 한 걸음에 20초씩 걸린다
+      if (fillerCount(bot) < stones + REFILL_BELOW && !quarried.some((q) => q.distanceTo(here) < QUARRY_GAP) && rocky(here)) {
+        quarried.push(here)
+        await quarry(ctx, stones + REFILL_BELOW * 2)
+        if (!feet(bot).equals(here)) { t--; break }
+      }
+      stones -= cost[i]
+      if (fillerCount(bot) < REFILL_BELOW) await attempt(gatherFiller(ctx, REFILL_BELOW * 2))
+      if ((threat && fillerCount(bot) > DEN_RESERVE && Math.hypot(threat.x - to.x, threat.z - to.z) < COVER_RANGE) || (fillerCount(bot) > stones + COVER_RESERVE && hostiles(bot, HIDE_RANGE).length)) await encase(ctx, feet(bot), dir, dy)
       const t0 = Date.now()
       const ok = await tunnelStep(ctx, dir, dy)
       if (process.env.DEBUG_BOT && (Date.now() - t0 > 1500 || !ok || !feet(bot).equals(to))) console.debug(`  · 걸음 ${to} dy${dy} ${Date.now() - t0}ms ${ok ? '' : '실패'} 지금 ${feet(bot)}`)
-      if (!ok || !feet(bot).equals(to)) { await ctx.sleep(300); break }
+      if (!ok || !feet(bot).equals(to)) { if (!to.equals(goal)) failed.add(String(to)); await ctx.sleep(300); break }
       ctx.progress()
     }
   }

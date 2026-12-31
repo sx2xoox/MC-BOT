@@ -9,7 +9,7 @@ export const STONE_MATERIALS = ['cobblestone', 'cobbled_deepslate', 'blackstone'
 /** 캐면 STONE_MATERIALS가 나오는 블록 */
 export const STONE_BLOCKS = ['stone', 'cobblestone', 'mossy_cobblestone', 'deepslate', 'cobbled_deepslate', 'blackstone']
 /** 벙커·다리·용암 봉쇄에 쓰는 블록 (먼저 버려도 아깝지 않은 것부터) */
-export const FILLER_BLOCKS = ['dirt', 'andesite', 'diorite', 'granite', 'tuff', 'netherrack', 'nether_bricks', 'soul_sand', 'soul_soil', 'basalt', 'blackstone', 'cobbled_deepslate', 'cobblestone']
+export const FILLER_BLOCKS = ['dirt', 'andesite', 'diorite', 'granite', 'tuff', 'netherrack', 'nether_bricks', 'soul_sand', 'soul_soil', 'basalt', 'blackstone', 'nether_wart_block', 'warped_wart_block', 'cobbled_deepslate', 'cobblestone']
 
 export const IRON_ORES = ['iron_ore', 'deepslate_iron_ore']
 export const DIAMOND_ORES = ['diamond_ore', 'deepslate_diamond_ore']
@@ -50,7 +50,7 @@ export function armorTier(name: string, piece: ArmorPiece): number {
 
 /** 인벤토리가 찰 때 버려도 되는 것과 남길 개수 */
 export const JUNK_KEEP: Record<string, number> = {
-  netherrack: 256, nether_bricks: 64, soul_sand: 32, soul_soil: 0, basalt: 32, blackstone: 32, quartz: 0, gold_nugget: 0, warped_wart_block: 0, nether_wart_block: 0,
+  netherrack: 256, nether_bricks: 64, soul_sand: 32, soul_soil: 0, basalt: 32, blackstone: 32, quartz: 0, gold_nugget: 0, warped_wart_block: 32, nether_wart_block: 32,
   dirt: 64, cobblestone: 128, cobbled_deepslate: 64, andesite: 0, diorite: 0, granite: 0, tuff: 0, calcite: 0,
   gravel: 0, sand: 0, red_sand: 0, flint: 1, wheat_seeds: 0, rotten_flesh: 0, bone: 0, string: 0, arrow: 0,
   gunpowder: 0, spider_eye: 0, feather: 0, leather: 0, egg: 0, pointed_dripstone: 0, dripstone_block: 0,

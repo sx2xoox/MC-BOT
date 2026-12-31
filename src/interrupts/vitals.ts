@@ -48,9 +48,9 @@ export const volley: Interrupt = {
   name: '불덩이 막기',
   priority: 85,
   // 뛰어오르는 중에 조작을 끊으면 다리 옆으로 떨어지므로 발이 닿아 있을 때만 끼어든다
-  should: ({ bot, memory }) => dimensionOf(bot) === 'the_nether' && bot.entity.onGround && hasShield(bot) && !isEnclosed(bot) &&
-    // 스포너가 코앞이면 서서 막기보다 들어가는 편이 낫고, 붙은 적이 있으면 그쪽을 봐야 한다
-    !(memory.den && bot.entity.position.distanceTo(memory.den.cell) < 5) && !threats(bot).some((e) => e.position.distanceTo(bot.entity.position) < 4) && !!incoming(bot, NEAR_CHARGE),
+  should: ({ bot }) => dimensionOf(bot) === 'the_nether' && bot.entity.onGround && hasShield(bot) && !isEnclosed(bot) &&
+    // 붙은 적이 있으면 그쪽을 봐야 한다
+    !threats(bot).some((e) => e.position.distanceTo(bot.entity.position) < 4) && !!incoming(bot, NEAR_CHARGE),
   run: blockVolley,
 }
 

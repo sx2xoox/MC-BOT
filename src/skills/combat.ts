@@ -6,6 +6,7 @@ import { toolTier } from '../core/items.ts'
 import { pickFood } from './eat.ts'
 import { sealSelf } from './blocks.ts'
 import { bestWeapon, equipWeapon, fillerCount, hasShield } from './inventory.ts'
+import { inDen } from './den.ts'
 import { fleeFrom, goals } from './move.ts'
 import { inRock, tunnelAlong, tunnelStep } from './tunnel.ts'
 import { DIRS, at, clearLine, feet, HARMFUL, isEnclosed, isLiquid, isSolid, openings } from './world.ts'
@@ -42,6 +43,8 @@ const provoked = (bot: Bot, e: Entity) => !/^(cave_)?spider$/.test(e.name ?? '')
 /** 턱이나 벽 때문에 서로 닿지 못하는 적 → 이 시각까지 무시. 3칸 안으로 들어오면 다시 상대한다. */
 const ignored = new Map<number, number>()
 const STANDOFF_MS = 5000
+/** 사이를 막던 것을 치웠으면 다시 상대한다 */
+export const endStandoffs = () => ignored.clear()
 
 export function threats(bot: Bot, scale = 1): Entity[] {
   // 사방을 막았으면 틈으로 보이는 적은 위협이 아니다. 같은 칸까지 들어온 적만 상대한다
@@ -168,8 +171,10 @@ export async function defend(ctx: Ctx, enough: (foes: Entity[]) => boolean = () 
       const armed = !!weapon && (toolTier(weapon.name, 'sword') >= 0 || toolTier(weapon.name, 'axe') >= 0)
       const d = dist(bot, foe)
 
+      // 스포너 방의 바닥 속 자리에는 한꺼번에 덤비지 못하니 수를 따지지 않는다. 나을 길이 없으면 숨어 봐야 그대로다
+      const inside = inDen(bot, ctx.memory.den)
       const outmatched = AVOID.has(foe.name!) || (hasTrident(foe) && (d > 6 || bot.health < 14)) ||
-        (foe.name === 'drowned' && bot.entity.isInWater && d > 3) || bot.health <= lowHp(bot) || list.length > manageable(bot) ||
+        (foe.name === 'drowned' && bot.entity.isInWater && d > 3) || (inside ? bot.health <= lowHp(bot) && canHeal(bot) : bot.health <= lowHp(bot) || list.length > manageable(bot)) ||
         (!armed && (foe.name === 'creeper' || RANGED.has(foe.name!) || bot.health < 12))
       if (outmatched && !(armed && !AVOID.has(foe.name!) && Date.now() < corneredUntil)) {
         stopChase(); shield(false); bot.clearControlStates()
@@ -280,7 +285,7 @@ async function retreat(ctx: Ctx, foe: Entity) {
     // 밀폐하면 적이 안 보여 하던 일로 돌아가고, 벽을 뚫자마자 다시 숨는다. 되풀이되면 적 반대쪽으로 굴을 파 멀어진다
     const now = Date.now()
     seals = [...seals.filter((s) => now - s.t < 30_000 && s.pos.distanceTo(bot.entity.position) < 4), { t: now, pos: bot.entity.position.clone() }]
-    if (seals.length >= 3) {
+    if (seals.length >= 3 && !inDen(bot, memory.den)) { // 스포너 방은 버리지 않는다
       seals = []
       const away = bot.entity.position.minus(foe.position)
       memory.mineHeading = DIRS.reduce((best, d, i) => (d.dot(away) > DIRS[best].dot(away) ? i : best), 0)

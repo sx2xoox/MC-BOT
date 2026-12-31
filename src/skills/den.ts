@@ -3,12 +3,12 @@ import type { Entity } from 'prismarine-entity'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { dig, pickup, placeFiller, sealSelf } from './blocks.ts'
-import { isHostile, lowHp, visible } from './combat.ts'
+import { canHeal, endStandoffs, incoming, isHostile, lowHp, visible } from './combat.ts'
 import { eat, pickFood } from './eat.ts'
 import { equipWeapon, fillerCount, hasShield } from './inventory.ts'
-import { goals, goTo } from './move.ts'
+import { centerOn, goals, goTo } from './move.ts'
 import { routeTo } from './route.ts'
-import { DIRS, FACES, at, center, feet, isEnclosed, isPassable, isSolid, openings } from './world.ts'
+import { DIRS, FACES, at, center, feet, isEnclosed, isPassable, isSolid } from './world.ts'
 
 /**
  * 블레이즈 스포너를 작은 방으로 가둔다. 스포너 단은 어느 요새나 5×5칸 바닥에 난간을 두른 같은 모양이고 위와 한쪽 면만 트여 있다.
@@ -30,6 +30,9 @@ export function denShell(spawner: Vec3): Vec3[] {
   }
   return out
 }
+/** 울타리는 몸만 막고 눈은 못 막는다. 밖의 블레이즈가 그 틈으로 보고 쏘므로 벽으로 치지 않는다. */
+const isFence = (b: ReturnType<typeof at>) => !!b?.name.endsWith('_fence')
+const isWall = (b: ReturnType<typeof at>) => isSolid(b) && !isFence(b)
 const inRoom = (spawner: Vec3, p: Vec3) => Math.abs(p.x - spawner.x) <= HALF && Math.abs(p.z - spawner.z) <= HALF && p.y >= spawner.y && p.y < spawner.y + HEIGHT
 /** 벽 칸이 비었을 때 그 너머에서 대신 막아 줄 칸들 */
 const beyond = (spawner: Vec3, p: Vec3, shell: Set<string>) => FACES.map((f) => p.plus(f)).filter((q) => !inRoom(spawner, q) && !shell.has(String(q)))
@@ -37,7 +40,8 @@ const beyond = (spawner: Vec3, p: Vec3, shell: Set<string>) => FACES.map((f) => 
 export function denGaps(bot: Bot, { cell, spawner }: Den): Vec3[] {
   const cells = denShell(spawner)
   const shell = new Set(cells.map(String))
-  return cells.filter((p) => !p.equals(cell) && !isSolid(at(bot, p)) && beyond(spawner, p, shell).some((q) => !isSolid(at(bot, q))))
+  return cells.filter((p) => !p.equals(cell) && !isWall(at(bot, p)) && beyond(spawner, p, shell).some((q) => !isWall(at(bot, q))))
+    .sort((a, b) => Number(isFence(at(bot, a))) - Number(isFence(at(bot, b)))) // 뻥 뚫린 데부터 막고 울타리는 나중에 바꾼다
 }
 export const inDen = (bot: Bot, den: Den | null) => {
   if (!den) return false
@@ -60,7 +64,7 @@ export function holding(bot: Bot, den: Den | null, foes: Entity[]): boolean {
 /** 스포너 옆 바닥 속 네 자리 가운데 가장 가까운 곳 */
 export function findDen(ctx: Ctx, spawner: Vec3): Den | null {
   const { bot, memory } = ctx
-  const cells = DIRS.map((d) => spawner.plus(d).offset(0, -1, 0)).filter((c) => !memory.banned(c) && at(bot, c)?.diggable !== false)
+  const cells = DIRS.map((d) => spawner.plus(d).offset(0, -1, 0)).filter((c) => !memory.banned(c) && (isPassable(at(bot, c)) || at(bot, c)?.diggable !== false))
   cells.sort((a, b) => a.distanceTo(feet(bot)) - b.distanceTo(feet(bot)))
   return cells[0] ? { cell: cells[0], spawner } : null
 }
@@ -81,6 +85,7 @@ export async function buildDen(ctx: Ctx, den: Den) {
     last = gaps.length
     for (const p of gaps) {
       if (eyeTo(bot, p) > BUILD_REACH) continue
+      if (isFence(at(bot, p)) && !(await attempt(dig(ctx, p)))) continue
       // 방 안에 선 엔더맨의 머리처럼 비키지 않는 것이 있으면 한 겹 바깥에서 막는다
       if (!(await attempt(placeFiller(ctx, p))) && pass >= 2) for (const q of beyond(den.spawner, p, shell)) await plugBeyond(ctx, q, p)
       ctx.progress()
@@ -104,7 +109,10 @@ const eyeTo = (bot: Bot, p: Vec3) => bot.entity.position.offset(0, 1.62, 0).dist
 
 const foesNear = (bot: Bot, range: number) => Object.values(bot.entities)
   .filter((e) => isHostile(e) && e.isValid && e.position.distanceTo(bot.entity.position) < range && visible(bot, e))
-const HEALTHY = 14
+const HEALTHY = 17
+const BOLD = 17
+let nextTrip = 0
+const rodsNear = (bot: Bot) => Object.values(bot.entities).filter((e) => e.name === 'item' && e.position.distanceTo(bot.entity.position) < 6 && e.getDroppedItem()?.name === 'blaze_rod')
 
 /** 방 안에서 나오는 블레이즈를 잡고 막대를 줍는다. 싸움은 적 대응이 맡고, 여기서는 자리와 체력을 챙긴다. */
 export async function holdDen(ctx: Ctx, den: Den, until: () => boolean, maxMs: number) {
@@ -119,16 +127,54 @@ export async function holdDen(ctx: Ctx, den: Den, until: () => boolean, maxMs: n
       if (bot.health < HEALTHY && bot.food >= 18) { await ctx.sleep(300); continue }
       await openUp(ctx, den)
     }
-    if (foesNear(bot, 8).length) { await ctx.sleep(100); continue }
-    await attempt(pickup(ctx, 6, (n) => n === 'blaze_rod', 4000, 'combat'))
+    const fire = fireIn(bot, den)
+    if (fire && !incoming(bot)) { await attempt(ctx.guard(bot.dig(at(bot, fire)!, true), 2000, '불 끄기')); continue }
+    const litter = litterIn(bot, den)
+    if (litter && (bot.health >= HEALTHY || !canHeal(bot)) && !incoming(bot)) { await attempt(dig(ctx, litter)); endStandoffs(); await equipWeapon(ctx); continue }
+    // 적이 끊이지 않으므로 기운이 넉넉하면 틈을 봐서 줍는다
+    if (rodsNear(bot).length && (!foesNear(bot, 8).length || (bot.health >= BOLD && Date.now() > nextTrip))) {
+      nextTrip = Date.now() + 8000
+      await attempt(pickup(ctx, 6, (n) => n === 'blaze_rod', 4000, 'combat'))
+    }
+    // 방 한복판에 서면 사방에서 맞는다. 바닥 속에서는 머리 높이로만 닿는다
+    if (!atCell(bot, den)) { await attempt(goTo(ctx, new goals.GoalBlock(den.cell.x, den.cell.y, den.cell.z), 3000, 'combat')); if (atCell(bot, den)) await attempt(centerOn(ctx, den.cell)) }
+    if (foesNear(bot, 8).length) { await guard(ctx, den, 150); continue }
     if (bot.food < 18 && pickFood(bot)) await attempt(eat(ctx, 20))
     await equipWeapon(ctx)
-    if (hasShield(bot)) bot.activateItem(true)
-    try { await ctx.sleep(300) } finally { bot.deactivateItem() }
+    await guard(ctx, den, 1000)
   }
 }
 
-/** 머리를 둘러싼 벽을 헐고 방으로 올라선다. */
+/** 네더랙에 붙은 불은 꺼지지 않는다. 막대를 주우러 가는 길을 막고 몸에도 옮겨붙는다. */
+function fireIn(bot: Bot, { spawner }: Den): Vec3 | undefined {
+  for (const x of span) for (let y = 0; y < HEIGHT; y++) for (const z of span) {
+    const p = spawner.offset(x, y, z)
+    if (at(bot, p)?.name.endsWith('fire') && eyeTo(bot, p) < 4.4) return p
+  }
+}
+
+/** 방패를 들고 기다린다. 스포너 쪽은 막혀 있으니 그 반대나 가장 가까운 적을 본다. */
+async function guard(ctx: Ctx, { cell, spawner }: Den, ms: number) {
+  const { bot } = ctx
+  const foe = foesNear(bot, 8).sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))[0]
+  await bot.lookAt(foe ? foe.position.offset(0, 1, 0) : center(cell).plus(cell.minus(spawner).scaled(3)).offset(0, 4, 0), true)
+  if (hasShield(bot)) bot.activateItem(true)
+  try { await ctx.sleep(ms) } finally { bot.deactivateItem() }
+}
+
+/** 숨을 때 방 안에 쌓은 블록. 남겨 두면 블레이즈가 그 뒤에서 쏘기만 한다. 서 있는 바닥은 건드리지 않는다. */
+function litterIn(bot: Bot, { spawner }: Den): Vec3 | undefined {
+  const out: Vec3[] = []
+  for (const x of span) for (let y = 0; y < HEIGHT; y++) for (const z of span) {
+    const p = spawner.offset(x, y, z)
+    const b = at(bot, p)
+    // 난간과 벽돌 턱은 원래 있던 것이다. 특히 난간은 방의 벽 노릇을 한다
+    if (!p.equals(spawner) && isSolid(b) && !b!.name.startsWith('nether_brick') && !p.equals(feet(bot).offset(0, -1, 0)) && eyeTo(bot, p) < 4.4) out.push(p)
+  }
+  return out.sort((a, b) => eyeTo(bot, a) - eyeTo(bot, b))[0]
+}
+
+/** 머리를 둘러싼 벽을 헐고 방 쪽을 연다. */
 async function openUp(ctx: Ctx, den: Den) {
   const { bot } = ctx
   const shell = new Set(denShell(den.spawner).map(String))
@@ -137,6 +183,4 @@ async function openUp(ctx: Ctx, den: Den) {
     if (!p.equals(den.spawner) && !shell.has(String(p)) && !isPassable(at(bot, p))) await attempt(dig(ctx, p))
   }
   await equipWeapon(ctx)
-  const spot = DIRS.map((d) => feet(bot).plus(d).offset(0, 1, 0)).find((p) => isPassable(at(bot, p)) && isPassable(at(bot, p.offset(0, 1, 0))))
-  if (atCell(bot, den) && spot && openings(bot).length) await attempt(goTo(ctx, new goals.GoalBlock(spot.x, spot.y, spot.z), 3000, 'combat'))
 }

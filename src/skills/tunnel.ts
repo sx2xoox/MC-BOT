@@ -3,7 +3,7 @@ import type { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { dig, gatherFiller, placeFiller, safeToOpen } from './blocks.ts'
 import { equipToolFor, fillerCount } from './inventory.ts'
-import { stepTo } from './move.ts'
+import { centerOn, stepTo } from './move.ts'
 import { DIRS, FACES, HARMFUL, at, feet, isLava, isLiquid, isPassable, isSolid, touchesLava } from './world.ts'
 
 /** 발 위치에서 수평 1칸 + 수직 dy(-1·0·1)로 나아갈 때 비워야 할 칸과 바닥 */
@@ -24,13 +24,14 @@ export async function tunnelStep(ctx: Ctx, dir: Vec3, dy: -1 | 0 | 1): Promise<b
   const { to, clear, floor } = stepPlan(from, dir, dy)
   for (const c of [...clear, floor]) if (!at(bot, c)) return false
   if (clear.some((c) => !isPassable(at(bot, c)) && !safeToOpen(ctx, c))) return false
-  if (clear.some((c) => isLiquid(at(bot, c)))) return false
+  if (clear.some((c) => isLiquid(at(bot, c)) || at(bot, c)!.name === 'nether_portal')) return false // 포탈을 스치면 다른 차원으로 넘어간다
   try {
     const ground = at(bot, floor)!
     // 바닥이 비었거나 위험하면(동굴 천장·용암·마그마) 디딤돌을 놓고 건넌다
     if (!isSolid(ground)) {
       // 마지막 돌까지 써서 허공으로 나가면 돌아올 길도, 캘 벽도 없다. 아직 바위 곁일 때 멈춰 돌부터 채운다
       if (fillerCount(bot) <= FILLER_RESERVE) return false
+      await attempt(centerOn(ctx, from)) // 몸이 옆 칸에 걸쳐 있으면 서버가 설치를 거부한다
       await placeFiller(ctx, floor)
     }
     else if (HARMFUL.has(ground.name)) return false

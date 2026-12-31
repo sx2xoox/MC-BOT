@@ -43,6 +43,10 @@ export const STAGES: Record<Route, Stage[]> = {
 }
 
 export const FOOD_TARGET = 6
+/** 네더에 들어갈 때 이보다 적으면 더 구하고, 구하는 김에 넉넉히 채운다. 블레이즈 한두 마리에 하나꼴로 먹는다 */
+const NETHER_FOOD = 6
+const NETHER_FOOD_TARGET = 8
+export const foodTarget = (s: Snapshot, m: PlanMemory) => (beforeNether(s, m) ? NETHER_FOOD_TARGET : FOOD_TARGET)
 export const COAL_TARGET = 8
 export const START_LOGS = 12
 /** 모서리를 뺀 최소 네더 포탈 */
@@ -155,6 +159,8 @@ function fuelReady(s: Snapshot): boolean {
 
 const obsidianReady = (s: Snapshot, m: PlanMemory) => (s.items.obsidian ?? 0) + (m.obsidianPlaced ?? 0) >= PORTAL_OBSIDIAN
 
+const beforeNether = (s: Snapshot, m: PlanMemory) => s.route === 'speedrun' && obsidianReady(s, m) && !m.obsidianPlaced && s.dimension !== 'the_nether'
+
 export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
   switch (stage) {
     case 'GET_WOOD': return woodUnits(s) >= woodNeeded(s)
@@ -164,6 +170,8 @@ export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
     case 'GET_FOOD':
       // 밤에는 사냥할 수 없으니 스피드런에서는 굴착을 이어 가고 아침에 구한다
       if (s.route === 'speedrun' && s.night) return true
+      // 네더에는 먹을 것이 거의 없다. 다친 뒤 낫지 못해 죽으므로 들어가기 전에 채운다
+      if (beforeNether(s, m)) return cookedCount(s) >= NETHER_FOOD
       // 철을 캐고 있었다면 식량은 이미 확보했던 것 (봇을 껐다 켜도 사냥으로 되돌아가지 않게)
       return m.foodSecured || ironCount(s) > 0 || bestTool(s, 'pickaxe') >= IRON_TIER ? cookedCount(s) >= 1 : cookedCount(s) >= FOOD_TARGET
     case 'GET_IRON': return ironNeeded(s) === 0 || (ironCount(s) >= ironNeeded(s) && fuelReady(s))

@@ -36,7 +36,8 @@ export function createMovements(bot: Bot) {
     m.allowParkour = false
     m.infiniteLiquidDropdownDistance = false
     m.liquidCost = 4
-    for (const id of ids(HARMFUL)) m.blocksToAvoid.add(id)
+    for (const id of ids([...HARMFUL, 'nether_portal'])) m.blocksToAvoid.add(id) // 포탈을 스치면 다른 차원으로 넘어간다
+    for (const id of ids(['spawner'])) m.blocksCantBreak.add(id)
     for (const id of ids(['red_sand', 'suspicious_sand', 'suspicious_gravel'])) m.gravityBlocks.add(id)
     m.entitiesToAvoid.add('creeper')
     // 용암 호숫가 끝을 밟고 가다 밀리거나 미끄러지면 죽으므로 한 칸 떨어져 다닌다
