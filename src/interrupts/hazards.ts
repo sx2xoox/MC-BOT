@@ -6,7 +6,7 @@ import { dig, inReach, placeFiller } from '../skills/blocks.ts'
 import { fillBucket, pourWater } from '../skills/bucket.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { count } from '../skills/inventory.ts'
-import { airRoute, explore, goNear, goTo, goals, nearestStandable, stepTo, swimTo } from '../skills/move.ts'
+import { airRoute, cornerSafeAim, explore, goNear, goTo, goals, nearestStandable, stepTo, swimTo } from '../skills/move.ts'
 import { DIRS, HARMFUL, at, dimensionOf, feet, isAir, isLava, isLiquid, isPassable, isSolid, touchesLava, touchesLiquid } from '../skills/world.ts'
 
 const head = (ctx: Ctx) => feet(ctx.bot).offset(0, 1, 0)
@@ -251,7 +251,7 @@ async function swimAshore(ctx: Ctx, tired: () => boolean): Promise<boolean> {
         if (!(await attempt(ctx.guard(dig(ctx, refuge.dig), 15_000, '둑 깎기')))) return false
         continue
       }
-      await bot.lookAt(new Vec3(refuge.aim.x + 0.5, bot.entity.position.y + 1.62, refuge.aim.z + 0.5), true)
+      await bot.lookAt(cornerSafeAim(bot.entity.position, refuge.aim), true)
       bot.setControlState('jump', true)
       bot.setControlState('forward', true)
       ctx.progress()

@@ -83,7 +83,10 @@ export function attachPathWatchdog(bot: Bot): () => void {
     }
     if (Date.now() - spotSince < 2000) return
     spotSince = Date.now()
-    side = side === 'left' ? 'right' : 'left'
+    // 지금 칸의 가운데 쪽으로 붙으면 모서리에서 떨어진다. 이미 가운데면 번갈아 해 본다
+    const mid = pos.floored().offset(0.5, 0, 0.5).minus(pos)
+    const right = mid.x * Math.cos(bot.entity.yaw) - mid.z * Math.sin(bot.entity.yaw)
+    side = Math.abs(right) > 0.15 ? (right > 0 ? 'right' : 'left') : side === 'left' ? 'right' : 'left'
     const strafe = side
     bot.setControlState(strafe, true)
     setTimeout(() => bot.setControlState(strafe, false), 700)
@@ -165,6 +168,19 @@ export function lavaAhead(bot: Bot, target: Vec3): boolean {
   ahead.y = 0
   const next = bot.entity.position.plus(ahead.scaled(1 / Math.max(1, ahead.norm()))).floored()
   return [0, -1, -2].some((y) => isLava(at(bot, next.offset(0, y, 0))))
+}
+
+/**
+ * 옆 칸 cell로 가려면 지금 바라볼 지점. 물살에 밀려 칸 가장자리에 있을 때 곧장 향하면 모퉁이 블록에 걸리므로,
+ * 진행 방향과 직각인 축이 칸 가운데에 맞을 때까지는 가운데로 먼저 붙는다.
+ */
+export function cornerSafeAim(pos: Vec3, cell: Vec3): Vec3 {
+  const here = pos.floored()
+  const d = cell.minus(here)
+  const goal = new Vec3(cell.x + 0.5, pos.y + 1.62, cell.z + 0.5)
+  if (Math.abs(d.x) + Math.abs(d.z) !== 1) return goal
+  if (d.x !== 0) return Math.abs(here.z + 0.5 - pos.z) > 0.19 ? new Vec3(pos.x, goal.y, here.z + 0.5) : goal
+  return Math.abs(here.x + 0.5 - pos.x) > 0.19 ? new Vec3(here.x + 0.5, goal.y, pos.z) : goal
 }
 
 /** 물에 잠긴 구덩이에서는 길찾기가 잘 안 풀리므로 뭍을 보고 점프하며 직진한다. */
