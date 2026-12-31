@@ -163,7 +163,7 @@ export function lavaRefuge(bot: Bot): { shore: Vec3; aim: Vec3; dig?: Vec3 } | n
 export const drowning: Interrupt = {
   name: '익사 회피',
   priority: 95,
-  should: ({ bot }) => (bot.oxygenLevel ?? 20) <= 12 && isLiquid(at(bot, bot.entity.position.offset(0, 1.62, 0).floored())),
+  should: ({ bot }) => (bot.oxygenLevel ?? 20) <= 15 && isLiquid(at(bot, bot.entity.position.offset(0, 1.62, 0).floored())),
   async run(ctx) {
     const { bot } = ctx
     const end = Date.now() + 15_000
@@ -171,7 +171,8 @@ export const drowning: Interrupt = {
       while (Date.now() < end && ((bot.oxygenLevel ?? 20) < 18 || isLiquid(at(bot, head(ctx))))) {
         const route = airRoute(bot)
         const next = route?.find((p) => Math.hypot(p.x + 0.5 - bot.entity.position.x, p.z + 0.5 - bot.entity.position.z) > 0.3 || p.y !== head(ctx).y)
-        bot.setControlState('jump', !next || next.y >= head(ctx).y)
+        // 좁은 물굴에서는 몸 높이가 다음 칸과 맞아야 턱에 걸리지 않는다. 옆으로 갈 때는 떠오르지 않고 높이를 지킨다
+        bot.setControlState('jump', !next || bot.entity.position.y < next.y - 1 + 0.1)
         const above = head(ctx).offset(0, 1, 0)
         if (route) {
           const aside = !!next && Math.hypot(next.x + 0.5 - bot.entity.position.x, next.z + 0.5 - bot.entity.position.z) > 0.2

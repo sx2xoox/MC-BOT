@@ -1,16 +1,55 @@
+import type { Vec3 } from 'vec3'
 import { GOALS } from '../goals/index.ts'
 import { dropJunk, equipBestGear, snapshot } from '../skills/inventory.ts'
 import { reclaimStations } from '../skills/craft.ts'
 import { distance, explore } from '../skills/move.ts'
-import { at, feet, isNight } from '../skills/world.ts'
+import { findBlocks } from '../skills/gather.ts'
+import { tunnelAlong } from '../skills/tunnel.ts'
+import { DIRS, at, feet, isNight, reachesSky } from '../skills/world.ts'
 import type { Ctx } from './context.ts'
 import type { EngineHooks, Task } from './engine.ts'
 import { nextStage, type Stage } from './planner.ts'
+
+const LOOP_MS = 40_000
+const LOOP_STARTS = 12
+
+/**
+ * 광석에 다가갔다가 용암을 피해 물러나기를 되풀이하면 좌표가 계속 바뀌어 끼임 감지기가 속는다.
+ * 짧은 시간에 목표를 여러 번 다시 시작했는데 자리도 소지품도 그대로면 되풀이로 본다.
+ */
+export function createLoopDetector(now: () => number = Date.now) {
+  let starts: { t: number; pos: Vec3; items: number }[] = []
+  return {
+    stuck({ bot }: Pick<Ctx, 'bot'>): boolean {
+      const t = now()
+      const items = bot.inventory.items().reduce((n, i) => n + i.count, 0)
+      const pos = bot.entity.position.clone()
+      starts = [...starts.filter((s) => t - s.t < LOOP_MS && s.items === items && s.pos.distanceTo(pos) < 6), { t, pos, items }]
+      if (starts.length < LOOP_STARTS) return false
+      starts = []
+      return true
+    },
+  }
+}
+
+/** 이 자리를 위험 지역으로 표시하고 용암·물 반대쪽으로 굴을 파 멀리 옮긴다. */
+async function leaveArea(ctx: Ctx) {
+  const { bot, memory, log } = ctx
+  const here = feet(bot)
+  log.event('loop', { pos: here }, `제자리 되풀이, 자리를 옮김 @ ${here}`)
+  memory.markDanger(here)
+  const liquids = findBlocks(ctx, ['lava', 'water'], 10, undefined, 40)
+  const pull = (d: Vec3) => liquids.reduce((sum, p) => sum + p.minus(here).dot(d), 0)
+  memory.mineHeading = DIRS.reduce((best, d, i) => (pull(d) < pull(DIRS[best]) ? i : best), (memory.mineHeading + 2) % 4)
+  if (reachesSky(bot) && !isNight(bot)) await explore(ctx, 2)
+  else await tunnelAlong(ctx, 16, () => 0, () => feet(bot).distanceTo(here) > 14)
+}
 
 /** 인벤토리 스캔 → 다음 단계 선택. 매 태스크마다 처음부터 다시 판단한다. */
 export function createGoalRunner(): EngineHooks {
   let lastStage: Stage | null = null
   let failures = 0
+  const loop = createLoopDetector()
 
   function currentStage(ctx: Ctx): Stage {
     const s = snapshot(ctx.bot)
@@ -26,6 +65,8 @@ export function createGoalRunner(): EngineHooks {
       const { memory, log, bot } = ctx
       const loose = memory.stations.some((s) => distance(bot, s.pos) < (isNight(bot) ? 12 : 80))
       if (loose) return { name: '작업대·화로 회수', run: reclaimStations }
+
+      if (loop.stuck(ctx)) return { name: '되풀이 탈출', run: leaveArea }
 
       const stage = currentStage(ctx)
       if (stage !== lastStage) {
