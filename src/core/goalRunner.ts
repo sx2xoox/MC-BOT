@@ -68,7 +68,7 @@ export function createGoalRunner(): EngineHooks {
 
     nextTask(ctx): Task | null {
       const { memory, log, bot } = ctx
-      const loose = memory.stations.some((s) => distance(bot, s.pos) < (isNight(bot) ? 12 : 80))
+      const loose = memory.stations.some((s) => distance(bot, s.pos) < (isNight(bot) || dimensionOf(bot) === 'the_nether' ? 12 : 80))
       if (loose) return { name: '작업대·화로 회수', run: reclaimStations }
 
       const stage = currentStage(ctx)

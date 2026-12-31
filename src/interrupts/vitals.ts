@@ -39,7 +39,7 @@ export const threat: Interrupt = {
   name: '적 대응',
   priority: 80,
   // 벽감에서 블레이즈를 상대하는 동안은 목표 쪽이 싸움을 맡는다
-  should: ({ bot, memory }) => { const list = threats(bot); return list.length > 0 && !(holding(bot, memory.post) && list.every((e) => e.name === 'blaze')) },
+  should: ({ bot, memory }) => { const list = threats(bot); return list.length > 0 && !holding(bot, memory.post, list) },
   run: defend,
 }
 
