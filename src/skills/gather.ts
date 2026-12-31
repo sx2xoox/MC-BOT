@@ -115,25 +115,31 @@ const IRON_Y = 16
 /** 다이아는 깊을수록 많지만 -55 아래 동굴은 용암으로 차 있어 그 바로 위에서 판다 (1.17 이하는 바닥이 0) */
 export const diamondDepth = (bot: Bot) => ((bot.game as { minY?: number }).minY ?? 0) < 0 ? -53 : 12
 /** 이 거리 안에 스컬크 비명체가 있으면 워든이 나올 수 있어 피한다 */
-const SCULK_RADIUS = 20
+export const SCULK_RADIUS = 20
 const ORE_RADIUS = 48
 const MAX_COAL = 16
 const NIGHT_ORE_TOP = 56
+
+/** 비명체가 보이면 고대 도시 반대쪽으로 파게 방향을 돌리고, 피해야 할 칸인지 알려 주는 함수를 돌려준다. */
+export function steerFromSculk(ctx: Ctx): (p: Vec3) => boolean {
+  const { bot, memory } = ctx
+  const shriekers = findBlocks(ctx, ['sculk_shrieker'], 40)
+  if (shriekers[0]) {
+    const away = bot.entity.position.minus(shriekers[0])
+    memory.mineHeading = DIRS.reduce((best, d, i) => (d.dot(away) > DIRS[best].dot(away) ? i : best), 0)
+    ctx.log.event('sculk', { pos: shriekers[0] }, `스컬크 비명체 ${Math.round(distance(bot, shriekers[0]))}칸, 멀어지는 쪽으로 이동`)
+  }
+  return (p) => shriekers.some((q) => q.distanceTo(p) < SCULK_RADIUS)
+}
 
 /** 원하는 광석을 한 번 찾아 캔다: 노출 광석 → depth 높이까지 계단 굴착 → 가지치기 굴착 */
 export async function huntOre(ctx: Ctx, names: string[], done: () => boolean, depth = IRON_Y) {
   const { bot, config, memory } = ctx
   await dropJunk(ctx)
   const night = isNight(bot)
-  const shriekers = findBlocks(ctx, ['sculk_shrieker'], 40)
-  if (shriekers[0]) {
-    // 고대 도시 반대쪽으로 판다
-    const away = bot.entity.position.minus(shriekers[0])
-    memory.mineHeading = DIRS.reduce((best, d, i) => (d.dot(away) > DIRS[best].dot(away) ? i : best), 0)
-    ctx.log.event('sculk', { pos: shriekers[0] }, `스컬크 비명체 ${Math.round(distance(bot, shriekers[0]))}칸, 멀어지는 쪽으로 이동`)
-  }
+  const nearSculk = steerFromSculk(ctx)
   const reachable = (p: Vec3) => {
-    if (memory.dangerous(p) || shriekers.some((q) => q.distanceTo(p) < SCULK_RADIUS)) return false
+    if (memory.dangerous(p) || nearSculk(p)) return false
     if (!config.mineHiddenOres && !exposed(bot, p)) return false
     // 밤에는 지상으로 올라가지 않는다. 지표 근처 광석을 노리면 천장을 뚫고 나왔다가 다시 숨기를 되풀이한다
     return !night || p.y < Math.min(bot.entity.position.y + 4, NIGHT_ORE_TOP)

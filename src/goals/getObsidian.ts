@@ -3,7 +3,7 @@ import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { PORTAL_OBSIDIAN } from '../core/planner.ts'
 import { dig, inReach, pickup, placeFiller, safeToOpen } from '../skills/blocks.ts'
 import { fillBucket, isSource, pourWater } from '../skills/bucket.ts'
-import { diamondDepth, findBlocks } from '../skills/gather.ts'
+import { diamondDepth, findBlocks, SCULK_RADIUS, steerFromSculk } from '../skills/gather.ts'
 import { count, dropJunk } from '../skills/inventory.ts'
 import { goals, goTo, holdPosition, nearestStandable, swimTo } from '../skills/move.ts'
 import { tunnelAlong, tunnelTo } from '../skills/tunnel.ts'
@@ -32,6 +32,7 @@ export async function getObsidian(ctx: Ctx) {
       if (!(await attempt(flood(ctx, bank)))) memory.ban(`bank${bank.pour}`, 300_000)
       continue
     }
+    steerFromSculk(ctx)
     const depth = diamondDepth(bot)
     await tunnelAlong(ctx, 24, () => (feet(bot).y > depth + 1 ? -1 : feet(bot).y < depth - 1 ? 1 : 0), () => !!findBank(ctx))
   }
@@ -97,11 +98,12 @@ interface Bank { stand: Vec3; pour: Vec3 }
 function findBank(ctx: Ctx): Bank | undefined {
   const { bot, memory } = ctx
   const surface = findBlocks(ctx, ['lava'], 40, (p) => isSource(ctx, p, 'lava') && isAir(at(bot, p.offset(0, 1, 0))), 600)
+  const shriekers = surface.length ? findBlocks(ctx, ['sculk_shrieker'], 40) : []
   const key = new Set(surface.map(String))
   const floorOk = (p: Vec3) => { const b = at(bot, p); return isSolid(b) && !HARMFUL.has(b!.name) && !/sand|gravel/.test(b!.name) }
   const open = (p: Vec3) => isPassable(at(bot, p)) || safeToOpen(ctx, p)
   for (const lava of surface) {
-    if (memory.dangerous(lava)) continue
+    if (memory.dangerous(lava) || shriekers.some((q) => q.distanceTo(lava) < SCULK_RADIUS)) continue
     for (const d of DIRS) {
       const pour = lava.minus(d).offset(0, 1, 0)
       const stand = pour.minus(d)
