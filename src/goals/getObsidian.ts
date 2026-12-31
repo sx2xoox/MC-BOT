@@ -47,6 +47,8 @@ export async function getObsidian(ctx: Ctx) {
     const depth = diamondDepth(bot)
     await tunnelAlong(ctx, 24, () => (feet(bot).y > depth + 1 ? -1 : feet(bot).y < depth - 1 ? 1 : 0), () => !!findBank(ctx))
   }
+  // 용암가를 떠날 때 물이 있어야 불이 붙어도 끌 수 있다
+  if (memory.waterPoured && !count(bot, 'water_bucket')) await attempt(fillBucket(ctx))
 }
 
 /** 물에 잠겨 있어 안전하게 캘 수 있는 가장 가까운 흑요석 */

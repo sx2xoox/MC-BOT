@@ -6,7 +6,10 @@ import { equip, find } from '../skills/inventory.ts'
 import { goals, goTo, nearestStandable, stepTo } from '../skills/move.ts'
 import { bunker } from '../skills/shelter.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
-import { DIRS, at, dimensionOf, feet, isPassable, isSolid } from '../skills/world.ts'
+import { DIRS, at, dimensionOf, feet, isLava, isPassable, isSolid, touchesLava } from '../skills/world.ts'
+
+/** 흑요석을 캔 용암 호수에서 벗어난 자리까지 찾는다 */
+const SITE_RANGE = 12
 
 export interface Site { origin: Vec3; dir: Vec3 }
 
@@ -68,14 +71,16 @@ function findSite(ctx: Ctx): Site | undefined {
   const from = feet(bot)
   let best: Site | undefined
   let bestCost = Infinity
-  for (let y = -1; y <= 2; y++) for (let x = -7; x <= 7; x++) for (let z = -7; z <= 7; z++) for (const dir of DIRS) {
+  for (let y = -1; y <= 2; y++) for (let x = -SITE_RANGE; x <= SITE_RANGE; x++) for (let z = -SITE_RANGE; z <= SITE_RANGE; z++) for (const dir of DIRS) {
     const site = { origin: from.offset(x, y, z), dir }
     let cost = site.origin.distanceTo(from) * 2
     for (let across = 0; across < 4 && cost < bestCost; across++) for (let depth = 0; depth < 3; depth++) {
-      if (!isSolid(at(bot, cell(site, across, -1, depth)))) cost += 4
+      const floor = cell(site, across, -1, depth)
+      if (isLava(at(bot, floor)) || touchesLava(bot, floor)) cost = Infinity // 용암가에서 짓다 미끄러지면 흑요석까지 잃는다
+      if (!isSolid(at(bot, floor))) cost += 4
       for (let up = 0; up < 5; up++) {
         const p = cell(site, across, up, depth)
-        if (isPassable(at(bot, p))) continue
+        if (isPassable(at(bot, p))) { if (touchesLava(bot, p)) cost = Infinity; continue }
         cost += safeToOpen(ctx, p) ? 1 : Infinity
       }
     }

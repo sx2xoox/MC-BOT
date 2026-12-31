@@ -18,7 +18,7 @@ const MAX_BUILD_DROP = 4
  */
 export function safeToBuild(block: (p: Vec3) => Block | null, from: Vec3, to: Vec3): boolean {
   const shallow = (p: Vec3) => {
-    for (let d = 0; d <= MAX_BUILD_DROP; d++) { const b = block(p.offset(0, -d, 0)); if (isSolid(b) || b?.name === 'water') return true }
+    for (let d = 0; d <= MAX_BUILD_DROP; d++) { const b = block(p.offset(0, -d, 0)); if (isLava(b)) return false; if (isSolid(b) || b?.name === 'water') return true }
     return false
   }
   return to.x === from.x && to.z === from.z ? DIRS.every((d) => shallow(from.plus(d))) : shallow(to.offset(0, -1, 0))

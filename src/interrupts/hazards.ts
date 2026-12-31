@@ -29,6 +29,8 @@ export const lava: Interrupt = {
     const f = feet(bot)
     const inside = [f, f.offset(0, -1, 0)].some((p) => isLava(at(bot, p))) || HARMFUL.has(at(bot, f)?.name ?? '')
     if (!inside) {
+      // 이미 나왔는데 몸에 불이 남아 있으면, 옆의 용암보다 불이 먼저 죽인다
+      if (fire.should(ctx)) return fire.run(ctx)
       for (const d of DIRS) for (const y of [0, 1]) {
         const p = f.plus(d).offset(0, y, 0)
         if (isLava(at(bot, p))) await attempt(placeFiller(ctx, p))

@@ -31,3 +31,7 @@ test('칸 가장자리에 있으면 꺾기 전에 가운데로 먼저 붙는다'
   const straight = cornerSafeAim(new Vec3(29.45, 12.2, 16.67), new Vec3(29, 12, 17))
   assert.deepEqual([straight.x, straight.z], [29.5, 17.5])
 })
+test('용암 위로는 다리를 놓지 않는다', () => {
+  const pool = (p: Vec3) => (p.y === 63 && p.x > 0 ? { name: 'lava', boundingBox: 'empty' } as never : world()(p))
+  assert.equal(safeToBuild(pool, new Vec3(0, 64, 0), new Vec3(1, 64, 0)), false)
+})
