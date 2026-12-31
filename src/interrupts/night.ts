@@ -1,7 +1,8 @@
 import type { Interrupt } from '../core/engine.ts'
 import { nextStage, worksUnderground } from '../core/planner.ts'
 import { attempt, type Ctx } from '../core/context.ts'
-import { snapshot } from '../skills/inventory.ts'
+import { armorPieces } from '../skills/combat.ts'
+import { hasShield, snapshot } from '../skills/inventory.ts'
 import { bunker, canUseBed, sinkDown, sleepInBed, waitInside } from '../skills/shelter.ts'
 import { explore } from '../skills/move.ts'
 import { isEnclosed, isNight, reachesSky } from '../skills/world.ts'
@@ -17,6 +18,11 @@ const DEEP_Y = 40
 const outside = ({ bot }: Ctx) => reachesSky(bot) && bot.entity.position.y > DEEP_Y
 
 let exposures: number[] = []
+let outingUntil = 0
+
+/** 갖출 것을 갖췄으면 밤에도 잠깐은 바깥일을 할 수 있다. 다치면 바로 그만둔다. */
+const outing = ({ bot }: Ctx) => Date.now() < outingUntil && bot.health >= 12
+const geared = ({ bot }: Ctx) => armorPieces(bot) >= 4 && hasShield(bot) && bot.health >= 16
 
 /**
  * 밤이 되면: 침대 → 자고 넘김. 없으면 벙커.
@@ -25,7 +31,7 @@ let exposures: number[] = []
 export const night: Interrupt = {
   name: '야간 대피',
   priority: 40,
-  should: (ctx) => isNight(ctx.bot) && (outside(ctx) || !canKeepDigging(ctx)),
+  should: (ctx) => isNight(ctx.bot) && ((outside(ctx) && !outing(ctx)) || !canKeepDigging(ctx)),
   async run(ctx) {
     const { bot } = ctx
     const hid = outside(ctx) && !isEnclosed(bot)
@@ -38,7 +44,14 @@ export const night: Interrupt = {
     if (canKeepDigging(ctx)) {
       // 비탈의 지표 바로 밑에서는 옆으로 한 칸만 파도 하늘이 열려 숨고 뚫기를 밤새 되풀이한다
       const now = Date.now()
-      exposures = [...exposures.filter((t) => now - t < 30_000), ...(hid ? [now] : [])]
+      exposures = [...exposures.filter((t) => now - t < 60_000), ...(hid ? [now] : [])]
+      // 바로 앞 지상에 할 일이 있어 숨을 때마다 다시 나오는 것이면, 밤새 되풀이하느니 얼른 끝낸다
+      if (hid && exposures.length >= 3 && geared(ctx)) {
+        outingUntil = now + 60_000
+        exposures = []
+        ctx.log.event('night', { pos: bot.entity.position }, '장비를 갖춰 잠시 밤 바깥일을 함')
+        return
+      }
       if (hid && exposures.length >= 2) await sinkDown(ctx, 5, undefined, 3)
       return
     }

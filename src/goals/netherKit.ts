@@ -1,4 +1,4 @@
-import type { Vec3 } from 'vec3'
+import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { dig, findStationSpot, pickup, placeAt } from '../skills/blocks.ts'
 import { fillBucket, findWater } from '../skills/bucket.ts'
@@ -58,8 +58,12 @@ async function goToKnownWater(ctx: Ctx): Promise<boolean> {
   const d = water.minus(bot.entity.position)
   memory.mineHeading = DIRS.reduce((best, v, i) => (v.dot(d) > DIRS[best].dot(d) ? i : best), 0)
   if (!isNight(bot)) await attempt(ensureSurface(ctx, seen))
-  if (isNight(bot)) await attempt(tunnelTo(ctx, water, 3, { maxSteps: 220, onStep: seen }))
-  else for (let leg = 0; leg < 10 && !seen() && flat(water) > 6; leg++) {
+  if (isNight(bot)) {
+    // 지상의 물로 비스듬히 올라가면 도중에 자꾸 바깥으로 나와 숨기를 되풀이한다. 땅속으로 물 밑까지 간 다음 올라간다
+    const below = new Vec3(water.x, Math.min(water.y, NIGHT_SEARCH_Y), water.z)
+    if (water.y > below.y && flat(water) > 12) await attempt(tunnelTo(ctx, below, 6, { maxSteps: 220, onStep: () => flat(water) < 8 || !isNight(bot) }))
+    await attempt(tunnelTo(ctx, water, 3, { maxSteps: 220, onStep: seen }))
+  } else for (let leg = 0; leg < 10 && !seen() && flat(water) > 6; leg++) {
     const p = bot.entity.position
     const k = Math.min(1, 32 / flat(water))
     if (!(await attempt(goTo(ctx, new goals.GoalNearXZ(p.x + (water.x - p.x) * k, p.z + (water.z - p.z) * k, 4), 40_000)))) break

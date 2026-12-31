@@ -19,7 +19,7 @@ const HOSTILE: Record<string, number> = {
 const RANGED = new Set(['skeleton', 'stray', 'bogged', 'pillager', 'witch', 'blaze', 'ghast'])
 /** 1단계 장비로는 싸우면 안 되는 몹 */
 const AVOID = new Set(['ravager', 'warden', 'vindicator', 'pillager', 'breeze', 'ghast', 'hoglin', 'zoglin', 'piglin_brute', 'wither_skeleton'])
-const armorPieces = (bot: Bot) => [5, 6, 7, 8].filter((slot) => bot.inventory.slots[slot]).length
+export const armorPieces = (bot: Bot) => [5, 6, 7, 8].filter((slot) => bot.inventory.slots[slot]).length
 /** 이 체력 이하면 물러난다. 갑옷이 없으면 크리퍼 한 방·화살 몇 대에 죽으므로 더 일찍 빠진다. */
 export const lowHp = (bot: Bot) => (armorPieces(bot) >= 2 ? 8 : 12)
 
