@@ -126,7 +126,6 @@ export const goNear = (ctx: Ctx, p: Vec3, range: number, timeoutMs?: number) =>
 
 export const distance = (bot: Bot, p: Vec3) => bot.entity.position.distanceTo(p)
 
-/** 인접 칸으로 직접 걸어간다(1칸 오르내림 포함). 좁은 굴에서는 pathfinder보다 빠르고 예측 가능하다. tolerance는 칸 중앙과의 허용 오차. */
 /** to 쪽으로 곧장 걸으면 곧 디딜 곳 없는 낭떠러지(4칸 이상)인가. 길찾기를 거치지 않는 걸음에서 쓴다. */
 export function cliffAhead(block: (p: Vec3) => Block | null, from: Vec3, to: Vec3): boolean {
   const way = to.minus(from)
@@ -163,6 +162,7 @@ export function attachEdgeGuard(bot: Bot): () => void {
   return () => { bot.removeListener('physicsTick', tick) }
 }
 
+/** 인접 칸으로 직접 걸어간다(1칸 오르내림 포함). 좁은 굴에서는 pathfinder보다 빠르고 예측 가능하다. tolerance는 칸 중앙과의 허용 오차. */
 export async function stepTo(ctx: Ctx, cell: Vec3, tolerance = 0.3) {
   const { bot } = ctx
   const target = cell.offset(0.5, 0, 0.5)
@@ -258,13 +258,17 @@ export async function explore(ctx: Ctx, legs = 1) {
     const x = bot.entity.position.x + Math.cos(memory.exploreHeading) * dist
     const z = bot.entity.position.z + Math.sin(memory.exploreHeading) * dist
     const start = bot.entity.position.clone()
+    memory.explored = [...memory.explored.slice(-99), start]
     await attempt(goTo(ctx, new goals.GoalNearXZ(x, z, 5), 40_000))
     if (start.distanceTo(bot.entity.position) > dist * 0.5) { done++; memory.exploreHeading += Math.random() * 0.5 - 0.25 }
     else memory.exploreHeading += Math.PI / 2 + Math.random() * 0.8
   }
 }
 
-/** 지금 방향에서 크게 벗어나지 않으면서 물이 가장 적은 방향. 바다에는 동물·나무가 없고 드라운드가 있다. */
+/**
+ * 지금 방향에서 크게 벗어나지 않으면서 물이 가장 적은 방향. 바다에는 동물·나무가 없고 드라운드가 있다.
+ * 다만 이미 여러 번 들른 곳이면 물보다도 꺼린다. 나무 없는 섬에서 시작하면 섬만 맴돌다 굶는다.
+ */
 function driestHeading(ctx: Ctx, dist: number): number {
   const { bot, memory } = ctx
   const pos = bot.entity.position
@@ -277,8 +281,12 @@ function driestHeading(ctx: Ctx, dist: number): number {
     }
     return false
   }).length
+  const seen = (heading: number) => {
+    const x = pos.x + Math.cos(heading) * dist, z = pos.z + Math.sin(heading) * dist
+    return memory.explored.filter((p) => Math.hypot(p.x - x, p.z - z) < 24).length * 1.5
+  }
   return [0, 1, -1, 2, -2, 3, -3, 4].map((turn) => ({ h: memory.exploreHeading + (turn * Math.PI) / 4, cost: Math.abs(turn) * 0.4 }))
-    .map(({ h, cost }) => ({ h, cost: cost + wet(h) }))
+    .map(({ h, cost }) => ({ h, cost: cost + wet(h) + seen(h) }))
     .sort((a, b) => a.cost - b.cost)[0].h
 }
 

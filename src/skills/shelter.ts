@@ -1,7 +1,7 @@
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { isBed, isPlanks, isWool } from '../core/items.ts'
-import { dig, pickup, safeToOpen, sealSelf } from './blocks.ts'
+import { dig, gatherFiller, pickup, safeToOpen, sealSelf } from './blocks.ts'
 import { craft, reclaimStations } from './craft.ts'
 import { count, equip, fillerCount, find } from './inventory.ts'
 import { centerOn, goals, goTo, stepTo } from './move.ts'
@@ -45,16 +45,6 @@ export async function bunker(ctx: Ctx) {
     throw new SkillFailed(`벙커를 완전히 막지 못함 (${openings(bot).map((p) => `${p} ${at(bot, p)?.name}`).join(', ')})`)
   }
   ctx.log.event('shelter', { pos: feet(bot) }, '벙커 완성')
-}
-
-/** 막을 블록이 없으면 발치의 벽을 파서 얻는다. */
-async function gatherFiller(ctx: Ctx) {
-  for (const d of DIRS) {
-    const p = feet(ctx.bot).plus(d)
-    if (!isSolid(at(ctx.bot, p)) || !safeToOpen(ctx, p)) continue
-    if (await attempt(dig(ctx, p))) await pickup(ctx, 2.5, undefined, 2000)
-    if (fillerCount(ctx.bot) >= 2) return
-  }
 }
 
 const woolReady = (ctx: Ctx) => ctx.bot.inventory.items().find((i) => isWool(i.name) && count(ctx.bot, i.name) >= 3)

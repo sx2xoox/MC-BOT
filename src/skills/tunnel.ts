@@ -1,6 +1,6 @@
 import type { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { dig, placeFiller, safeToOpen } from './blocks.ts'
+import { dig, gatherFiller, placeFiller, safeToOpen } from './blocks.ts'
 import { fillerCount } from './inventory.ts'
 import { stepTo } from './move.ts'
 import { DIRS, FACES, HARMFUL, at, feet, isLava, isLiquid, isPassable, isSolid, touchesLava } from './world.ts'
@@ -14,6 +14,8 @@ export function stepPlan(from: Vec3, dir: Vec3, dy: -1 | 0 | 1) {
   return { to, clear, floor: to.offset(0, -1, 0) }
 }
 
+const FILLER_RESERVE = 2
+
 /** 계단/굴 한 칸을 파며 전진한다. 용암·물이 닿으면 파지 않고 false를 돌려준다. */
 export async function tunnelStep(ctx: Ctx, dir: Vec3, dy: -1 | 0 | 1): Promise<boolean> {
   const { bot } = ctx
@@ -25,7 +27,11 @@ export async function tunnelStep(ctx: Ctx, dir: Vec3, dy: -1 | 0 | 1): Promise<b
   try {
     const ground = at(bot, floor)!
     // 바닥이 비었거나 위험하면(동굴 천장·용암·마그마) 디딤돌을 놓고 건넌다
-    if (!isSolid(ground)) await placeFiller(ctx, floor)
+    if (!isSolid(ground)) {
+      // 마지막 돌까지 써서 허공으로 나가면 돌아올 길도, 캘 벽도 없다. 아직 바위 곁일 때 멈춰 돌부터 채운다
+      if (fillerCount(bot) <= FILLER_RESERVE) return false
+      await placeFiller(ctx, floor)
+    }
     else if (HARMFUL.has(ground.name)) return false
     if (!isSolid(at(bot, floor))) return false
     for (const c of clear) await dig(ctx, c)
@@ -81,13 +87,25 @@ function pickaxeGuard(ctx: Ctx): () => void {
   return () => { if (started && !has()) throw new SkillFailed('곡괭이가 부러짐') }
 }
 
+/** 디딤돌이 떨어지면 허공 앞에서 한 칸도 못 나아가고 같은 자리를 맴돈다. 거의 다 썼으면 곁의 벽에서 채운다. */
+function fillerGuard(ctx: Ctx): () => Promise<void> {
+  let next = 0
+  return async () => {
+    if (fillerCount(ctx.bot) > FILLER_RESERVE || Date.now() < next) return
+    next = Date.now() + 10_000 // 잡석이 안 나오는 지형에서 헛돌지 않게
+    await gatherFiller(ctx, 8)
+  }
+}
+
 /** pos 근처(손 닿는 거리)까지 계단식으로 판다. */
 export async function tunnelTo(ctx: Ctx, pos: Vec3, range = 2, opts: TunnelOptions = {}) {
   const { bot } = ctx
   let lastDir = DIRS[ctx.memory.mineHeading]
   const checkPickaxe = pickaxeGuard(ctx)
+  const checkFiller = fillerGuard(ctx)
   for (let i = 0, blocked = 0; i < (opts.maxSteps ?? 120); i++) {
     checkPickaxe()
+    await checkFiller()
     const p = feet(bot)
     const d = pos.minus(p)
     if (Math.abs(d.x) + Math.abs(d.z) <= range && Math.abs(d.y) <= range) return
@@ -118,8 +136,10 @@ export async function tunnelTo(ctx: Ctx, pos: Vec3, range = 2, opts: TunnelOptio
 export async function tunnelAlong(ctx: Ctx, steps: number, dyFor: () => -1 | 0 | 1, onStep: () => Promise<boolean> | boolean) {
   const { memory } = ctx
   const checkPickaxe = pickaxeGuard(ctx)
+  const checkFiller = fillerGuard(ctx)
   for (let i = 0; i < steps; i++) {
     checkPickaxe()
+    await checkFiller()
     const dy = dyFor()
     const advance = async (options: (-1 | 0 | 1)[]) => {
       for (const turn of [0, 1, 3, 2]) {

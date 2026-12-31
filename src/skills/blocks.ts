@@ -2,7 +2,7 @@ import type { Block } from 'prismarine-block'
 import type { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { FILLER_BLOCKS } from '../core/items.ts'
-import { equip, equipToolFor, find } from './inventory.ts'
+import { equip, equipToolFor, fillerCount, find } from './inventory.ts'
 import { cliffAhead, lavaAhead, goals, goTo, centerOn } from './move.ts'
 import { FACES, at, center, feet, isAir, isLava, isLiquid, isSolid, openings, touchesLava, touchesLiquid } from './world.ts'
 
@@ -120,6 +120,26 @@ export async function pickup(ctx: Ctx, radius = 6, match: (name: string) => bool
       bot.setControlState('forward', false)
     }
     if (bot.entities[drop.id]) memory.ban(`drop${drop.id}`, 30_000)
+  }
+}
+
+/** 캐면 막을 블록(FILLER_BLOCKS)이 나오는 블록 */
+const GIVES_FILLER = /^(stone|cobblestone|deepslate|cobbled_deepslate|dirt|grass_block|andesite|diorite|granite|tuff|netherrack)$/
+
+/** 막을 블록이 없으면 곁의 벽을 파서 얻는다. 가까운 벽부터, want개가 모일 때까지. */
+export async function gatherFiller(ctx: Ctx, want = 2) {
+  const { bot } = ctx
+  const from = feet(bot)
+  const cells: Vec3[] = []
+  // 발밑과 디디고 선 층은 건드리지 않는다
+  for (let x = -2; x <= 2; x++) for (let y = 0; y <= 2; y++) for (let z = -2; z <= 2; z++) if (x || z) cells.push(from.offset(x, y, z))
+  cells.sort((a, b) => a.distanceTo(from) - b.distanceTo(from))
+  let tries = 0
+  for (const p of cells) {
+    if (fillerCount(bot) >= want || tries >= 8) return
+    if (!GIVES_FILLER.test(at(bot, p)?.name ?? '') || !FACES.some((f) => !isSolid(at(bot, p.plus(f)))) || !safeToOpen(ctx, p)) continue
+    tries++
+    if (await attempt(dig(ctx, p))) await pickup(ctx, 3, undefined, 2000)
   }
 }
 

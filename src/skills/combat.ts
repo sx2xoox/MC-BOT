@@ -7,8 +7,8 @@ import { pickFood } from './eat.ts'
 import { sealSelf } from './blocks.ts'
 import { bestWeapon, equipWeapon, fillerCount, hasShield } from './inventory.ts'
 import { fleeFrom, goals } from './move.ts'
-import { tunnelAlong } from './tunnel.ts'
-import { DIRS, at, clearLine, feet, HARMFUL, isEnclosed, isLiquid, isSolid, openings } from './world.ts'
+import { stepPlan, tunnelAlong, tunnelStep } from './tunnel.ts'
+import { DIRS, FACES, at, clearLine, feet, HARMFUL, isEnclosed, isLiquid, isSolid, openings } from './world.ts'
 
 /** 이름 → 위협으로 보는 거리. 중립 몹(엔더맨·좀비 피글린 등)은 일부러 뺐다. */
 const HOSTILE: Record<string, number> = {
@@ -18,15 +18,17 @@ const HOSTILE: Record<string, number> = {
 }
 const RANGED = new Set(['skeleton', 'stray', 'bogged', 'pillager', 'witch', 'blaze', 'ghast'])
 /** 1단계 장비로는 싸우면 안 되는 몹 */
-const AVOID = new Set(['ravager', 'warden', 'vindicator', 'pillager', 'breeze', 'ghast', 'hoglin', 'zoglin', 'piglin_brute', 'wither_skeleton'])
+const AVOID = new Set(['ravager', 'warden', 'vindicator', 'pillager', 'breeze', 'ghast', 'hoglin', 'zoglin', 'piglin_brute', 'wither_skeleton', 'enderman'])
 export const armorPieces = (bot: Bot) => [5, 6, 7, 8].filter((slot) => bot.inventory.slots[slot]).length
 /** 이 체력 이하면 물러난다. 갑옷이 없으면 크리퍼 한 방·화살 몇 대에 죽으므로 더 일찍 빠진다. */
 export const lowHp = (bot: Bot) => (armorPieces(bot) >= 2 ? 8 : 12)
 
 /** 삼지창 드라운드는 20칸 밖에서 한 번에 8을 깎는다. */
 const hasTrident = (e: Entity) => e.name === 'drowned' && e.heldItem?.name === 'trident'
-const rangeOf = (e: Entity) => (hasTrident(e) ? 18 : HOSTILE[e.name ?? ''] ?? 0)
-export const isHostile = (e: Entity) => (e.name ?? '') in HOSTILE
+/** 엔더맨은 건드리지 않으면 무해하지만, 눈이 마주쳐 화나면 한 번에 6을 깎아 4초 만에 죽인다. 화난 것만 적으로 본다. */
+export const angryEnderman = (e: Entity) => e.name === 'enderman' && (e.metadata as unknown[])?.[17] === true
+const rangeOf = (e: Entity) => (hasTrident(e) ? 18 : angryEnderman(e) ? 16 : HOSTILE[e.name ?? ''] ?? 0)
+export const isHostile = (e: Entity) => (e.name ?? '') in HOSTILE || angryEnderman(e)
 
 const eye = (bot: Bot) => bot.entity.position.offset(0, 1.62, 0)
 const dist = (bot: Bot, e: Entity) => bot.entity.position.distanceTo(e.position)
@@ -168,6 +170,29 @@ function safeBehind(bot: Bot): boolean {
 }
 
 /**
+ * 막힌 자리에서 바위 속으로만 파고 나가며 등 뒤를 막는다. 벽 너머가 비어 있는 쪽은 적이 기다리는 동굴이라 뚫지 않는다.
+ * 파고 들어갈 바위가 없으면 false.
+ */
+async function burrowAway(ctx: Ctx, steps = 12): Promise<boolean> {
+  const { bot, memory } = ctx
+  let moved = 0
+  for (; moved < steps && !threats(bot).length; moved++) {
+    const from = feet(bot)
+    const options = [0, 1, 3, 2].flatMap((turn) => ([0, -1, 1] as const).map((dy) => ({ heading: (memory.mineHeading + turn) % 4, dy })))
+    const pick = options.find(({ heading, dy }) => {
+      const { to, clear, floor } = stepPlan(from, DIRS[heading], dy)
+      const back = new Set([from, from.offset(0, 1, 0)].map(String))
+      return isSolid(at(bot, floor)) && clear.every((c) => isSolid(at(bot, c))) &&
+        [to, to.offset(0, 1, 0)].every((c) => FACES.every((f) => back.has(String(c.plus(f))) || clear.some((k) => k.equals(c.plus(f))) || isSolid(at(bot, c.plus(f)))))
+    })
+    if (!pick || !(await tunnelStep(ctx, DIRS[pick.heading], pick.dy))) break
+    memory.mineHeading = pick.heading
+    await attempt(sealSelf(ctx))
+  }
+  return moved > 0
+}
+
+/**
  * 블록으로 몸을 막는다. 못 막으면 도망치고, 도망도 못 가면 싸운다.
  * 숨을 돌리면 체력 회복 인터럽트가 이어받는다.
  */
@@ -185,10 +210,18 @@ async function retreat(ctx: Ctx, foe: Entity) {
     gaps.some((p) => Math.abs(e.position.x - p.x - 0.5) < 0.8 && Math.abs(e.position.z - p.z - 0.5) < 0.8 && Math.abs(e.position.y - p.y) < 1.9))
   // 한 칸 막는 데 0.2초쯤 걸린다. 근접 적이 그 안에 닿으면 막다가 둘러싸이므로, 좀비보다 빠른 발로 먼저 거리를 번다
   const melee = threats(bot, 1.25).filter((e) => !RANGED.has(e.name!))
-  const rushed = gaps.length > 3 && melee.some((e) => dist(bot, e) < 1.5 + gaps.length * 0.7)
+  // 엔더맨은 순간이동하므로 달아나 봐야 등만 맞는다. 붙어 있으면 때려 밀어내고 그 틈에 막는다
+  const blink = foe.name === 'enderman'
+  const rushed = !blink && gaps.length > 3 && melee.some((e) => dist(bot, e) < 1.5 + gaps.length * 0.7)
   const sealable = !occupied && !rushed && (foe.name !== 'creeper' || dist(bot, foe) > 5)
   if (sealable && fillerCount(bot) >= gaps.length && await sealSelf(ctx)) {
     ctx.log.event('shelter', { emergency: true, health: Math.round(bot.health) }, `긴급 밀폐 (체력 ${Math.round(bot.health)})`)
+    // 막자마자 다시 나가면 밖에서 기다리던 무리에게 또 맞는다. 저절로 낫는 동안은 안에서 버틴다
+    const crowd = () => Object.values(bot.entities).some((e) => isHostile(e) && e.isValid && dist(bot, e) < 8)
+    for (const end = Date.now() + 15_000; Date.now() < end && ((bot.health < 18 && canHeal(bot)) || blink) && isEnclosed(bot) && crowd();) {
+      ctx.progress()
+      await ctx.sleep(300)
+    }
     // 밀폐하면 적이 안 보여 하던 일로 돌아가고, 벽을 뚫자마자 다시 숨는다. 되풀이되면 적 반대쪽으로 굴을 파 멀어진다
     const now = Date.now()
     seals = [...seals.filter((s) => now - s.t < 30_000 && s.pos.distanceTo(bot.entity.position) < 4), { t: now, pos: bot.entity.position.clone() }]
@@ -197,11 +230,11 @@ async function retreat(ctx: Ctx, foe: Entity) {
       const away = bot.entity.position.minus(foe.position)
       memory.mineHeading = DIRS.reduce((best, d, i) => (d.dot(away) > DIRS[best].dot(away) ? i : best), 0)
       ctx.log.event('detour', { pos: feet(bot), foe: foe.name }, `숨기를 되풀이해 ${foe.name} 반대쪽으로 굴을 팜`)
-      await attempt(tunnelAlong(ctx, 16, () => 0, () => threats(bot).length > 0))
+      if (!(await burrowAway(ctx))) await attempt(tunnelAlong(ctx, 16, () => 0, () => threats(bot).length > 0))
     }
     return
   }
-  if ((dist(bot, foe) > 3.4 || rushed) && await fleeFrom(ctx, foe, 16, 4000)) return
+  if (!blink && (dist(bot, foe) > 3.4 || rushed) && await fleeFrom(ctx, foe, 16, 4000)) return
   corneredUntil = Date.now() + 3000 // 막지도 달아나지도 못하면 싸운다
   await equipWeapon(ctx)
   if (dist(bot, foe) <= 3.4) {
@@ -209,7 +242,7 @@ async function retreat(ctx: Ctx, foe: Entity) {
     bot.attack(foe)
     attacked.set(foe.id, Date.now())
   }
-  await ctx.sleep(cooldown(bot))
+  await ctx.sleep(blink ? 150 : cooldown(bot))
 }
 
 export const canHeal = (bot: Bot) => bot.food >= 18 || (bot.food < 20 && !!pickFood(bot))

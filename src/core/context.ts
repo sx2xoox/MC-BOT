@@ -37,6 +37,8 @@ export class Memory implements PlanMemory {
   waters: Vec3[] = []
   /** 지나가며 본 넓은 용암 호수. 흑요석을 만들 곳 */
   lavas: Vec3[] = []
+  /** 탐색하며 들른 자리. 같은 섬을 맴돌지 않게 한다 */
+  explored: Vec3[] = []
   exploreHeading = Math.random() * Math.PI * 2
   mineHeading = Math.floor(Math.random() * 4)
   /** 이번 실행에서 이미 달성한 구간 기록 */
@@ -58,6 +60,7 @@ export class Memory implements PlanMemory {
     this.dangerZones = []
     this.waters = []
     this.lavas = []
+    this.explored = []
     this.blacklist.clear()
     this.waterPoured = false
   }
