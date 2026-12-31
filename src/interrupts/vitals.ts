@@ -5,6 +5,7 @@ import { sealSelf } from '../skills/blocks.ts'
 import { canHeal, defend, lowHp, threats } from '../skills/combat.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { fleeFrom } from '../skills/move.ts'
+import { holding } from '../skills/post.ts'
 import { tunnelAlong } from '../skills/tunnel.ts'
 import { DIRS } from '../skills/world.ts'
 import { fillerCount } from '../skills/inventory.ts'
@@ -37,7 +38,8 @@ const nearestWarden = (bot: Bot) => bot.nearestEntity((e) => e.name === 'warden'
 export const threat: Interrupt = {
   name: '적 대응',
   priority: 80,
-  should: ({ bot }) => threats(bot).length > 0,
+  // 벽감에서 블레이즈를 상대하는 동안은 목표 쪽이 싸움을 맡는다
+  should: ({ bot, memory }) => { const list = threats(bot); return list.length > 0 && !(holding(bot, memory.post) && list.every((e) => e.name === 'blaze')) },
   run: defend,
 }
 

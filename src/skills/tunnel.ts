@@ -1,7 +1,8 @@
+import type { Bot } from 'mineflayer'
 import type { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { dig, gatherFiller, placeFiller, safeToOpen } from './blocks.ts'
-import { fillerCount } from './inventory.ts'
+import { equipToolFor, fillerCount } from './inventory.ts'
 import { stepTo } from './move.ts'
 import { DIRS, FACES, HARMFUL, at, feet, isLava, isLiquid, isPassable, isSolid, touchesLava } from './world.ts'
 
@@ -156,4 +157,56 @@ export async function tunnelAlong(ctx: Ctx, steps: number, dyFor: () => -1 | 0 |
     if (!ok) throw new SkillFailed('사방이 막혀 굴착 불가')
     if (await onStep()) return
   }
+}
+
+/** 그 걸음이 바위 속에서만 이어지는가. 새로 뚫리는 칸이 빈 곳과 맞닿으면 몹에게 길을 열어 주게 된다. */
+export function inRock(bot: Bot, from: Vec3, dir: Vec3, dy: -1 | 0 | 1): boolean {
+  const { to, clear, floor } = stepPlan(from, dir, dy)
+  const back = new Set([from, from.offset(0, 1, 0)].map(String))
+  return isSolid(at(bot, floor)) && clear.every((c) => isSolid(at(bot, c)) || back.has(String(c))) &&
+    [to, to.offset(0, 1, 0)].every((c) => FACES.every((f) => back.has(String(c.plus(f))) || clear.some((k) => k.equals(c.plus(f))) || isSolid(at(bot, c.plus(f)))))
+}
+
+/**
+ * 같은 높이로 곧게 달리면서 세 칸 앞까지 미리 캔다. 한 칸씩 파고 서는 것보다 몇 배 빠르다.
+ * 앞에 용암·물·빈 바닥이 있으면 그 앞 칸에서 멈춘다. 나아간 칸 수를 돌려준다.
+ */
+export async function dash(ctx: Ctx, dir: Vec3, steps: number, stop: () => boolean): Promise<number> {
+  const { bot } = ctx
+  const start = feet(bot)
+  const column = (n: number) => { const p = start.plus(dir.scaled(n)); return [p.offset(0, 1, 0), p] }
+  const ok = (n: number) => {
+    const floor = at(bot, start.plus(dir.scaled(n)).offset(0, -1, 0))
+    return isSolid(floor) && !HARMFUL.has(floor!.name) &&
+      column(n).every((c) => isPassable(at(bot, c)) ? !touchesLava(bot, c) : isSolid(at(bot, c)) && safeToOpen(ctx, c))
+  }
+  const open = (n: number) => column(n).every((c) => isPassable(at(bot, c)))
+  const progress = () => { const p = bot.entity.position; return (p.x - start.x - 0.5) * dir.x + (p.z - start.z - 0.5) * dir.z }
+  const yaw = Math.atan2(-dir.x, -dir.z)
+  const from = progress()
+  let limit = steps
+  let lastMove = Date.now(), last = from
+  try {
+    await stepTo(ctx, start) // 가운데에서 출발해야 벽에 쓸리지 않는다
+    while (Date.now() - lastMove < 2500) {
+      ctx.check()
+      const here = progress()
+      if (here > last + 0.3) { last = here; lastMove = Date.now(); ctx.progress() }
+      const next = Math.floor(here + 0.5) + 1
+      for (let n = next; n < next + 3 && n <= limit; n++) if (!ok(n)) limit = n - 1
+      if (stop()) limit = Math.min(limit, next)
+      if (here > limit - 0.15 || feet(bot).y !== start.y) break
+      await bot.look(yaw, 0, true)
+      bot.setControlState('forward', open(next) || here < next - 1)
+      const target = [next, next + 1, next + 2].filter((n) => n <= limit).flatMap(column).find((c) => !isPassable(at(bot, c)))
+      if (target) {
+        const block = at(bot, target)!
+        await equipToolFor(ctx, block)
+        await ctx.guard(bot.dig(block, 'ignore' as never), 8000, `${block.name} 캐기`)
+      } else await ctx.sleep(30)
+    }
+  } catch (err) {
+    if (!(err instanceof SkillFailed)) throw err
+  } finally { bot.clearControlStates() }
+  return Math.max(0, Math.round(progress() - from))
 }

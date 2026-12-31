@@ -4,6 +4,7 @@ import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { COAL_ORES, DIAMOND_ORES, IRON_ORES, STONE_BLOCKS } from '../core/items.ts'
 import { stoneCount } from '../core/planner.ts'
 import { dig, inReach, pickup, safeToOpen } from './blocks.ts'
+import { isHostile } from './combat.ts'
 import { count, dropJunk, snapshot } from './inventory.ts'
 import { distance, goNear, goals, goTo, standable } from './move.ts'
 import { tunnelAlong, tunnelTo } from './tunnel.ts'
@@ -122,6 +123,10 @@ const ORE_RADIUS = 48
 const MAX_COAL = 16
 const NIGHT_ORE_TOP = 56
 
+/** 광석 가까이에 적이 이만큼 모여 있으면 노리지 않는다. 철 흉갑과 방패로도 셋에게 둘러싸이면 6초 만에 죽는다 */
+const CROWD = 3
+const CROWD_RADIUS = 12
+
 /** 비명체가 보이면 고대 도시 반대쪽으로 파게 방향을 돌리고, 피해야 할 칸인지 알려 주는 함수를 돌려준다. */
 export function steerFromSculk(ctx: Ctx): (p: Vec3) => boolean {
   const { bot, memory } = ctx
@@ -141,7 +146,10 @@ export async function huntOre(ctx: Ctx, names: string[], done: () => boolean, de
   const night = isNight(bot)
   const nearSculk = steerFromSculk(ctx)
   const spawners = findBlocks(ctx, ['spawner'], ORE_RADIUS)
+  const foes = Object.values(bot.entities).filter((e) => isHostile(e) && e.isValid)
+  const crowded = (p: Vec3) => foes.filter((e) => e.position.distanceTo(p) < CROWD_RADIUS).length >= CROWD
   const reachable = (p: Vec3) => {
+    if (crowded(p)) return false
     if (memory.dangerous(p) || nearSculk(p) || spawners.some((q) => q.distanceTo(p) < SPAWNER_RADIUS)) return false
     if (!config.mineHiddenOres && !exposed(bot, p)) return false
     // 밤에는 지상으로 올라가지 않는다. 지표 근처 광석을 노리면 천장을 뚫고 나왔다가 다시 숨기를 되풀이한다

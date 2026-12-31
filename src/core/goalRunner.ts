@@ -5,8 +5,9 @@ import { canHeal } from '../skills/combat.ts'
 import { reclaimStations } from '../skills/craft.ts'
 import { distance, explore } from '../skills/move.ts'
 import { findBlocks } from '../skills/gather.ts'
+import { bunker } from '../skills/shelter.ts'
 import { tunnelAlong } from '../skills/tunnel.ts'
-import { DIRS, at, feet, isNight, reachesSky } from '../skills/world.ts'
+import { DIRS, at, dimensionOf, feet, isEnclosed, isNight, reachesSky } from '../skills/world.ts'
 import type { Ctx } from './context.ts'
 import type { EngineHooks, Task } from './engine.ts'
 import { nextStage, type Stage } from './planner.ts'
@@ -76,7 +77,10 @@ export function createGoalRunner(): EngineHooks {
         lastStage = stage
         failures = 0
       }
-      if (stage === 'CLEAR') return null // 다 끝나 서 있는 것은 되풀이가 아니다
+      if (stage === 'CLEAR') { // 다 끝나 서 있는 것은 되풀이가 아니다
+        memory.post = null
+        return dimensionOf(bot) === 'the_nether' && !isEnclosed(bot) ? { name: '몸 숨기기', run: bunker } : null
+      }
       if (loop.stuck(ctx)) return { name: '되풀이 탈출', run: leaveArea }
       return { name: stage, run: async (c) => { await equipBestGear(c); await dropJunk(c); await GOALS[stage](c); failures = 0 } }
     },

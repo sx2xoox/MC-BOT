@@ -100,7 +100,9 @@ test('스피드런: 최소 철 장비 → 준비물 → 다이아 곡괭이 → 
   assert.equal(nextStage(run(poured, worn), { ...m, waterPoured: true }), 'OBSIDIAN')
   assert.equal(nextStage(run(poured, worn), m), 'NETHER_KIT')
   assert.equal(nextStage(run({ ...poured, obsidian: 4 }, worn), { ...m, obsidianPlaced: 6 }), 'ENTER_NETHER')
-  assert.equal(nextStage(run({}, [], { dimension: 'the_nether' }), m), 'CLEAR')
+  assert.equal(nextStage(run({}, [], { dimension: 'the_nether' }), m), 'BLAZE_RODS')
+  assert.equal(nextStage(run({ blaze_rod: 7 }, [], { dimension: 'the_nether' }), m), 'CLEAR')
+  assert.equal(nextStage(run({ blaze_rod: 7 }), m), 'CLEAR')
 })
 test('원목 분류', () => {
   assert.ok(isLog('dark_oak_log')); assert.ok(isLog('crimson_stem'))

@@ -1,6 +1,6 @@
 import type { Bot } from 'mineflayer'
 import { bump, type Ctx } from '../core/context.ts'
-import { diamondToolsReady, gearComplete, gearWorn, missingDiamond, PORTAL_OBSIDIAN, type Snapshot } from '../core/planner.ts'
+import { BLAZE_RODS, diamondToolsReady, gearComplete, gearWorn, missingDiamond, PORTAL_OBSIDIAN, type Snapshot } from '../core/planner.ts'
 import { attacked, isHostile } from '../skills/combat.ts'
 import type { Records } from './logger.ts'
 import { snapshot } from '../skills/inventory.ts'
@@ -18,6 +18,7 @@ const SPEEDRUN_MILESTONES: Milestone[] = [
   ['speedrunGearMs', '구간 1: 철 장비', (s) => gearComplete(s) && gearWorn(s)],
   ['netherKitMs', '구간 2: 부싯돌과 부시·물 양동이', (s) => has(s, 'flint_and_steel') && has(s, 'water_bucket')],
   ['diamondPickaxeMs', '구간 3: 다이아 곡괭이', diamondToolsReady],
+  ['blazeRodsMs', `구간 6: 블레이즈 막대 ${BLAZE_RODS}개`, (s) => has(s, 'blaze_rod', BLAZE_RODS)],
   ['obsidianMs', '구간 4: 흑요석 10개', (s) => has(s, 'obsidian', PORTAL_OBSIDIAN)],
 ]
 

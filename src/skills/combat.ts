@@ -7,8 +7,8 @@ import { pickFood } from './eat.ts'
 import { sealSelf } from './blocks.ts'
 import { bestWeapon, equipWeapon, fillerCount, hasShield } from './inventory.ts'
 import { fleeFrom, goals } from './move.ts'
-import { stepPlan, tunnelAlong, tunnelStep } from './tunnel.ts'
-import { DIRS, FACES, at, clearLine, feet, HARMFUL, isEnclosed, isLiquid, isSolid, openings } from './world.ts'
+import { inRock, tunnelAlong, tunnelStep } from './tunnel.ts'
+import { DIRS, at, clearLine, feet, HARMFUL, isEnclosed, isLiquid, isSolid, openings } from './world.ts'
 
 /** 이름 → 위협으로 보는 거리. 중립 몹(엔더맨·좀비 피글린 등)은 일부러 뺐다. */
 const HOSTILE: Record<string, number> = {
@@ -32,7 +32,7 @@ export const isHostile = (e: Entity) => (e.name ?? '') in HOSTILE || angryEnderm
 
 const eye = (bot: Bot) => bot.entity.position.offset(0, 1.62, 0)
 const dist = (bot: Bot, e: Entity) => bot.entity.position.distanceTo(e.position)
-const visible = (bot: Bot, e: Entity) =>
+export const visible = (bot: Bot, e: Entity) =>
   clearLine(bot, eye(bot), e.position.offset(0, (e.height || 1.8) * 0.85, 0)) || clearLine(bot, eye(bot), e.position.offset(0, 0.3, 0))
 
 /** 낮의 거미는 먼저 공격하지 않는다. */
@@ -60,10 +60,28 @@ const swelling = (bot: Bot) => Object.values(bot.entities)
   .filter((e) => e.name === 'creeper' && e.isValid && (e.metadata as unknown[])?.[16] === 1 && dist(bot, e) < BLAST_RANGE)
   .sort((a, b) => dist(bot, a) - dist(bot, b))[0] as Entity | undefined
 
+/** 몸에 불이 붙은 블레이즈는 3초 뒤 불덩이 셋을 쏜다. 날아오는 불덩이와 쏘기 직전의 블레이즈는 방패로 마주 봐야 피해가 없다. */
+const charging = new Map<number, number>()
+const CHARGE_MS = 2300
+const VOLLEY_MS = 4200
+export function incoming(bot: Bot): { at: Vec3; close: number } | undefined {
+  const now = Date.now()
+  const near = Object.values(bot.entities).filter((e) => e.isValid && dist(bot, e) < 20)
+  const ball = near.filter((e) => e.name === 'small_fireball' && dist(bot, e) < 12).sort((a, b) => dist(bot, a) - dist(bot, b))[0]
+  if (ball) return { at: ball.position.offset(0, 0.2, 0), close: dist(bot, ball) }
+  const blaze = near.filter((e) => e.name === 'blaze').filter((e) => {
+    if (((Number((e.metadata as unknown[])?.[16]) || 0) & 1) === 0) { charging.delete(e.id); return false }
+    if (!charging.has(e.id)) charging.set(e.id, now)
+    const t = now - charging.get(e.id)!
+    return t > CHARGE_MS && t < VOLLEY_MS && visible(bot, e)
+  }).sort((a, b) => dist(bot, a) - dist(bot, b))[0]
+  return blaze && { at: blaze.position.offset(0, 1, 0), close: dist(bot, blaze) }
+}
+
 /** 가까울수록, 크리퍼일수록 먼저 상대한다. */
 const danger = (bot: Bot, e: Entity) => dist(bot, e) - (e.name === 'creeper' ? 4 : 0)
 
-const cooldown = (bot: Bot) => {
+export const swingMs = (bot: Bot) => {
   const name = bot.heldItem?.name ?? ''
   return toolTier(name, 'sword') >= 0 ? 640 : toolTier(name, 'axe') >= 0 ? 1150 : 300
 }
@@ -101,6 +119,14 @@ export async function defend(ctx: Ctx) {
         await ctx.sleep(50)
         continue
       }
+      const shot = hasShield(bot) && incoming(bot)
+      if (shot) {
+        stopChase(); shield(true)
+        bot.setControlState('back', false)
+        await bot.lookAt(shot.at, true)
+        await ctx.sleep(50)
+        continue
+      }
       const list = threats(bot, 1.25)
       const foe = list[0]
       if (!foe) return
@@ -123,7 +149,7 @@ export async function defend(ctx: Ctx) {
       if (standoff > STANDOFF_MS * 2.5 && d > 3) { ignored.set(foe.id, Date.now() + 30_000); continue }
 
       const aim = foe.position.offset(0, (foe.height || 1.8) * 0.8, 0)
-      const ready = Date.now() - lastHit >= cooldown(bot)
+      const ready = Date.now() - lastHit >= swingMs(bot)
       if (d <= 3.4 && ready) {
         stopChase(); shield(false)
         await bot.lookAt(aim, true)
@@ -179,12 +205,7 @@ async function burrowAway(ctx: Ctx, steps = 12): Promise<boolean> {
   for (; moved < steps && !threats(bot).length; moved++) {
     const from = feet(bot)
     const options = [0, 1, 3, 2].flatMap((turn) => ([0, -1, 1] as const).map((dy) => ({ heading: (memory.mineHeading + turn) % 4, dy })))
-    const pick = options.find(({ heading, dy }) => {
-      const { to, clear, floor } = stepPlan(from, DIRS[heading], dy)
-      const back = new Set([from, from.offset(0, 1, 0)].map(String))
-      return isSolid(at(bot, floor)) && clear.every((c) => isSolid(at(bot, c))) &&
-        [to, to.offset(0, 1, 0)].every((c) => FACES.every((f) => back.has(String(c.plus(f))) || clear.some((k) => k.equals(c.plus(f))) || isSolid(at(bot, c.plus(f)))))
-    })
+    const pick = options.find(({ heading, dy }) => inRock(bot, from, DIRS[heading], dy))
     if (!pick || !(await tunnelStep(ctx, DIRS[pick.heading], pick.dy))) break
     memory.mineHeading = pick.heading
     await attempt(sealSelf(ctx))
@@ -242,7 +263,7 @@ async function retreat(ctx: Ctx, foe: Entity) {
     bot.attack(foe)
     attacked.set(foe.id, Date.now())
   }
-  await ctx.sleep(blink ? 150 : cooldown(bot))
+  await ctx.sleep(blink ? 150 : swingMs(bot))
 }
 
 export const canHeal = (bot: Bot) => bot.food >= 18 || (bot.food < 20 && !!pickFood(bot))

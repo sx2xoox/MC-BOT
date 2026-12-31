@@ -48,6 +48,10 @@ export class Memory implements PlanMemory {
 
   /** 짓는 중이거나 완성한 네더 포탈. origin은 틀의 왼쪽 아래 칸, dir은 틀이 뻗는 방향 */
   portal: { origin: Vec3; dir: Vec3 } | null = null
+  /** 네더에서 요새를 찾아가는 방향. 싸우거나 숨느라 mineHeading이 바뀌어도 그대로 둔다 */
+  course: number | null = null
+  /** 블레이즈를 잡는 벽감 */
+  post: { cell: Vec3; dir: Vec3 } | null = null
   obsidianPlaced = 0
   /** 용암 위에 부어 둔 물. 흑요석을 캐는 동안에는 도로 떠 오지 않는다 */
   waterPoured = false
@@ -56,6 +60,8 @@ export class Memory implements PlanMemory {
 
   /** 좌표에 묶인 기억은 다른 차원에서 의미가 없다 */
   onDimensionChange() {
+    this.post = null
+    this.course = null
     this.stations = []
     this.dangerZones = []
     this.waters = []
@@ -65,6 +71,7 @@ export class Memory implements PlanMemory {
     this.waterPoured = false
   }
   onDeath() {
+    this.post = null
     this.foodSecured = false
     this.nightsSurvived = 0
     this.waterPoured = false
