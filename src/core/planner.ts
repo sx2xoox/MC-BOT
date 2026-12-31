@@ -71,9 +71,9 @@ export function missingGear(s: Snapshot): { item: string; iron: number }[] {
   }
   if (s.route === 'speedrun') {
     if (!has(s, 'shield')) out.push({ item: 'shield', iron: 1 })
+    armor('chestplate') // 첫 철 9개로 방패와 흉갑부터. 맨몸으로 동굴에서 마주친 궁수 둘이면 죽는다
     if (bestTool(s, 'pickaxe') < IRON_TIER) out.push({ item: 'iron_pickaxe', iron: 3 })
     if (!hasBucket(s)) out.push({ item: 'bucket', iron: 3 })
-    armor('chestplate')
     return out
   }
   // 철 9개씩 끊어 만들기 좋게: 방패+흉갑 → 검+각반 → 투구+부츠 → 곡괭이
