@@ -2,12 +2,12 @@ import type { Bot } from 'mineflayer'
 import { Vec3 } from 'vec3'
 import type { Interrupt } from '../core/engine.ts'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { dig, placeFiller } from '../skills/blocks.ts'
+import { dig, inReach, placeFiller } from '../skills/blocks.ts'
 import { fillBucket, pourWater } from '../skills/bucket.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { count } from '../skills/inventory.ts'
 import { airRoute, explore, goNear, goTo, goals, nearestStandable, stepTo, swimTo } from '../skills/move.ts'
-import { DIRS, HARMFUL, at, dimensionOf, feet, isAir, isLava, isLiquid, isSolid, touchesLava } from '../skills/world.ts'
+import { DIRS, HARMFUL, at, dimensionOf, feet, isAir, isLava, isLiquid, isPassable, isSolid, touchesLava, touchesLiquid } from '../skills/world.ts'
 
 const head = (ctx: Ctx) => feet(ctx.bot).offset(0, 1, 0)
 const falling = (name = '') => /sand|gravel|concrete_powder/.test(name)
@@ -54,8 +54,12 @@ async function escapeLava(ctx: Ctx) {
   let nextFill = started + 300
   try {
     while (Date.now() - started < 12_000 && !out()) {
-      const shore = lavaRefuge(bot)
-      if (shore) await bot.lookAt(shore.offset(0.5, 1.6, 0.5), true)
+      const refuge = lavaRefuge(bot)
+      const shore = refuge?.shore
+      if (refuge?.dig && inReach(ctx, refuge.dig)) await attempt(ctx.guard(dig(ctx, refuge.dig), 3000, '머리 위 트기'))
+      if (refuge) await bot.lookAt(new Vec3(refuge.aim.x + 0.5, bot.entity.position.y + 1.62, refuge.aim.z + 0.5), true)
+      // 바로 옆이 뭍이면 블록을 놓느라 고개를 돌리는 것보다 그냥 올라가는 편이 빠르다
+      if (refuge && refuge.aim === refuge.shore && Date.now() < started + 1500) nextFill = Math.max(nextFill, Date.now() + 100)
       bot.setControlState('jump', true)
       bot.setControlState('forward', !!shore)
       bot.setControlState('sprint', !!shore)
@@ -76,7 +80,13 @@ async function escapeLava(ctx: Ctx) {
   // 메운 블록 위는 여전히 용암 한가운데이므로 뭍까지 건너간다
   const nearLava = (p: Vec3) => [-1, 0, 1].some((x) => [-1, 0, 1].some((z) => isLava(at(bot, p.offset(x, -1, z)))))
   const dry = nearestStandable(bot, 16, (p) => !nearLava(p))
-  if (dry) await attempt(goTo(ctx, new goals.GoalBlock(dry.x, dry.y, dry.z), 15_000))
+  if (dry && await attempt(goTo(ctx, new goals.GoalBlock(dry.x, dry.y, dry.z), 6000))) return
+  // 물살이 용암 쪽으로 밀어 못 가면 손 닿는 용암부터 메워 다시 빠질 곳을 없앤다
+  const f = feet(bot)
+  for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) for (const y of [0, -1]) {
+    const p = f.offset(x, y, z)
+    if (isLava(at(bot, p))) await attempt(ctx.guard(placeFiller(ctx, p), 1500, '용암 메우기'))
+  }
 }
 
 const burning = (bot: Bot) => ((Number((bot.entity.metadata as unknown[])?.[0]) || 0) & 1) === 1
@@ -108,29 +118,45 @@ export const fire: Interrupt = {
   },
 }
 
-/** 용암에서 헤엄쳐 곧장 올라설 수 있는 가장 가까운 칸. 물은 불까지 꺼 주므로 좋은 피난처다. */
-export function lavaRefuge(bot: Bot): Vec3 | null {
+/**
+ * 용암 칸을 따라 올라설 수 있는 가장 가까운 뭍까지의 길. shore는 올라설 칸, aim은 지금 향할 칸.
+ * 머리가 걸리는 틈뿐이면 dig에 먼저 파낼 칸을 담는다.
+ * 게임 규칙상 한 칸 위로 튀어 오르려면 올라갈 자리에 액체가 닿지 않아야 하므로 물가와 모서리는 고르지 않는다.
+ */
+export function lavaRefuge(bot: Bot): { shore: Vec3; aim: Vec3; dig?: Vec3 } | null {
   const f = feet(bot)
-  let best: Vec3 | null = null
-  let bestCost = Infinity
-  for (let x = -6; x <= 6; x++) for (let z = -6; z <= 6; z++) for (let y = -1; y <= 1; y++) {
-    const p = f.offset(x, y, z)
-    const cost = Math.hypot(x, z) + Math.max(0, y)
-    if (cost >= bestCost || (!x && !z)) continue
-    const wet = at(bot, p)?.name === 'water'
-    const below = at(bot, p.offset(0, -1, 0))
-    if (!(wet || (isSolid(below) && isAir(at(bot, p)))) || isLava(below) || isSolid(at(bot, p.offset(0, 1, 0)))) continue
-    // 가는 길의 몸 높이가 벽으로 막혀 있으면 못 간다
-    const steps = Math.ceil(Math.hypot(x, z) * 2)
-    const top = Math.max(f.y, p.y)
-    let open = !isSolid(at(bot, new Vec3(f.x, top + 1, f.z)))
-    for (let i = 1; i < steps && open; i++) {
-      const c = new Vec3(f.x + 0.5 + x * i / steps, top, f.z + 0.5 + z * i / steps).floored()
-      open = !isSolid(at(bot, c)) && !isSolid(at(bot, c.offset(0, 1, 0)))
-    }
-    if (open) { best = p; bestCost = cost }
+  const start = isLava(at(bot, f)) || !isLava(at(bot, f.offset(0, -1, 0))) ? f : f.offset(0, -1, 0)
+  const free = (p: Vec3) => { const b = at(bot, p); return isPassable(b) && !isLiquid(b) }
+  const from = new Map<string, Vec3 | null>([[String(start), null]])
+  const queue = [start]
+  let tight: { shore: Vec3; aim: Vec3; dig: Vec3 } | null = null
+  const toward = (c: Vec3, shore: Vec3) => {
+    let aim = shore
+    for (let p: Vec3 | null = c; p && !p.equals(start); p = from.get(String(p)) ?? null) aim = p
+    return { shore, aim }
   }
-  return best
+  for (let i = 0; i < queue.length && i < 400; i++) {
+    const c = queue[i]
+    for (const d of DIRS) {
+      const level = c.plus(d)
+      const up = level.offset(0, 1, 0)
+      const ledge = isSolid(at(bot, level)) && !HARMFUL.has(at(bot, level)!.name) && free(up) && free(c.offset(0, 1, 0))
+      const low = [c.offset(0, 2, 0), up.offset(0, 1, 0)].filter((p) => !free(p))
+      const climb = ledge && !low.length
+      if (ledge && !tight && low.length === 1 && isSolid(at(bot, low[0])) && !touchesLiquid(bot, low[0])) tight = { ...toward(c, up), dig: low[0] }
+      const walk = !isLava(at(bot, level)) && !isSolid(at(bot, level)) && isSolid(at(bot, level.offset(0, -1, 0))) && !isSolid(at(bot, up))
+      if (climb || walk) {
+        return toward(c, climb ? up : level)
+      }
+    }
+    for (const d of DIRS) {
+      const n = c.plus(d)
+      if (from.has(String(n)) || !isLava(at(bot, n)) || isSolid(at(bot, n.offset(0, 1, 0)))) continue
+      from.set(String(n), c)
+      queue.push(n)
+    }
+  }
+  return tight
 }
 
 /** 산소 부족 → 위로 헤엄친 뒤 뭍으로 */
