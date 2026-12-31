@@ -51,7 +51,8 @@ export async function placeAt(ctx: Ctx, pos: Vec3, match: string | ((n: string) 
   const { bot } = ctx
   const current = at(bot, pos)
   if (isSolid(current)) return
-  if (current && !isAir(current) && !isLiquid(current)) await dig(ctx, pos) // 풀·꽃 제거
+  // 풀·꽃·버섯·덩굴 제거. dig은 통과할 수 있는 칸을 이미 뚫린 것으로 보고 넘어가므로 직접 캔다
+  if (current && !isAir(current) && !isLiquid(current) && current.diggable) await ctx.guard(bot.dig(current, true), 3000, `${current.name} 제거`)
   const item = find(bot, match)
   if (!item) throw new SkillFailed('놓을 블록이 없음')
   const face = supportFace(ctx, pos)
@@ -124,7 +125,7 @@ export async function pickup(ctx: Ctx, radius = 6, match: (name: string) => bool
 }
 
 /** 캐면 막을 블록(FILLER_BLOCKS)이 나오는 블록 */
-const GIVES_FILLER = /^(stone|cobblestone|deepslate|cobbled_deepslate|dirt|grass_block|andesite|diorite|granite|tuff|netherrack|soul_sand|soul_soil|basalt|blackstone)$/
+const GIVES_FILLER = /^(stone|cobblestone|deepslate|cobbled_deepslate|dirt|grass_block|andesite|diorite|granite|tuff|netherrack|nether_bricks|soul_sand|soul_soil|basalt|blackstone)$/
 
 /** 막을 블록이 없으면 곁의 벽을 파서 얻는다. 가까운 벽부터, want개가 모일 때까지. */
 export async function gatherFiller(ctx: Ctx, want = 2) {

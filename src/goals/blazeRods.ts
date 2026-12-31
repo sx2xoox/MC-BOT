@@ -1,18 +1,26 @@
 import type { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { BLAZE_RODS, stoneCount, woodUnits } from '../core/planner.ts'
+import { bestTool, BLAZE_RODS, stoneCount, woodUnits } from '../core/planner.ts'
+import { DIAMOND_TIER } from '../core/items.ts'
+import { threats } from '../skills/combat.ts'
 import { gatherFiller, placeFiller } from '../skills/blocks.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { craft, reclaimStations } from '../skills/craft.ts'
-import { count, fillerCount, snapshot } from '../skills/inventory.ts'
+import { count, dropJunk, fillerCount, snapshot } from '../skills/inventory.ts'
 import { goals, goTo } from '../skills/move.ts'
-import { atPost, findPost, holdPost, takePost } from '../skills/post.ts'
-import { dash, inRock, tunnelStep, tunnelTo } from '../skills/tunnel.ts'
+import { atCell, buildDen, denGaps, findDen, holdDen, inDen } from '../skills/den.ts'
+import { safeStep } from '../skills/route.ts'
+import { dash, inRock, tunnelTo } from '../skills/tunnel.ts'
 import { DIRS, feet, openings } from '../skills/world.ts'
 
 /** 기반암 천장(Y 123부터) 바로 아래는 거의 빈틈없는 바위라 공동·용암 바다·가스트를 피해 곧게 갈 수 있다 */
 const TRAVEL_Y = 118
 const SIGHT = 120
+/** 이 안이면 바위와 허공을 따져 길을 계산해 간다 */
+const ROUTE_RANGE = 40
+const APPROACH = 16
+/** 엄폐하며 가는 데와 방을 두르는 데 쓸 블록 */
+const DEN_FILLER = 180
 const rods = (ctx: Ctx) => count(ctx.bot, 'blaze_rod')
 
 /** 네더 요새를 찾아 스포너 곁에서 블레이즈를 잡아 막대를 모은다. 싸움 자체는 적 대응 인터럽트가 맡는다. */
@@ -43,7 +51,7 @@ export function laneHeading(course: number, p: Vec3): number {
 }
 
 /**
- * 천장 가까이까지 올라가 곧게 파며 나아간다. to가 있으면 그 위쪽(가로 24칸 안)까지, 없으면 정해 둔 방향으로 요새가 보일 때까지.
+ * 천장 가까이까지 올라가 곧게 파며 나아간다. to가 있으면 그 위쪽(가로 32칸 안)까지, 없으면 정해 둔 방향으로 요새가 보일 때까지.
  * 용암에 막히면 돌아가고, 여러 번 막히면 방향을 바꾼다.
  */
 async function travel(ctx: Ctx, to?: Vec3) {
@@ -52,7 +60,7 @@ async function travel(ctx: Ctx, to?: Vec3) {
   for (let i = 0, detours = 0; i < 40; i++) {
     const p = bot.entity.position.clone()
     const left = to?.minus(p)
-    if (left && Math.hypot(left.x, left.z) < 24) return
+    if (left && Math.hypot(left.x, left.z) < ROUTE_RANGE - 8) return
     const h = left ? DIRS.reduce((best, v, n) => (v.dot(left) > DIRS[best].dot(left) ? n : best), 0) : laneHeading(memory.course ??= pickCourse(p), p)
     const d = DIRS[h]
     const y = feet(bot).y
@@ -65,7 +73,7 @@ async function travel(ctx: Ctx, to?: Vec3) {
     const here = feet(bot)
     for (const step of new Set([dy, 1, 0, -1])) {
       if (moved || walked.includes(String(here.plus(d).offset(0, step, 0)))) continue // 지나온 칸으로 돌아가면 오르내리기만 되풀이한다
-      moved = await tunnelStep(ctx, d, step as -1 | 0 | 1)
+      moved = await safeStep(ctx, d, step as -1 | 0 | 1)
     }
     walked.push(String(here), String(feet(bot)))
     if (moved) { if (i % 8 === 7 && seen()) return; continue }
@@ -80,25 +88,38 @@ async function travel(ctx: Ctx, to?: Vec3) {
 let side: 1 | -1 = 1
 
 /** 다리 놓을 블록이 모자라면 바위 속에서 채운다. 이미 허공 위라면 마지막으로 지나온 바위까지 되돌아간다. */
-async function stockUp(ctx: Ctx) {
+async function stockUp(ctx: Ctx, want = 0) {
   const { bot } = ctx
   const inside = () => openings(bot).length < 6
   if (inside()) lastRock = feet(bot)
-  if (fillerCount(bot) >= (inside() ? FILLER_LOW : 5)) return
+  if (fillerCount(bot) >= (inside() ? Math.max(want, FILLER_LOW) : 5)) return
   if (!inside()) {
     if (!lastRock || !(await attempt(goTo(ctx, new goals.GoalBlock(lastRock.x, lastRock.y, lastRock.z), 20_000)))) return
   }
-  for (let n = 0, had = -1; n < 5 && fillerCount(bot) < FILLER_WANT && fillerCount(bot) > had; n++) {
+  for (let n = 0, had = -1; n < 8 && fillerCount(bot) < Math.max(want, FILLER_WANT) && fillerCount(bot) > had; n++) {
     had = fillerCount(bot)
-    await attempt(gatherFiller(ctx, FILLER_WANT))
+    await attempt(gatherFiller(ctx, Math.max(want, FILLER_WANT)))
   }
 }
 let lastRock: Vec3 | null = null
 
 /** 한 칸 나아갈 때마다 곡괭이가 2씩 닳아 철·다이아만으로는 1000칸도 못 간다. 남은 조약돌과 나무로 돌 곡괭이를 만들어 쓴다. */
+/** 곡괭이를 만들고 남은 다이아가 있으면 검을 만든다. 블레이즈가 네 대가 아니라 세 대에 죽는다. */
+let swordTriedAt = 0
+async function sharpen(ctx: Ctx) {
+  const { bot, memory } = ctx
+  const s = snapshot(bot)
+  if ((s.items.diamond ?? 0) < 2 || bestTool(s, 'sword') >= DIAMOND_TIER || inDen(bot, memory.den) || Date.now() < swordTriedAt + 60_000) return
+  if (openings(bot).length >= 5 || threats(bot).length) return
+  swordTriedAt = Date.now()
+  await attempt(craft(ctx, 'diamond_sword'))
+  await reclaimStations(ctx)
+}
+
 async function stockPicks(ctx: Ctx) {
   const { bot } = ctx
-  if (openings(bot).length >= 6 || bot.inventory.emptySlotCount() < 2 || Date.now() < picksRetryAt) return
+  if (openings(bot).length >= 6 || Date.now() < picksRetryAt) return
+  await dropJunk(ctx)
   if (bot.inventory.items().some((i) => i.name === 'stone_pickaxe' && i.maxDurability - (i.durabilityUsed ?? 0) > 10)) return
   const s = snapshot(bot)
   const n = Math.min(3, Math.floor(stoneCount(s) / 3), woodUnits(s) - (s.items.crafting_table ? 0 : 4))
@@ -118,7 +139,7 @@ async function climb(ctx: Ctx, h: number): Promise<boolean> {
   for (const dy of [1, 0] as const) for (const turn of [0, 1, 3, 2]) {
     const dir = DIRS[(h + turn) % 4]
     if (walked.includes(String(from.plus(dir).offset(0, dy, 0))) || !inRock(bot, from, dir, dy)) continue
-    if (await tunnelStep(ctx, dir, dy)) {
+    if (await safeStep(ctx, dir, dy)) {
       walked.push(String(feet(bot)))
       // 트인 곳에서 막 들어왔으면 따라오지 못하게 등 뒤를 막는다. 매 칸 막으면 블록이 금세 떨어진다
       if (entering) for (const p of openings(bot)) if (p.minus(feet(bot)).dot(dir) < 0) await attempt(placeFiller(ctx, p))
@@ -148,16 +169,28 @@ async function searchFortress(ctx: Ctx, bricks: Vec3[]) {
   memory.explored.push(target)
 }
 
-/** 스포너 곁 벽감에 자리를 잡고 나오는 블레이즈를 잡아 막대를 줍는다. */
+/** 스포너를 방으로 가두고 나오는 블레이즈를 잡아 막대를 줍는다. */
 async function farm(ctx: Ctx, spawner: Vec3) {
   const { bot, log, memory } = ctx
-  if (Math.hypot(spawner.x - bot.entity.position.x, spawner.z - bot.entity.position.z) > 24) return travel(ctx, spawner)
-  if (!atPost(bot, memory.post)) {
-    const post = memory.post ?? findPost(ctx, spawner)
-    if (!post) { await tunnelTo(ctx, spawner, 5, { maxSteps: 60 }); throw new SkillFailed('스포너 곁에 자리 잡을 곳이 없음') }
-    if (!memory.post) log.event('fortress', { pos: post.cell }, `블레이즈 스포너 ${spawner} 곁 벽감으로 @ ${post.cell}`)
-    memory.post = post
-    if (!(await attempt(takePost(ctx, post)))) { memory.ban(post.cell); memory.post = null; return }
+  if (Math.hypot(spawner.x - bot.entity.position.x, spawner.z - bot.entity.position.z) > ROUTE_RANGE) return travel(ctx, spawner)
+  await sharpen(ctx)
+  if (!memory.den || !memory.den.spawner.equals(spawner)) {
+    const den = findDen(ctx, spawner)
+    if (!den) { await tunnelTo(ctx, spawner, 5, { maxSteps: 60 }); throw new SkillFailed('스포너 곁에 자리 잡을 곳이 없음') }
+    log.event('fortress', { pos: den.cell }, `블레이즈 스포너 ${spawner} 옆 바닥 속으로 @ ${den.cell}`)
+    memory.den = den
   }
-  await holdPost(ctx, memory.post!, () => rods(ctx) >= BLAZE_RODS, 60_000)
+  const den = memory.den
+  if (!inDen(bot, den) || denGaps(bot, den).length) {
+    if (feet(bot).distanceTo(den.cell) > 12) await stockUp(ctx, DEN_FILLER)
+    const before = feet(bot)
+    if (!(await attempt(buildDen(ctx, den)))) {
+      if (atCell(bot, den)) return
+      memory.ban(den.cell, 60_000); memory.den = null
+      // 한 발도 못 뗐으면 멀거나 복잡해 길을 다 못 따진 것이다. 우선 굴을 파 가까이 간다
+      if (feet(bot).equals(before) && before.distanceTo(spawner) > APPROACH) await attempt(tunnelTo(ctx, spawner, APPROACH, { maxSteps: 30 }))
+      return
+    }
+  }
+  await holdDen(ctx, den, () => rods(ctx) >= BLAZE_RODS, 60_000)
 }

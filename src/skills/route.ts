@@ -1,0 +1,185 @@
+import { Vec3 } from 'vec3'
+import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
+import { placeFiller, sealSelf } from './blocks.ts'
+import { fillerCount } from './inventory.ts'
+import { stepPlan, tunnelStep } from './tunnel.ts'
+import { DIRS, FACES, HARMFUL, at, feet, isLiquid, isSolid, openings } from './world.ts'
+
+/** 길 계산에 쓰는 칸의 종류 */
+export type Cell = 'open' | 'soft' | 'wood' | 'fence' | 'hard' | 'lava' | 'harm' | 'unknown'
+export interface Step { dir: Vec3; dy: -1 | 0 | 1; to: Vec3 }
+
+const DROP = 3 // 이보다 깊이 떨어지는 허공 위를 걷는 것은 위험하다
+
+/** 한 걸음의 비용. 바위 속은 싸고, 허공에 디딤돌을 놓는 걸음은 비싸다. 갈 수 없으면 Infinity. */
+export function stepCost(cell: (p: Vec3) => Cell, from: Vec3, dir: Vec3, dy: -1 | 0 | 1, caution = 1): number {
+  const { to, clear, floor } = stepPlan(from, dir, dy)
+  let cost = 1
+  for (const c of clear) {
+    const kind = cell(c)
+    if (kind === 'lava' || kind === 'harm' || kind === 'hard' || kind === 'unknown') return Infinity
+    // 용암과 맞닿은 칸을 열면 쏟아져 들어오고, 이미 열린 칸이라도 밀려서 빠질 수 있다
+    if (FACES.some((f) => cell(c.plus(f)) === 'lava')) return Infinity
+    if (kind === 'soft' || kind === 'fence') cost += 0.6
+    if (kind === 'wood') cost += 6 // 도끼가 없으면 한 칸에 3초씩 걸린다
+  }
+  const ground = cell(floor)
+  if (ground === 'lava' || ground === 'harm' || ground === 'unknown' || ground === 'fence') return Infinity
+  if (ground === 'open') {
+    let depth = 1
+    while (depth <= DROP && cell(floor.offset(0, -depth, 0)) === 'open') depth++
+    cost += (depth > DROP ? 10 : 4) * caution
+  }
+  // 트인 곳은 사방에서 불덩이와 화살이 날아온다
+  cost += DIRS.filter((d) => cell(to.plus(d).offset(0, 1, 0)) === 'open').length * 1.5 * caution
+  return cost
+}
+
+/** 허공 걸음이 비싸 정확한 최적을 찾으려면 온 사방을 뒤지게 된다. 조금 돌더라도 목표 쪽부터 본다 */
+const GREED = 3
+const MAX_NODES = 100_000
+const keyOf = (p: Vec3) => (p.x * 65536 + p.z) * 1024 + p.y
+
+interface RouteOptions {
+  maxNodes?: number
+  /** 이따금 불려 다른 처리에 차례를 넘긴다 */
+  pause?: () => Promise<void>
+  /** 그 칸에 서는 데 더 매길 비용 */
+  extra?: (p: Vec3) => number
+  /** 허공과 트인 곳을 얼마나 꺼리는가 */
+  caution?: number
+}
+
+/**
+ * from에서 goal까지 싼 걸음들을 찾는다(A*). 목표 둘레가 대개 좁은 길목이라 거꾸로 goal에서부터 넓혀 간다.
+ * maxNodes 안에 못 찾으면 null.
+ */
+export async function findRoute(cell: (p: Vec3) => Cell, from: Vec3, goal: Vec3, opts: RouteOptions = {}): Promise<Step[] | null> {
+  const { maxNodes = MAX_NODES, pause = async () => {}, extra = () => 0, caution = 1 } = opts
+  const estimate = (p: Vec3) => Math.max(Math.abs(p.x - from.x) + Math.abs(p.z - from.z), Math.abs(p.y - from.y)) * GREED
+  interface Node { p: Vec3; g: number; f: number; prev: Node | null; step: Step | null }
+  const heap: Node[] = []
+  const push = (n: Node) => {
+    heap.push(n)
+    for (let i = heap.length - 1; i > 0;) {
+      const up = (i - 1) >> 1
+      if (heap[up].f <= heap[i].f) break
+      ;[heap[up], heap[i]] = [heap[i], heap[up]]; i = up
+    }
+  }
+  const pop = () => {
+    const top = heap[0], last = heap.pop()!
+    if (heap.length) {
+      heap[0] = last
+      for (let i = 0; ;) {
+        let s = i
+        for (const c of [2 * i + 1, 2 * i + 2]) if (c < heap.length && heap[c].f < heap[s].f) s = c
+        if (s === i) break
+        ;[heap[s], heap[i]] = [heap[i], heap[s]]; i = s
+      }
+    }
+    return top
+  }
+  const best = new Map<number, number>([[keyOf(goal), 0]])
+  const done = new Set<number>()
+  push({ p: goal, g: 0, f: estimate(goal), prev: null, step: null })
+  for (let n = 0; heap.length && n < maxNodes; n++) {
+    if (n % 1000 === 999) await pause()
+    const node = pop()
+    const key = keyOf(node.p)
+    if (done.has(key)) continue
+    done.add(key)
+    if (node.p.equals(from)) {
+      const steps: Step[] = []
+      for (let k: Node | null = node; k?.step; k = k.prev) steps.push(k.step)
+      return steps
+    }
+    for (const dir of DIRS) for (const dy of [0, 1, -1] as const) {
+      const back = node.p.minus(dir).offset(0, -dy, 0)
+      const id = keyOf(back)
+      if (done.has(id)) continue
+      const g = node.g + stepCost(cell, back, dir, dy, caution) + extra(node.p)
+      if (g >= (best.get(id) ?? Infinity)) continue
+      best.set(id, g)
+      push({ p: back, g, f: g + estimate(back), prev: node, step: { dir, dy, to: node.p } })
+    }
+  }
+  return null
+}
+
+/** 월드의 칸을 분류한다. 같은 칸을 여러 번 보므로 기억해 둔다. */
+export function classifier(ctx: Ctx): (p: Vec3) => Cell {
+  const { bot } = ctx
+  const memo = new Map<number, Cell>()
+  return (p) => {
+    const key = keyOf(p)
+    let kind = memo.get(key)
+    if (!kind) {
+      const b = at(bot, p)
+      kind = !b ? 'unknown' : b.name === 'lava' ? 'lava' : HARMFUL.has(b.name) || isLiquid(b) ? 'harm'
+        : b.boundingBox === 'empty' ? 'open' : !b.diggable || /obsidian|ancient_debris/.test(b.name) ? 'hard' : /_(stem|hyphae|log|wood|planks)$/.test(b.name) ? 'wood'
+        : /_(fence|wall|fence_gate)$/.test(b.name) ? 'fence' : 'soft' // 높이가 1.5칸이라 디디고 설 수 없다
+      memo.set(key, kind)
+    }
+    return kind
+  }
+}
+
+/** 목표가 이 안이면 엄폐하며 간다. 블레이즈는 48칸 밖에서도 쏜다 */
+const COVER_RANGE = 40
+const DEN_RADIUS = 7
+const DEN_COST = 6
+/** 다리를 놓고 몸을 숨길 만큼은 남긴다 */
+const COVER_RESERVE = 16
+
+/** 깊은 허공으로 나가는 걸음이면 통로를 두르고 나아간다. 가스트나 블레이즈의 불덩이에 밀리면 용암까지 떨어진다. */
+export async function safeStep(ctx: Ctx, dir: Vec3, dy: -1 | 0 | 1): Promise<boolean> {
+  const from = feet(ctx.bot)
+  const { floor } = stepPlan(from, dir, dy)
+  let deep = true
+  for (let k = 0; k <= DROP && deep; k++) deep = !isSolid(at(ctx.bot, floor.offset(0, -k, 0)))
+  if (deep) await encase(ctx, from, dir, dy)
+  return tunnelStep(ctx, dir, dy)
+}
+
+/** 다음 걸음에 비울 칸들의 바깥을 미리 두른다. 앞을 여는 순간에도 밖에서 보이지 않는 통로가 된다. */
+async function encase(ctx: Ctx, from: Vec3, dir: Vec3, dy: -1 | 0 | 1) {
+  const { bot } = ctx
+  const { clear } = stepPlan(from, dir, dy)
+  const inside = new Set([from, from.offset(0, 1, 0), ...clear].map(String))
+  for (const p of clear.flatMap((c) => FACES.map((f) => c.plus(f)))) {
+    if (inside.has(String(p)) || isSolid(at(bot, p))) continue
+    if (fillerCount(bot) <= COVER_RESERVE) return
+    await attempt(placeFiller(ctx, p))
+    ctx.progress()
+  }
+}
+
+/** 되도록 바위 속으로 goal까지 간다. threat을 주면 그 가까이에서는 통로를 두르며 간다. 걸음이 막히면 그 자리에서 다시 계산한다. */
+export async function routeTo(ctx: Ctx, goal: Vec3, threat?: Vec3, tries = 6) {
+  const { bot } = ctx
+  for (let t = 0; t < tries; t++) {
+    const from = feet(bot)
+    if (from.equals(goal)) return
+    // 다리 위에 서서 길을 셈하다 불덩이에 밀려 떨어지곤 한다
+    if (threat && openings(bot).length > 2) await sealSelf(ctx)
+    const cell = classifier(ctx)
+    // 스포너 둘레의 트인 칸은 블레이즈가 태어나 바로 때리는 곳이다. 받침 기둥 속으로 돌아 올라간다
+    const extra = (p: Vec3) => (!threat || p.equals(goal) || p.distanceTo(threat) > DEN_RADIUS ? 0
+      : [p, ...DIRS.map((d) => p.plus(d))].filter((c) => cell(c.offset(0, 1, 0)) === 'open').length * DEN_COST)
+    const pause = async () => { ctx.progress(); await ctx.sleep(1) }
+    // 허공이 넓으면 덜 트인 길을 찾다 끝나지 않는다. 그때는 좀 트였어도 이어지는 길로 간다
+    const steps = await findRoute(cell, from, goal, { pause, extra }) ?? await findRoute(cell, from, goal, { pause, caution: 0.15 })
+    if (!steps) throw new SkillFailed(`${goal}까지 갈 길이 없음`)
+    if (process.env.DEBUG_BOT) console.debug(`  · 길 ${from} → ${goal}: ${steps.length}걸음`)
+    for (const { dir, dy, to } of steps) {
+      if (threat && Math.hypot(threat.x - to.x, threat.z - to.z) < COVER_RANGE) await encase(ctx, feet(bot), dir, dy)
+      const t0 = Date.now()
+      const ok = await tunnelStep(ctx, dir, dy)
+      if (process.env.DEBUG_BOT && (Date.now() - t0 > 1500 || !ok || !feet(bot).equals(to))) console.debug(`  · 걸음 ${to} dy${dy} ${Date.now() - t0}ms ${ok ? '' : '실패'} 지금 ${feet(bot)}`)
+      if (!ok || !feet(bot).equals(to)) { await ctx.sleep(300); break }
+      ctx.progress()
+    }
+  }
+  if (!feet(bot).equals(goal)) throw new SkillFailed(`${goal}에 이르지 못함`)
+}

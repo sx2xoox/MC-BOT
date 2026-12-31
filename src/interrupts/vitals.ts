@@ -2,13 +2,13 @@ import type { Bot } from 'mineflayer'
 import type { Interrupt } from '../core/engine.ts'
 import { attempt } from '../core/context.ts'
 import { sealSelf } from '../skills/blocks.ts'
-import { canHeal, defend, lowHp, threats } from '../skills/combat.ts'
+import { NEAR_CHARGE, blockVolley, canHeal, defend, incoming, lowHp, threats } from '../skills/combat.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { fleeFrom } from '../skills/move.ts'
-import { holding } from '../skills/post.ts'
+import { holding, inDen } from '../skills/den.ts'
 import { tunnelAlong } from '../skills/tunnel.ts'
-import { DIRS } from '../skills/world.ts'
-import { fillerCount } from '../skills/inventory.ts'
+import { DIRS, dimensionOf, isEnclosed } from '../skills/world.ts'
+import { fillerCount, hasShield } from '../skills/inventory.ts'
 
 const WARDEN_RANGE = 26
 let wardenRetryAt = 0
@@ -38,16 +38,28 @@ const nearestWarden = (bot: Bot) => bot.nearestEntity((e) => e.name === 'warden'
 export const threat: Interrupt = {
   name: '적 대응',
   priority: 80,
-  // 벽감에서 블레이즈를 상대하는 동안은 목표 쪽이 싸움을 맡는다
-  should: ({ bot, memory }) => { const list = threats(bot); return list.length > 0 && !holding(bot, memory.post, list) },
-  run: defend,
+  // 스포너로 다가가 방을 두르는 동안은 멀리 있는 적을 쫓지 않는다
+  should: ({ bot, memory }) => { const list = threats(bot); return list.length > 0 && !holding(bot, memory.den, list) },
+  run: (ctx) => defend(ctx, (foes) => holding(ctx.bot, ctx.memory.den, foes)),
+}
+
+/** 요새로 다가가는 동안에도 멀리서 불덩이가 날아온다. 맞으면 5에 화상 4가 더해지므로 멈춰서 막고 간다. */
+export const volley: Interrupt = {
+  name: '불덩이 막기',
+  priority: 85,
+  // 뛰어오르는 중에 조작을 끊으면 다리 옆으로 떨어지므로 발이 닿아 있을 때만 끼어든다
+  should: ({ bot, memory }) => dimensionOf(bot) === 'the_nether' && bot.entity.onGround && hasShield(bot) && !isEnclosed(bot) &&
+    // 스포너가 코앞이면 서서 막기보다 들어가는 편이 낫고, 붙은 적이 있으면 그쪽을 봐야 한다
+    !(memory.den && bot.entity.position.distanceTo(memory.den.cell) < 5) && !threats(bot).some((e) => e.position.distanceTo(bot.entity.position) < 4) && !!incoming(bot, NEAR_CHARGE),
+  run: blockVolley,
 }
 
 /** 체력이 낮으면 가능한 한 몸을 숨기고 자연 회복을 기다린다. 회복 수단이 없으면 발동하지 않는다. */
 export const recover: Interrupt = {
   name: '체력 회복',
   priority: 70,
-  should: ({ bot }) => bot.health <= lowHp(bot) && canHeal(bot),
+  // 스포너 방에서는 여럿이 한꺼번에 쏘면 한 번에 10 넘게 깎이므로 일찍 숨는다
+  should: ({ bot, memory }) => bot.health <= (inDen(bot, memory.den) ? 12 : lowHp(bot)) && canHeal(bot),
   async run(ctx) {
     const { bot } = ctx
     if (fillerCount(bot) >= 4) await attempt(sealSelf(ctx))
@@ -63,6 +75,6 @@ export const hunger: Interrupt = {
   name: '식사',
   priority: 60,
   // 허기 18 미만이면 자연 회복이 멈추므로, 다쳤을 때는 더 일찍 먹는다
-  should: ({ bot }) => (bot.food <= 14 || (bot.health <= 14 && bot.food < 18)) && !!pickFood(bot),
+  should: ({ bot, memory }) => (bot.food <= 14 || (bot.health <= (inDen(bot, memory.den) ? 17 : 14) && bot.food < 18)) && !!pickFood(bot),
   run: (ctx) => eat(ctx, 18),
 }

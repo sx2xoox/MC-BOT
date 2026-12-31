@@ -64,18 +64,51 @@ const swelling = (bot: Bot) => Object.values(bot.entities)
 const charging = new Map<number, number>()
 const CHARGE_MS = 2300
 const VOLLEY_MS = 4200
-export function incoming(bot: Bot): { at: Vec3; close: number } | undefined {
+/** 블레이즈는 48칸 밖에서도 쏜다 */
+const BLAZE_SIGHT = 48
+const flying = new Map<number, number>()
+/** chargeRange보다 먼 블레이즈는 쏘려는 기색만으로는 세지 않는다. 불덩이가 날아오는 것을 보고 막아도 늦지 않다. */
+export function incoming(bot: Bot, chargeRange = BLAZE_SIGHT): { at: Vec3; close: number; ball: boolean } | undefined {
   const now = Date.now()
-  const near = Object.values(bot.entities).filter((e) => e.isValid && dist(bot, e) < 20)
-  const ball = near.filter((e) => e.name === 'small_fireball' && dist(bot, e) < 12).sort((a, b) => dist(bot, a) - dist(bot, b))[0]
-  if (ball) return { at: ball.position.offset(0, 0.2, 0), close: dist(bot, ball) }
-  const blaze = near.filter((e) => e.name === 'blaze').filter((e) => {
+  const near = Object.values(bot.entities).filter((e) => e.isValid && dist(bot, e) < BLAZE_SIGHT)
+  // 멀어지는 불덩이는 이미 빗나간 것이다
+  const ball = near.filter((e) => e.name === 'small_fireball' && dist(bot, e) < 40).filter((e) => {
+    const last = flying.get(e.id) ?? Infinity
+    flying.set(e.id, dist(bot, e))
+    return dist(bot, e) <= last && clearLine(bot, eye(bot), e.position)
+  }).sort((a, b) => dist(bot, a) - dist(bot, b))[0]
+  if (flying.size > 64) flying.clear()
+  if (ball) return { at: ball.position.offset(0, 0.2, 0), close: dist(bot, ball), ball: true }
+  const blaze = near.filter((e) => e.name === 'blaze' && dist(bot, e) < chargeRange).filter((e) => {
     if (((Number((e.metadata as unknown[])?.[16]) || 0) & 1) === 0) { charging.delete(e.id); return false }
     if (!charging.has(e.id)) charging.set(e.id, now)
     const t = now - charging.get(e.id)!
     return t > CHARGE_MS && t < VOLLEY_MS && visible(bot, e)
   }).sort((a, b) => dist(bot, a) - dist(bot, b))[0]
-  return blaze && { at: blaze.position.offset(0, 1, 0), close: dist(bot, blaze) }
+  return blaze && { at: blaze.position.offset(0, 1, 0), close: dist(bot, blaze), ball: false }
+}
+
+export const NEAR_CHARGE = 8
+/** 세 발이 0.3초 간격으로 온다 */
+const VOLLEY_GAP = 350
+
+/** 불덩이가 그칠 때까지 방패를 들고 마주 본다. */
+export async function blockVolley(ctx: Ctx) {
+  const { bot } = ctx
+  bot.pathfinder.setGoal(null)
+  bot.clearControlStates()
+  bot.setControlState('sneak', true) // 다리 끝에서 멈추다 미끄러져 떨어지지 않게
+  bot.activateItem(true)
+  try {
+    let last = Date.now()
+    for (const end = last + 4000; Date.now() < end;) {
+      const shot = incoming(bot, NEAR_CHARGE)
+      if (shot) { last = Date.now(); await bot.lookAt(shot.at, true) }
+      else if (Date.now() - last > VOLLEY_GAP) return
+      ctx.progress()
+      await ctx.sleep(50)
+    }
+  } finally { bot.deactivateItem(); bot.setControlState('sneak', false) }
 }
 
 /** 가까울수록, 크리퍼일수록 먼저 상대한다. */
@@ -86,8 +119,8 @@ export const swingMs = (bot: Bot) => {
   return toolTier(name, 'sword') >= 0 ? 640 : toolTier(name, 'axe') >= 0 ? 1150 : 300
 }
 
-/** 위협이 사라질 때까지 싸우거나 도망친다. */
-export async function defend(ctx: Ctx) {
+/** 위협이 사라지거나 enough가 참이 될 때까지 싸우거나 도망친다. */
+export async function defend(ctx: Ctx, enough: (foes: Entity[]) => boolean = () => false) {
   const { bot } = ctx
   let lastHit = 0
   let shielding = false
@@ -120,7 +153,8 @@ export async function defend(ctx: Ctx) {
         continue
       }
       const shot = hasShield(bot) && incoming(bot)
-      if (shot) {
+      const inReach = Date.now() - lastHit >= swingMs(bot) && threats(bot).some((e) => dist(bot, e) <= 3.3)
+      if (shot && !(inReach && !(shot.ball && shot.close < 6))) { // 칼이 닿는 놈이 있으면 쏘기 전에 때리는 편이 낫다
         stopChase(); shield(true)
         bot.setControlState('back', false)
         await bot.lookAt(shot.at, true)
@@ -129,7 +163,7 @@ export async function defend(ctx: Ctx) {
       }
       const list = threats(bot, 1.25)
       const foe = list[0]
-      if (!foe) return
+      if (!foe || enough(list)) return
       const weapon = bestWeapon(bot)
       const armed = !!weapon && (toolTier(weapon.name, 'sword') >= 0 || toolTier(weapon.name, 'axe') >= 0)
       const d = dist(bot, foe)
