@@ -54,5 +54,6 @@ export const JUNK_KEEP: Record<string, number> = {
   dirt: 64, cobblestone: 128, cobbled_deepslate: 64, andesite: 0, diorite: 0, granite: 0, tuff: 0, calcite: 0,
   gravel: 0, sand: 0, red_sand: 0, flint: 1, wheat_seeds: 0, rotten_flesh: 0, bone: 0, string: 0, arrow: 0,
   gunpowder: 0, spider_eye: 0, feather: 0, leather: 0, egg: 0, pointed_dripstone: 0, dripstone_block: 0,
+  furnace: 1, cocoa_beans: 0, amethyst_block: 0, moss_carpet: 0, azalea: 0, flowering_azalea: 0, rail: 0, smooth_basalt: 0, glow_lichen: 0, kelp: 0, ink_sac: 0, magma_block: 0, shroomlight: 0, crimson_roots: 0, warped_roots: 0,
   clay_ball: 0, raw_copper: 0, redstone: 0, lapis_lazuli: 0, copper_ingot: 0, raw_gold: 0, rabbit_hide: 0, moss_block: 0, sandstone: 0, short_grass: 0, stick: 32,
 }

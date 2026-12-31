@@ -15,7 +15,9 @@ export const find = (bot: Bot, match: string | ((n: string) => boolean)) =>
   bot.inventory.items().find((i) => (typeof match === 'string' ? i.name === match : match(i.name)))
 export const fillerCount = (bot: Bot) => count(bot, (n) => FILLER_BLOCKS.includes(n))
 
-function usesLeft(item: Item): number {
+/** 도구가 이만큼 닳으면 없는 것으로 친다 */
+export const WORN_OUT = 5
+export function usesLeft(item: Item): number {
   return item.maxDurability ? item.maxDurability - (item.durabilityUsed ?? 0) : Infinity
 }
 
@@ -27,7 +29,7 @@ export function snapshot(bot: Bot): Snapshot {
   bot.inventory.slots.forEach((item, slot) => {
     if (!item || slot < 5) return
     s.items[item.name] = (s.items[item.name] ?? 0) + item.count
-    if (item.maxDurability && usesLeft(item) > 5) s.tools.push(item.name)
+    if (item.maxDurability && usesLeft(item) > WORN_OUT) s.tools.push(item.name)
     if (slot <= 8 || slot === OFFHAND) s.worn.push(item.name)
   })
   return s
@@ -71,7 +73,7 @@ export async function equipToolFor(ctx: Ctx, block: Block) {
   candidates.sort((a, b) => Number(harvests(b)) - Number(harvests(a)) || time(a) - time(b) ||
     (a ? usesLeft(a) : 0) - (b ? usesLeft(b) : 0))
   // 다이아를 캘 철 곡괭이는 하나뿐이므로, 돌 곡괭이로 되는 블록에는 쓰지 않는다
-  const stone = candidates.find((i) => i?.name === 'stone_pickaxe' && usesLeft(i) > 5 && harvests(i))
+  const stone = candidates.find((i) => i?.name === 'stone_pickaxe' && usesLeft(i) > WORN_OUT && harvests(i))
   const best = candidates[0]?.name === 'iron_pickaxe' && stone ? stone : candidates[0]
   if (best) await equip(ctx, best)
   else if (bot.heldItem?.maxDurability) {
@@ -84,6 +86,8 @@ export async function equipToolFor(ctx: Ctx, block: Block) {
 function outclassed(bot: Bot): Item[] {
   const items = bot.inventory.items()
   return items.filter((i) => {
+    // 닳은 돌 곡괭이가 쌓이면 가방이 차서 제작한 것도, 회수하는 작업대도 들어올 자리가 없다
+    if (i.name === 'stone_pickaxe' && usesLeft(i) <= WORN_OUT) return true
     for (const piece of ARMOR_PIECES) {
       const worn = bot.inventory.slots[ARMOR_SLOT[piece][1]]
       if (worn && armorTier(i.name, piece) >= 0 && armorTier(i.name, piece) <= armorTier(worn.name, piece)) return true
