@@ -57,7 +57,7 @@ export function createMovements(bot: Bot) {
   const travel = make(30)
   // 발판 놓기·땅파기 이동이 도구 재료용 조약돌보다 잡석을 먼저 쓰게 한다
   travel.scafoldingBlocks = FILLER_BLOCKS.map((n) => bot.registry.itemsByName[n]?.id).filter((id) => id !== undefined)
-  const combat = make(101) // 100을 넘으면 아예 지나가지 않는다
+  const combat = make(40) // 블록을 놓을 수 없어 우회로가 없을 수 있다. 아예 막으면(100 초과) 눈앞의 흑요석도 못 줍는다
   combat.canDig = false
   combat.scafoldingBlocks = []
   combat.allow1by1towers = false
