@@ -32,6 +32,17 @@ test('철은 연료까지 있어야 완료', () => {
   assert.equal(isStageDone('GET_IRON', snap({ ...base, coal: 3 }), m), false)
   assert.equal(isStageDone('GET_IRON', snap({ ...base, coal: 4 }), m), true)
 })
+test('석탄이 없어도 나무가 넉넉하면 판자로 굽는다', () => {
+  const m = mem({ foodSecured: true })
+  assert.equal(isStageDone('GET_IRON', snap({ ...STONE, spruce_planks: 41, raw_iron: 30 }), m), true)
+  assert.equal(isStageDone('GET_IRON', snap({ ...STONE, spruce_planks: 30, raw_iron: 30 }), m), false)
+  assert.equal(isStageDone('GET_IRON', snap({ ...STONE, spruce_planks: 18, oak_planks: 18, raw_iron: 30 }), m), false)
+})
+test('스피드런은 밤에 음식이 없어도 캐던 철을 이어 간다', () => {
+  const items = { ...STONE, spruce_planks: 40, raw_iron: 5 }
+  assert.equal(nextStage({ ...snap(items), route: 'speedrun', night: true }, mem()), 'GET_IRON')
+  assert.equal(nextStage({ ...snap(items), route: 'speedrun', night: false }, mem()), 'GET_FOOD')
+})
 test('제작 도중에도 철 단계로 튕기지 않는다', () => {
   assert.equal(isStageDone('GET_IRON', snap({ ...STONE, shield: 1, iron_sword: 1, iron_ingot: 27 }), mem()), true)
 })

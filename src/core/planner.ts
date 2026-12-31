@@ -130,8 +130,26 @@ export function gearWorn(s: Snapshot): boolean {
   return s.worn.includes('shield') && (s.route === 'speedrun' ? ['chestplate'] as const : ARMOR_PIECES).every((p) => s.worn.some((n) => armorTier(n, p) >= IRON_ARMOR_TIER))
 }
 
-/** 남은 원철을 전부 제련할 석탄이 있는가 */
-const fuelReady = (s: Snapshot) => coalCount(s) * 8 >= (s.items.raw_iron ?? 0)
+/** 앞으로 만들 도구·방패·작업대 몫으로 남겨 둘 나무(판자 단위) */
+const WOOD_RESERVE = 16
+
+/** 석탄 대신 판자를 태워 n개를 구울 만큼 나무가 넉넉한가 (연료 칸에는 한 수종만 들어간다) */
+export function canBurnPlanks(s: Snapshot, n: number): boolean {
+  const planks = Math.ceil(n / 1.5)
+  const bySpecies: Record<string, number> = {}
+  for (const [name, c] of Object.entries(s.items)) {
+    if (!isLog(name) && !isPlanks(name)) continue
+    const sp = name.replace(/_(log|stem|planks)$/, '')
+    bySpecies[sp] = (bySpecies[sp] ?? 0) + (isLog(name) ? c * 4 : c)
+  }
+  return Math.max(0, ...Object.values(bySpecies)) >= planks && woodUnits(s) - planks >= WOOD_RESERVE
+}
+
+/** 남은 원철을 전부 제련할 연료가 있는가 */
+function fuelReady(s: Snapshot): boolean {
+  const left = (s.items.raw_iron ?? 0) - coalCount(s) * 8
+  return left <= 0 || canBurnPlanks(s, left)
+}
 
 const obsidianReady = (s: Snapshot, m: PlanMemory) => (s.items.obsidian ?? 0) + (m.obsidianPlaced ?? 0) >= PORTAL_OBSIDIAN
 
@@ -143,7 +161,7 @@ export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
         bestTool(s, 'axe') >= STONE_TIER && has(s, 'furnace') && has(s, 'crafting_table')
     case 'GET_FOOD':
       // 밤에는 사냥할 수 없으니 스피드런에서는 굴착을 이어 가고 아침에 구한다
-      if (s.route === 'speedrun' && s.night && bestTool(s, 'pickaxe') >= IRON_TIER) return true
+      if (s.route === 'speedrun' && s.night && (ironCount(s) > 0 || bestTool(s, 'pickaxe') >= IRON_TIER)) return true
       // 철을 캐고 있었다면 식량은 이미 확보했던 것 (봇을 껐다 켜도 사냥으로 되돌아가지 않게)
       return m.foodSecured || ironCount(s) > 0 || bestTool(s, 'pickaxe') >= IRON_TIER ? cookedCount(s) >= 1 : cookedCount(s) >= FOOD_TARGET
     case 'GET_IRON': return ironNeeded(s) === 0 || (ironCount(s) >= ironNeeded(s) && fuelReady(s))
