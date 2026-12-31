@@ -43,15 +43,15 @@ export function createMovements(bot: Bot) {
  * 같은 목표 객체를 다시 설정하면 진행 중인 goto를 깨지 않고 새로 계산시킬 수 있다.
  */
 export function attachPathWatchdog(bot: Bot): () => void {
-  let thinking = false
+  let thinkingUntil = 0 // 계산 중이면 매 틱 partial이 오므로, 소식이 끊기면 계산도 끊긴 것이다
   let idleSince = 0
   let retries = 0
-  bot.on('path_update', (r) => { thinking = r.status === 'partial' })
+  bot.on('path_update', (r) => { thinkingUntil = r.status === 'partial' ? Date.now() + 1500 : 0 })
   bot.on('goal_reached', () => { retries = 0 })
   const timer = setInterval(() => {
     const pf = bot.pathfinder
     const goal = pf.goal
-    const busy = !goal || thinking || pf.isMoving() || pf.isMining() || pf.isBuilding() || !bot.entity
+    const busy = !goal || Date.now() < thinkingUntil || pf.isMoving() || pf.isMining() || pf.isBuilding() || !bot.entity
     if (busy || goal.isEnd(bot.entity.position.floored() as never)) { idleSince = 0; return }
     idleSince ||= Date.now()
     if (Date.now() - idleSince < 1000) return

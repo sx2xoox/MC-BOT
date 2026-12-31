@@ -76,15 +76,17 @@ export async function tunnelAlong(ctx: Ctx, steps: number, dyFor: () => -1 | 0 |
   const { memory } = ctx
   for (let i = 0; i < steps; i++) {
     const dy = dyFor()
-    let ok = false
-    for (const turn of [0, 1, 3, 2]) {
-      const heading = (memory.mineHeading + turn) % 4
-      if (await tunnelStep(ctx, DIRS[heading], dy) || (dy !== 0 && await tunnelStep(ctx, DIRS[heading], 0))) {
-        memory.mineHeading = heading
-        ok = true
-        break
+    const advance = async (options: (-1 | 0 | 1)[]) => {
+      for (const turn of [0, 1, 3, 2]) {
+        const heading = (memory.mineHeading + turn) % 4
+        for (const step of options) {
+          if (await tunnelStep(ctx, DIRS[heading], step)) { memory.mineHeading = heading; return true }
+        }
       }
+      return false
     }
+    // 원하는 높이로 못 가면(물·용암 옆) 오르내려서라도 빠져나간다
+    const ok = await advance(dy ? [dy, 0] : [0]) || await advance(dy ? [-dy as -1 | 1] : [1, -1])
     if (!ok) throw new SkillFailed('사방이 막혀 굴착 불가')
     if (await onStep()) return
   }

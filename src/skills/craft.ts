@@ -30,11 +30,19 @@ export function fitRecipe(recipe: Recipe, have: Map<number, number>, nameOf: (id
   return Object.assign(Object.create(Object.getPrototypeOf(recipe)), recipe, { inShape: shape ?? recipe.inShape, ingredients: ingredients ?? recipe.ingredients })
 }
 
+/**
+ * 제작이 어긋나면 재료가 2x2 제작 칸에 남아 인벤토리에서 사라진 것처럼 보인다.
+ * 인벤토리 창을 닫으면 서버가 남은 재료를 돌려준다.
+ */
+async function recoverGrid(ctx: Ctx) {
+  ctx.bot._client.write('close_window', { windowId: 0 })
+  await ctx.sleep(600)
+}
+
 async function findRecipe(ctx: Ctx, name: string): Promise<Recipe> {
   const { bot } = ctx
   const item = bot.registry.itemsByName[name]
   if (!item) throw new SkillFailed(`${name}: 이 버전에 없는 아이템`)
-  // 창을 닫은 직후에는 인벤토리가 잠깐 비어 보일 수 있어 한 번 더 확인한다
   for (let tries = 0; tries < 2; tries++) {
     const have = new Map<number, number>()
     for (const i of bot.inventory.items()) have.set(i.type, (have.get(i.type) ?? 0) + i.count)
@@ -42,7 +50,7 @@ async function findRecipe(ctx: Ctx, name: string): Promise<Recipe> {
       const fitted = fitRecipe(r, have, (id) => bot.registry.items[id]?.name ?? '')
       if (fitted) return fitted
     }
-    await ctx.sleep(600)
+    await recoverGrid(ctx)
   }
   throw new SkillFailed(`${name}: 재료 부족`)
 }
@@ -50,8 +58,7 @@ async function findRecipe(ctx: Ctx, name: string): Promise<Recipe> {
 /** 원목을 판자로 바꿔 판자 n개 이상을 확보한다. */
 export async function ensurePlanks(ctx: Ctx, n: number) {
   while (count(ctx.bot, isPlanks) < n) {
-    // 창을 닫은 직후에는 인벤토리가 잠깐 비어 보일 수 있어 한 번 더 확인한다
-    if (!find(ctx.bot, isLog)) await ctx.sleep(600)
+    if (!find(ctx.bot, isLog)) await recoverGrid(ctx)
     const log = find(ctx.bot, isLog)
     if (!log) throw new SkillFailed('나무 부족')
     await craftOnce(ctx, log.name.replace(/_(log|stem)$/, '_planks'))
@@ -78,6 +85,7 @@ export async function craftOnce(ctx: Ctx, name: string, table?: Block) {
     await new Promise((r) => setTimeout(r, crafted ? SYNC_MS : SYNC_MS * 3))
     ctx.check()
     if (count(ctx.bot, name) > before) break
+    await recoverGrid(ctx)
     if (tries >= 2) throw new SkillFailed(`${name} 제작 실패(서버 거부)`)
   }
   bump(ctx.stats.crafted, name)
@@ -136,10 +144,14 @@ export async function reclaimStations(ctx: Ctx) {
 export async function craft(ctx: Ctx, name: string) {
   // 작업대부터: 새로 만들면 판자를 쓰므로 재료 준비보다 먼저 해야 한다
   const table = await openStation(ctx, 'crafting_table')
-  const needSticks = /_(pickaxe|axe)$/.test(name) ? 2 : name.endsWith('_sword') ? 1 : 0
-  if (needSticks) await ensureSticks(ctx, needSticks)
+  const sticks = /_(pickaxe|axe)$/.test(name) ? 2 : name.endsWith('_sword') ? 1 : 0
   const planks = name === 'shield' ? 6 : name === 'wooden_pickaxe' || name.endsWith('_bed') ? 3 : 0
-  if (planks) await ensurePlanks(ctx, planks)
-  await craftOnce(ctx, name, table)
+  const make = async () => {
+    if (sticks) await ensureSticks(ctx, sticks)
+    if (planks) await ensurePlanks(ctx, planks)
+    await craftOnce(ctx, name, table)
+  }
+  // 서버가 중간 재료 제작을 되돌린 경우가 있어 한 번 더 해 본다
+  if (!(await attempt(make()))) { await recoverGrid(ctx); await make() }
   ctx.log.event('craft', { item: name }, `${name} 제작`)
 }
