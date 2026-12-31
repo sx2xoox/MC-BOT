@@ -1,12 +1,13 @@
+import type { Bot } from 'mineflayer'
 import type { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { COAL_ORES, IRON_ORES, STONE_BLOCKS } from '../core/items.ts'
+import { COAL_ORES, DIAMOND_ORES, IRON_ORES, STONE_BLOCKS } from '../core/items.ts'
 import { stoneCount } from '../core/planner.ts'
 import { dig, inReach, pickup, safeToOpen } from './blocks.ts'
 import { count, dropJunk, snapshot } from './inventory.ts'
 import { distance, goNear, goals, goTo } from './move.ts'
 import { tunnelAlong, tunnelTo } from './tunnel.ts'
-import { FACES, at, exposed, feet, isNight, reachesSky } from './world.ts'
+import { DIRS, FACES, at, exposed, feet, isNight, reachesSky } from './world.ts'
 
 /** 가까운 순으로 블록 위치를 찾는다. */
 export function findBlocks(ctx: Ctx, names: string[], radius: number, accept: (p: Vec3) => boolean = () => true, limit = 128): Vec3[] {
@@ -51,7 +52,7 @@ function vein(ctx: Ctx, start: Vec3, names: string[]): Vec3[] {
 export async function mineVein(ctx: Ctx, start: Vec3) {
   const { bot, memory } = ctx
   const name = at(bot, start)?.name ?? ''
-  const names = [IRON_ORES, COAL_ORES].find((g) => g.includes(name)) ?? [name]
+  const names = [IRON_ORES, COAL_ORES, DIAMOND_ORES].find((g) => g.includes(name)) ?? [name]
   let mined = 0
   for (const p of vein(ctx, start, names)) {
     if (names === COAL_ORES && count(bot, 'coal') >= MAX_COAL) break
@@ -61,7 +62,7 @@ export async function mineVein(ctx: Ctx, start: Vec3) {
     mined++
     await pickup(ctx, 4, undefined, 3000)
   }
-  if (mined) { await ctx.sleep(200); await pickup(ctx, 8, (n) => /raw_|coal/.test(n)) }
+  if (mined) { await ctx.sleep(200); await pickup(ctx, 8, (n) => /raw_|coal|diamond/.test(n)) }
   return mined
 }
 
@@ -101,16 +102,27 @@ export async function gatherStone(ctx: Ctx, target: number) {
 
 /** 1.18+ 지형에서 철 밀도가 가장 높은 높이 */
 const IRON_Y = 16
+/** 다이아는 깊을수록 많지만 -55 아래 동굴은 용암으로 차 있어 그 바로 위에서 판다 (1.17 이하는 바닥이 0) */
+export const diamondDepth = (bot: Bot) => ((bot.game as { minY?: number }).minY ?? 0) < 0 ? -53 : 12
+/** 이 거리 안에 스컬크 비명체가 있으면 워든이 나올 수 있어 피한다 */
+const SCULK_RADIUS = 20
 const ORE_RADIUS = 48
 const MAX_COAL = 16
 
-/** 원하는 광석을 한 번 찾아 캔다: 노출 광석 → 철이 많은 높이까지 계단 굴착 → 가지치기 굴착 */
-export async function huntOre(ctx: Ctx, names: string[], done: () => boolean) {
+/** 원하는 광석을 한 번 찾아 캔다: 노출 광석 → depth 높이까지 계단 굴착 → 가지치기 굴착 */
+export async function huntOre(ctx: Ctx, names: string[], done: () => boolean, depth = IRON_Y) {
   const { bot, config, memory } = ctx
   await dropJunk(ctx)
   const night = isNight(bot)
+  const shriekers = findBlocks(ctx, ['sculk_shrieker'], 40)
+  if (shriekers[0]) {
+    // 고대 도시 반대쪽으로 판다
+    const away = bot.entity.position.minus(shriekers[0])
+    memory.mineHeading = DIRS.reduce((best, d, i) => (d.dot(away) > DIRS[best].dot(away) ? i : best), 0)
+    ctx.log.event('sculk', { pos: shriekers[0] }, `스컬크 비명체 ${Math.round(distance(bot, shriekers[0]))}칸, 멀어지는 쪽으로 이동`)
+  }
   const reachable = (p: Vec3) => {
-    if (memory.dangerous(p)) return false
+    if (memory.dangerous(p) || shriekers.some((q) => q.distanceTo(p) < SCULK_RADIUS)) return false
     if (!config.mineHiddenOres && !exposed(bot, p)) return false
     return !night || p.y < bot.entity.position.y + 4 // 밤에는 지상으로 올라가지 않는다
   }
@@ -122,8 +134,8 @@ export async function huntOre(ctx: Ctx, names: string[], done: () => boolean) {
     ctx.memory.ban(ore)
     return
   }
-  // 노출된 광석이 없음 → 파면서 새로 드러나는 광석을 찾는다
-  await tunnelAlong(ctx, 24, () => (feet(bot).y > IRON_Y + 1 ? -1 : feet(bot).y < IRON_Y - 4 ? 1 : 0), async () => {
+  // 노출된 광석이 없음 → 목표 높이까지 내려가 파면서 새로 드러나는 광석을 찾는다
+  await tunnelAlong(ctx, 24, () => (feet(bot).y > depth + 1 ? -1 : feet(bot).y < depth - 4 ? 1 : 0), async () => {
     const near = findBlocks(ctx, names, 6, reachable, 8)[0]
     if (near) await mineVein(ctx, near)
     return done()

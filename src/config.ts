@@ -4,6 +4,8 @@ export interface Config {
   host: string
   port: number
   username: string
+  /** microsoft면 정품 인증(online-mode=true) 서버에 봇 전용 계정으로 접속한다. */
+  auth: 'offline' | 'microsoft'
   /** false면 mineflayer가 서버 버전을 자동 감지한다. */
   version: string | false
   owners: string[]
@@ -15,11 +17,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const port = Number(env.MC_PORT || 25565)
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`MC_PORT 값이 잘못됨: ${env.MC_PORT}`)
   const username = env.MC_USERNAME || 'SurvivorBot'
+  const auth = env.MC_AUTH?.trim() || 'offline'
+  if (auth !== 'offline' && auth !== 'microsoft') throw new Error(`MC_AUTH는 offline 또는 microsoft여야 함: ${auth}`)
   if (!/^\w{3,16}$/.test(username)) throw new Error(`MC_USERNAME은 영문/숫자/_ 3~16자여야 함: ${username}`)
   return {
     host: env.MC_HOST || '127.0.0.1',
     port,
     username,
+    auth,
     version: env.MC_VERSION?.trim() || false,
     owners: (env.OWNER_NAME ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     mineHiddenOres: env.MINE_HIDDEN_ORES === 'true',

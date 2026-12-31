@@ -17,7 +17,13 @@ export interface Session { done: Promise<{ reason: string; spawned: boolean }>; 
 /** 서버에 한 번 접속해 끊길 때까지 실행한다. 재접속은 index.ts가 맡는다. */
 export function startSession(config: Config, log: RunLogger, memory: Memory, stats: Stats): Session {
   const bot: Bot = mineflayer.createBot({
-    host: config.host, port: config.port, username: config.username, auth: 'offline',
+    host: config.host, port: config.port, username: config.username, auth: config.auth,
+    // 로그인 토큰은 저장소에 올라가지 않는 폴더에 둔다. 한 번 로그인하면 다음부터는 묻지 않는다
+    profilesFolder: '.auth',
+    onMsaCode: ({ verification_uri, user_code }) => {
+      console.log(`\n[봇 계정 로그인] 브라우저에서 ${verification_uri} 을 열고 코드 ${user_code} 를 입력하세요.`)
+      console.log('내 계정이 아니라 봇 전용 마인크래프트 계정으로 로그인해야 합니다.\n')
+    },
     version: config.version as string, checkTimeoutInterval: 60_000,
   })
   bot.loadPlugin(pathfinderPkg.pathfinder)
@@ -63,7 +69,12 @@ export function startSession(config: Config, log: RunLogger, memory: Memory, sta
     })
   })
   bot.on('error', (err) => log.event('error', { error: err.message }, err.message))
-  bot.on('kicked', (why) => { reason = `추방: ${typeof why === 'string' ? why : JSON.stringify(why)}` })
+  bot.on('kicked', (why) => {
+    const text = typeof why === 'string' ? why : JSON.stringify(why)
+    reason = text.includes('unverified_username')
+      ? '서버가 정품 인증(online-mode=true)을 요구합니다. 봇 전용 정품 계정으로 .env에 MC_AUTH=microsoft를 설정하거나, 서버를 online-mode=false로 바꾸세요.'
+      : text.includes('duplicate_login') ? '같은 계정이 다른 곳에서 접속했습니다. 봇에는 내 계정과 다른 계정이 필요합니다.' : `추방: ${text}`
+  })
 
   const done = new Promise<{ reason: string; spawned: boolean }>((resolve) => {
     bot.once('end', (why) => {

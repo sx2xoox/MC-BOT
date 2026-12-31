@@ -34,12 +34,6 @@ export function createGoalRunner(): EngineHooks {
         failures = 0
       }
       if (stage === 'CLEAR') {
-        if (!memory.cleared) {
-          memory.cleared = true
-          log.record('stage1ClearMs', '1단계 클리어', memory.fromScratch === true)
-          log.event('summary', { ...ctx.stats }, JSON.stringify(ctx.stats))
-          bot.chat('1단계 클리어!')
-        }
         return null
       }
       return { name: stage, run: async (c) => { await equipBestGear(c); await GOALS[stage](c); failures = 0 } }

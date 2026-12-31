@@ -20,6 +20,25 @@ if [ ! -f .env ]; then
   echo "설정을 저장했습니다. 바꾸려면 .env 파일을 고치세요."
 fi
 
+# 서버가 정품 인증을 켰는지에 맞춰 봇의 로그인 방식을 정한다
+set_auth() {
+  grep -v '^MC_AUTH=' .env > .env.tmp || true
+  { cat .env.tmp; echo; echo "MC_AUTH=$1"; } > .env
+  rm -f .env.tmp
+}
+if grep -qs '^online-mode=true' "$SERVER_DIR/server.properties"; then
+  if ! grep -q '^MC_AUTH=microsoft' .env; then
+    echo "서버의 정품 인증(online-mode)이 켜져 있어 봇도 마인크래프트를 산 계정으로 로그인해야 합니다."
+    echo "내 계정은 내가 접속할 때 쓰므로, 봇 전용 계정이 하나 더 필요합니다."
+    printf "봇 전용 정품 계정이 있으면 yes 를 입력하세요: "
+    read -r answer || answer=
+    [ "$answer" = yes ] || die "봇 전용 계정이 없으면 mac/server/server.properties 에서 online-mode=false 로 바꾸고 서버를 다시 켜세요."
+    set_auth microsoft
+  fi
+elif [ -f "$SERVER_DIR/server.properties" ] && grep -q '^MC_AUTH=microsoft' .env; then
+  set_auth offline
+fi
+
 install_runtime node "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-darwin-$NODE_ARCH.tar.gz" "$NODE_SHA"
 export PATH="$RUNTIME_DIR/node/bin:$PATH"
 

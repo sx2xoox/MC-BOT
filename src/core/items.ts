@@ -12,6 +12,7 @@ export const STONE_BLOCKS = ['stone', 'cobblestone', 'mossy_cobblestone', 'deeps
 export const FILLER_BLOCKS = ['dirt', 'andesite', 'diorite', 'granite', 'tuff', 'netherrack', 'cobbled_deepslate', 'cobblestone']
 
 export const IRON_ORES = ['iron_ore', 'deepslate_iron_ore']
+export const DIAMOND_ORES = ['diamond_ore', 'deepslate_diamond_ore']
 export const COAL_ORES = ['coal_ore', 'deepslate_coal_ore']
 
 export const COOKABLE: Record<string, string> = {
@@ -32,6 +33,8 @@ const ARMOR_TIERS = ['leather', 'golden', 'chainmail', 'iron', 'diamond', 'nethe
 export const STONE_TIER = TIERS.indexOf('stone')
 export const IRON_TIER = TIERS.indexOf('iron')
 export const IRON_ARMOR_TIER = ARMOR_TIERS.indexOf('iron')
+export const DIAMOND_TIER = TIERS.indexOf('diamond')
+export const DIAMOND_ARMOR_TIER = ARMOR_TIERS.indexOf('diamond')
 
 export type ToolKind = 'pickaxe' | 'axe' | 'sword' | 'shovel'
 export function toolTier(name: string, kind: ToolKind): number {
@@ -50,5 +53,5 @@ export const JUNK_KEEP: Record<string, number> = {
   dirt: 64, cobblestone: 128, cobbled_deepslate: 64, andesite: 0, diorite: 0, granite: 0, tuff: 0, calcite: 0,
   gravel: 0, sand: 0, red_sand: 0, flint: 0, wheat_seeds: 0, rotten_flesh: 0, bone: 0, string: 0, arrow: 0,
   gunpowder: 0, spider_eye: 0, feather: 0, leather: 0, egg: 0, pointed_dripstone: 0, dripstone_block: 0,
-  clay_ball: 0, raw_copper: 0, rabbit_hide: 0, moss_block: 0, sandstone: 0, short_grass: 0, stick: 32,
+  clay_ball: 0, raw_copper: 0, redstone: 0, rabbit_hide: 0, moss_block: 0, sandstone: 0, short_grass: 0, stick: 32,
 }

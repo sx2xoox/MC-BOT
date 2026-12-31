@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { isLog } from '../src/core/items.ts'
-import { gearComplete, ironNeeded, isStageDone, nextStage, woodNeeded, type PlanMemory, type Snapshot } from '../src/core/planner.ts'
+import { gearComplete, ironNeeded, isStageDone, missingDiamond, nextStage, woodNeeded, type PlanMemory, type Snapshot } from '../src/core/planner.ts'
 
 const snap = (items: Record<string, number>, worn: string[] = []): Snapshot => ({
   items, worn, tools: Object.keys(items).filter((n) => /_(pickaxe|axe|sword|shovel)$/.test(n)),
@@ -38,9 +38,8 @@ test('제작 도중에도 철 단계로 튕기지 않는다', () => {
 test('착용까지 해야 장비 단계 완료', () => {
   const m = mem({ foodSecured: true })
   assert.equal(gearComplete(snap(IRON)), true)
-  assert.equal(nextStage(snap({ ...IRON, cooked_beef: 2 }), m), 'SMELT_AND_GEAR')
-  assert.equal(nextStage(snap({ ...IRON, cooked_beef: 2 }, [...ARMOR, 'shield']), m), 'SURVIVE_NIGHT')
-  assert.equal(nextStage(snap({ ...IRON, cooked_beef: 2 }, [...ARMOR, 'shield']), { ...m, nightsSurvived: 1 }), 'CLEAR')
+  assert.equal(nextStage(snap({ ...IRON, cooked_beef: 2, stick: 4 }), m), 'SMELT_AND_GEAR')
+  assert.equal(nextStage(snap({ ...IRON, cooked_beef: 2, stick: 4 }, [...ARMOR, 'shield']), m), 'DIAMOND_TOOLS')
 })
 test('곡괭이가 깨지면 돌 도구 단계로 회귀', () => {
   const { stone_pickaxe: _, ...rest } = STONE
@@ -50,7 +49,27 @@ test('사망으로 전부 잃으면 처음부터', () => assert.equal(nextStage(
 test('보류된 단계는 건너뛴다', () => {
   assert.equal(nextStage(snap({ ...STONE, oak_log: 3 }), mem(), new Set(['GET_FOOD'])), 'GET_IRON')
 })
-test('장비 완비 후에는 나무가 필요 없다', () => assert.equal(woodNeeded(snap(IRON)), 0))
+test('다이아 도구를 만들고 나면 나무가 필요 없다', () => {
+  assert.equal(woodNeeded(snap(IRON)), 2)
+  assert.equal(woodNeeded(snap({ ...IRON, diamond_pickaxe: 1, diamond_sword: 1 })), 0)
+})
+test('다이아는 도구 5개 → 갑옷 24개, 다 갖추고 밤을 넘기면 클리어', () => {
+  const cost = (s: Snapshot) => missingDiamond(s).reduce((n, g) => n + g.diamonds, 0)
+  const m = mem({ foodSecured: true })
+  const worn = ['iron_helmet', 'diamond_chestplate', 'iron_leggings', 'iron_boots', 'shield']
+  const tools = { ...IRON, cooked_beef: 2, diamond_pickaxe: 1, diamond_sword: 1 }
+  assert.equal(cost(snap(IRON)), 29)
+  assert.equal(missingDiamond(snap(IRON))[0].item, 'diamond_pickaxe')
+  assert.equal(nextStage(snap({ ...tools, diamond_chestplate: 1 }, worn), m), 'DIAMOND_ARMOR')
+  const full = { ...tools, ...Object.fromEntries(ARMOR.map((n) => [n.replace('iron', 'diamond'), 1])) }
+  const fullWorn = [...ARMOR.map((n) => n.replace('iron', 'diamond')), 'shield']
+  assert.equal(nextStage(snap(full, fullWorn), m), 'SURVIVE_NIGHT')
+  assert.equal(nextStage(snap(full, fullWorn), { ...m, nightsSurvived: 1 }), 'CLEAR')
+})
+test('철 곡괭이가 깨지면 철을 다시 구한다', () => {
+  const { iron_pickaxe: _, ...rest } = IRON
+  assert.equal(nextStage(snap({ ...rest, cooked_beef: 2, oak_planks: 8 }, [...ARMOR, 'shield']), mem({ foodSecured: true })), 'GET_IRON')
+})
 test('원목 분류', () => {
   assert.ok(isLog('dark_oak_log')); assert.ok(isLog('crimson_stem'))
   assert.ok(!isLog('stripped_oak_log')); assert.ok(!isLog('mushroom_stem')); assert.ok(!isLog('oak_planks'))

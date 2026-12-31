@@ -2,7 +2,7 @@ import type { Bot } from 'mineflayer'
 import type { Movements } from 'mineflayer-pathfinder'
 import type { Vec3 } from 'vec3'
 import type { Config } from '../config.ts'
-import type { RunLogger } from '../ops/logger.ts'
+import type { Records, RunLogger } from '../ops/logger.ts'
 import type { PlanMemory, Stage } from './planner.ts'
 
 /** 상위 인터럽트·일시정지·사망 등으로 현재 태스크가 중단됨. 스킬은 이 오류를 삼키면 안 된다. */
@@ -32,10 +32,10 @@ export class Memory implements PlanMemory {
   deferred = new Map<Stage, number>()
   exploreHeading = Math.random() * Math.PI * 2
   mineHeading = Math.floor(Math.random() * 4)
-  gearRecorded = false
+  /** 이번 실행에서 이미 달성한 구간 기록 */
+  milestones = new Set<keyof Records>()
   /** 이번 실행이 맨몸에서 시작했는가. 첫 접속 때 한 번만 정한다. */
   fromScratch: boolean | null = null
-  cleared = false
 
   onDeath() {
     this.foodSecured = false

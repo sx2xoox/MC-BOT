@@ -66,7 +66,9 @@ export async function equipToolFor(ctx: Ctx, block: Block) {
   const candidates: (Item | null)[] = [null, ...bot.inventory.items().filter((i) => i.maxDurability)]
   candidates.sort((a, b) => Number(harvests(b)) - Number(harvests(a)) || time(a) - time(b) ||
     (a ? usesLeft(a) : 0) - (b ? usesLeft(b) : 0))
-  const best = candidates[0]
+  // 다이아를 캘 철 곡괭이는 하나뿐이므로, 돌 곡괭이로 되는 블록에는 쓰지 않는다
+  const stone = candidates.find((i) => i?.name === 'stone_pickaxe' && usesLeft(i) > 5 && harvests(i))
+  const best = candidates[0]?.name === 'iron_pickaxe' && stone ? stone : candidates[0]
   if (best) await equip(ctx, best)
   else if (bot.heldItem?.maxDurability) {
     const filler = find(bot, (n) => FILLER_BLOCKS.includes(n))

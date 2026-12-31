@@ -2,10 +2,11 @@ import type { Recipe } from 'prismarine-recipe'
 import type { Block } from 'prismarine-block'
 import type { Vec3 } from 'vec3'
 import { attempt, bump, SkillFailed, type Ctx, type Station } from '../core/context.ts'
-import { isLog, isPlanks, STONE_MATERIALS } from '../core/items.ts'
+import { isLog, isPlanks, STONE_MATERIALS, STONE_TIER, toolTier } from '../core/items.ts'
+import { stoneCount, woodNeeded, woodUnits } from '../core/planner.ts'
 import { dig, findStationSpot, inReach, pickup, placeAt } from './blocks.ts'
 import { craftByClicks } from './clicks.ts'
-import { count, find } from './inventory.ts'
+import { count, find, snapshot } from './inventory.ts'
 import { distance, goNear } from './move.ts'
 import { at } from './world.ts'
 
@@ -155,4 +156,13 @@ export async function craft(ctx: Ctx, name: string) {
   // 서버가 중간 재료 제작을 되돌린 경우가 있어 한 번 더 해 본다
   if (!(await attempt(make()))) { await recoverGrid(ctx); await make() }
   ctx.log.event('craft', { item: name }, `${name} 제작`)
+}
+
+/** 땅속에서 곡괭이가 깨지기 전에 돌 곡괭이를 만들어 이름이 kind로 끝나는 것을 want개로 유지한다. */
+export async function keepSparePickaxe(ctx: Ctx, kind: 'pickaxe' | 'stone_pickaxe', want: number) {
+  const s = snapshot(ctx.bot)
+  const usable = s.tools.filter((n) => n.endsWith(kind) && toolTier(n, 'pickaxe') >= STONE_TIER).length
+  if (usable >= want || stoneCount(s) < 3 || woodUnits(s) < woodNeeded(s) + 1) return
+  await attempt(craft(ctx, 'stone_pickaxe'))
+  await reclaimStations(ctx)
 }

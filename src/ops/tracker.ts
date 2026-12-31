@@ -1,9 +1,16 @@
 import type { Bot } from 'mineflayer'
 import { bump, type Ctx } from '../core/context.ts'
-import { gearComplete, gearWorn } from '../core/planner.ts'
+import { diamondToolsReady, gearComplete, gearWorn, missingDiamond, type Snapshot } from '../core/planner.ts'
 import { attacked, isHostile } from '../skills/combat.ts'
+import type { Records } from './logger.ts'
 import { snapshot } from '../skills/inventory.ts'
 import { isNight } from '../skills/world.ts'
+
+const GEAR_MILESTONES: [keyof Records, string, (s: Snapshot) => boolean][] = [
+  ['fullIronMs', '철 풀셋 달성', (s) => gearComplete(s) && gearWorn(s)],
+  ['diamondToolsMs', '다이아 도구 달성', diamondToolsReady],
+  ['diamondSetMs', '다이아 풀셋 달성', (s) => missingDiamond(s).length === 0],
+]
 
 /** 채굴·처치·사망·밤 생존을 관측해 통계와 로그에 남긴다. 봇의 행동에는 관여하지 않는다. */
 export function attachTracker(ctx: Ctx, onDeath: (cause: string) => void) {
@@ -11,7 +18,14 @@ export function attachTracker(ctx: Ctx, onDeath: (cause: string) => void) {
   wrapDig(ctx)
   const initial = snapshot(bot)
   memory.fromScratch ??= Object.keys(initial.items).length === 0
-  if (gearComplete(initial) && gearWorn(initial)) memory.gearRecorded = true
+  for (const [key, , reached] of GEAR_MILESTONES) if (reached(initial)) memory.milestones.add(key)
+  const achieve = (key: keyof Records, label: string) => {
+    if (memory.milestones.has(key)) return
+    memory.milestones.add(key)
+    log.record(key, label, memory.fromScratch === true)
+    log.event('summary', { ...stats }, JSON.stringify(stats))
+    bot.chat(`${label}!`)
+  }
 
   bot.on('entityDead', (e) => {
     const hit = attacked.get(e.id)
@@ -66,17 +80,15 @@ export function attachTracker(ctx: Ctx, onDeath: (cause: string) => void) {
       const geared = gearComplete(snapshot(bot))
       if (geared) memory.nightsSurvived++
       log.event('night', { state: 'survived', geared }, '밤 생존')
+      if (geared) achieve('stage1ClearMs', '1단계 클리어')
     }
     wasNight = now
   })
 
   bot.inventory.on('updateSlot', () => {
-    if (memory.gearRecorded) return
+    if (GEAR_MILESTONES.every(([key]) => memory.milestones.has(key))) return
     const s = snapshot(bot)
-    if (gearComplete(s) && gearWorn(s)) {
-      memory.gearRecorded = true
-      log.record('fullIronMs', '철 풀셋 달성', memory.fromScratch === true)
-    }
+    for (const [key, label, reached] of GEAR_MILESTONES) if (reached(s)) achieve(key, label)
   })
 }
 
