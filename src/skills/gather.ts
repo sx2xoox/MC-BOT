@@ -116,6 +116,8 @@ const IRON_Y = 16
 export const diamondDepth = (bot: Bot) => ((bot.game as { minY?: number }).minY ?? 0) < 0 ? -53 : 12
 /** 이 거리 안에 스컬크 비명체가 있으면 워든이 나올 수 있어 피한다 */
 export const SCULK_RADIUS = 20
+/** 던전 스포너는 이 거리 안에 사람이 오면 몹을 네 마리씩 만든다 */
+const SPAWNER_RADIUS = 16
 const ORE_RADIUS = 48
 const MAX_COAL = 16
 const NIGHT_ORE_TOP = 56
@@ -138,8 +140,9 @@ export async function huntOre(ctx: Ctx, names: string[], done: () => boolean, de
   await dropJunk(ctx)
   const night = isNight(bot)
   const nearSculk = steerFromSculk(ctx)
+  const spawners = findBlocks(ctx, ['spawner'], ORE_RADIUS)
   const reachable = (p: Vec3) => {
-    if (memory.dangerous(p) || nearSculk(p)) return false
+    if (memory.dangerous(p) || nearSculk(p) || spawners.some((q) => q.distanceTo(p) < SPAWNER_RADIUS)) return false
     if (!config.mineHiddenOres && !exposed(bot, p)) return false
     // 밤에는 지상으로 올라가지 않는다. 지표 근처 광석을 노리면 천장을 뚫고 나왔다가 다시 숨기를 되풀이한다
     return !night || p.y < Math.min(bot.entity.position.y + 4, NIGHT_ORE_TOP)
