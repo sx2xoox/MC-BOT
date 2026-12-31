@@ -1,12 +1,14 @@
 import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
-import type { Ctx } from '../core/context.ts'
+import type { Vec3 } from 'vec3'
+import { attempt, type Ctx } from '../core/context.ts'
 import { toolTier } from '../core/items.ts'
 import { pickFood } from './eat.ts'
 import { sealSelf } from './blocks.ts'
 import { bestWeapon, equipWeapon, fillerCount, hasShield } from './inventory.ts'
 import { fleeFrom, goals } from './move.ts'
-import { at, clearLine, feet, HARMFUL, isEnclosed, isLiquid, isSolid, openings } from './world.ts'
+import { tunnelAlong } from './tunnel.ts'
+import { DIRS, at, clearLine, feet, HARMFUL, isEnclosed, isLiquid, isSolid, openings } from './world.ts'
 
 /** 이름 → 위협으로 보는 거리. 중립 몹(엔더맨·좀비 피글린 등)은 일부러 뺐다. */
 const HOSTILE: Record<string, number> = {
@@ -107,7 +109,7 @@ export async function defend(ctx: Ctx) {
       const outmatched = AVOID.has(foe.name!) || (hasTrident(foe) && (d > 6 || bot.health < 14)) ||
         (foe.name === 'drowned' && bot.entity.isInWater && d > 3) || bot.health <= lowHp(bot) || list.length > manageable(bot) ||
         (!armed && (foe.name === 'creeper' || RANGED.has(foe.name!) || bot.health < 12))
-      if (outmatched) {
+      if (outmatched && !(armed && hasShield(bot) && !AVOID.has(foe.name!) && Date.now() < corneredUntil)) {
         stopChase(); shield(false); bot.clearControlStates()
         await retreat(ctx, foe)
         await equipWeapon(ctx)
@@ -169,16 +171,35 @@ function safeBehind(bot: Bot): boolean {
  * 블록으로 몸을 막는다. 못 막으면 도망치고, 도망도 못 가면 싸운다.
  * 숨을 돌리면 체력 회복 인터럽트가 이어받는다.
  */
+let seals: { t: number; pos: Vec3 }[] = []
+
+let corneredUntil = 0
+
 async function retreat(ctx: Ctx, foe: Entity) {
   const { bot, memory } = ctx
   memory.markDanger(bot.entity.position)
   // 크리퍼는 시야가 막히면 점화하지 않지만, 이미 가까우면 다 막기 전에 터진다
-  const sealable = foe.name !== 'creeper' || dist(bot, foe) > 5
-  if (sealable && fillerCount(bot) >= openings(bot).length && await sealSelf(ctx)) {
+  // 적이 서 있는 칸에는 서버가 블록을 놓아 주지 않아, 막으려고만 하다가는 맞기만 한다
+  const gaps = openings(bot)
+  const occupied = Object.values(bot.entities).some((e) => e !== bot.entity && isHostile(e) &&
+    gaps.some((p) => Math.abs(e.position.x - p.x - 0.5) < 0.8 && Math.abs(e.position.z - p.z - 0.5) < 0.8 && Math.abs(e.position.y - p.y) < 1.9))
+  const sealable = !occupied && (foe.name !== 'creeper' || dist(bot, foe) > 5)
+  if (sealable && fillerCount(bot) >= gaps.length && await sealSelf(ctx)) {
     ctx.log.event('shelter', { emergency: true, health: Math.round(bot.health) }, `긴급 밀폐 (체력 ${Math.round(bot.health)})`)
+    // 밀폐하면 적이 안 보여 하던 일로 돌아가고, 벽을 뚫자마자 다시 숨는다. 되풀이되면 적 반대쪽으로 굴을 파 멀어진다
+    const now = Date.now()
+    seals = [...seals.filter((s) => now - s.t < 30_000 && s.pos.distanceTo(bot.entity.position) < 4), { t: now, pos: bot.entity.position.clone() }]
+    if (seals.length >= 3) {
+      seals = []
+      const away = bot.entity.position.minus(foe.position)
+      memory.mineHeading = DIRS.reduce((best, d, i) => (d.dot(away) > DIRS[best].dot(away) ? i : best), 0)
+      ctx.log.event('detour', { pos: feet(bot), foe: foe.name }, `숨기를 되풀이해 ${foe.name} 반대쪽으로 굴을 팜`)
+      await attempt(tunnelAlong(ctx, 16, () => 0, () => threats(bot).length > 0))
+    }
     return
   }
   if (dist(bot, foe) > 3.4 && await fleeFrom(ctx, foe, 16, 4000)) return
+  corneredUntil = Date.now() + 3000 // 막지도 달아나지도 못하면 방패를 들고 싸운다
   await equipWeapon(ctx)
   if (dist(bot, foe) <= 3.4) {
     await bot.lookAt(foe.position.offset(0, 1.2, 0), true)

@@ -69,7 +69,27 @@ export function attachPathWatchdog(bot: Bot): () => void {
   let retries = 0
   bot.on('path_update', (r) => { thinkingUntil = r.status === 'partial' ? Date.now() + 1500 : 0 })
   bot.on('goal_reached', () => { retries = 0 })
+  let spot: Vec3 | null = null
+  let spotSince = 0
+  let side: 'left' | 'right' = 'left'
+  // 물살에 밀려 블록 모서리에 걸리면 길찾기는 계속 앞으로만 걷는다. 이동 중인데 제자리면 옆걸음을 번갈아 섞는다
+  const unsnag = () => {
+    const pf = bot.pathfinder
+    const pos = bot.entity?.position
+    if (!pos || !pf.goal || !pf.isMoving() || pf.isMining() || pf.isBuilding() || !spot || Math.hypot(spot.x - pos.x, spot.z - pos.z) > 0.6 || Math.abs(spot.y - pos.y) > 1) {
+      spot = pos?.clone() ?? null
+      spotSince = Date.now()
+      return
+    }
+    if (Date.now() - spotSince < 2000) return
+    spotSince = Date.now()
+    side = side === 'left' ? 'right' : 'left'
+    const strafe = side
+    bot.setControlState(strafe, true)
+    setTimeout(() => bot.setControlState(strafe, false), 700)
+  }
   const timer = setInterval(() => {
+    unsnag()
     const pf = bot.pathfinder
     const goal = pf.goal
     const busy = !goal || Date.now() < thinkingUntil || pf.isMoving() || pf.isMining() || pf.isBuilding() || !bot.entity
