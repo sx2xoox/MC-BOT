@@ -3,8 +3,11 @@ import { Vec3 } from 'vec3'
 import type { Interrupt } from '../core/engine.ts'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { dig, placeFiller } from '../skills/blocks.ts'
+import { fillBucket, pourWater } from '../skills/bucket.ts'
+import { findBlocks } from '../skills/gather.ts'
+import { count } from '../skills/inventory.ts'
 import { explore, goNear, goTo, goals, nearestStandable, stepTo, swimTo } from '../skills/move.ts'
-import { DIRS, HARMFUL, at, feet, isAir, isLava, isLiquid, isSolid, touchesLava } from '../skills/world.ts'
+import { DIRS, HARMFUL, at, dimensionOf, feet, isAir, isLava, isLiquid, isSolid, touchesLava } from '../skills/world.ts'
 
 const head = (ctx: Ctx) => feet(ctx.bot).offset(0, 1, 0)
 const falling = (name = '') => /sand|gravel|concrete_powder/.test(name)
@@ -74,6 +77,35 @@ async function escapeLava(ctx: Ctx) {
   const nearLava = (p: Vec3) => [-1, 0, 1].some((x) => [-1, 0, 1].some((z) => isLava(at(bot, p.offset(x, -1, z)))))
   const dry = nearestStandable(bot, 16, (p) => !nearLava(p))
   if (dry) await attempt(goTo(ctx, new goals.GoalBlock(dry.x, dry.y, dry.z), 15_000))
+}
+
+const burning = (bot: Bot) => ((Number((bot.entity.metadata as unknown[])?.[0]) || 0) & 1) === 1
+const inWater = (bot: Bot) => at(bot, feet(bot))?.name === 'water'
+const WATER_RUN = 10
+const nearWater = (ctx: Ctx) => findBlocks(ctx, ['water'], WATER_RUN, (p) => isSolid(at(ctx.bot, p.offset(0, -1, 0))) && !isSolid(at(ctx.bot, p.offset(0, 1, 0))))[0]
+let douseRetryAt = 0
+
+/** 용암에서 나와도 불은 15초 남아 갑옷과 상관없이 체력을 15까지 깎는다. 발밑에 물을 붓거나 가까운 물로 뛰어들어 끈다. */
+export const fire: Interrupt = {
+  name: '불 끄기',
+  priority: 98,
+  should: (ctx) => burning(ctx.bot) && !inWater(ctx.bot) && Date.now() > douseRetryAt && dimensionOf(ctx.bot) !== 'the_nether' &&
+    (count(ctx.bot, 'water_bucket') > 0 || !!nearWater(ctx)),
+  async run(ctx) {
+    const { bot } = ctx
+    douseRetryAt = Date.now() + 2000 // 실패해도 도망·전투가 막히지 않게
+    const f = feet(bot)
+    if (count(bot, 'water_bucket') && isAir(at(bot, f)) && isSolid(at(bot, f.offset(0, -1, 0)))) {
+      if (await attempt(pourWater(ctx, f))) {
+        for (let t = 0; t < 10 && burning(bot); t++) await ctx.sleep(50)
+        await attempt(fillBucket(ctx))
+        return
+      }
+    }
+    const water = nearWater(ctx)
+    if (water) await attempt(goTo(ctx, new goals.GoalBlock(water.x, water.y, water.z), 5000, 'combat'))
+    for (let t = 0; t < 10 && burning(bot); t++) await ctx.sleep(50)
+  },
 }
 
 /** 용암에서 헤엄쳐 곧장 올라설 수 있는 가장 가까운 칸. 물은 불까지 꺼 주므로 좋은 피난처다. */
