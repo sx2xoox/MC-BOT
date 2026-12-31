@@ -17,6 +17,9 @@ export class SkillFailed extends Error {
   }
 }
 
+/** 가까이 붙은 것은 한 곳으로 치고 최근 16곳만 기억한다 */
+const noted = (places: Vec3[], pos: Vec3) => (places.some((w) => w.distanceTo(pos) < 24) ? places : [...places.slice(-15), pos.clone()])
+
 export interface Station { pos: Vec3; kind: string; tries: number }
 
 /** 재접속해도 유지되는 기억. 진행도는 저장하지 않는다(항상 인벤토리에서 재계산). */
@@ -32,6 +35,8 @@ export class Memory implements PlanMemory {
   deferred = new Map<Stage, number>()
   /** 지나가며 본 물. 양동이를 채울 때 처음부터 다시 찾지 않는다 */
   waters: Vec3[] = []
+  /** 지나가며 본 넓은 용암 호수. 흑요석을 만들 곳 */
+  lavas: Vec3[] = []
   exploreHeading = Math.random() * Math.PI * 2
   mineHeading = Math.floor(Math.random() * 4)
   /** 이번 실행에서 이미 달성한 구간 기록 */
@@ -52,6 +57,7 @@ export class Memory implements PlanMemory {
     this.stations = []
     this.dangerZones = []
     this.waters = []
+    this.lavas = []
     this.blacklist.clear()
     this.waterPoured = false
   }
@@ -63,13 +69,14 @@ export class Memory implements PlanMemory {
     this.deferred.clear()
   }
   ban(pos: Vec3 | string, ms = 180_000) { this.blacklist.set(pos.toString(), Date.now() + ms) }
-  noteWater(pos: Vec3) {
-    if (!this.waters.some((w) => w.distanceTo(pos) < 24)) this.waters = [...this.waters.slice(-15), pos.clone()]
-  }
+  noteWater(pos: Vec3) { this.waters = noted(this.waters, pos) }
+  noteLava(pos: Vec3) { this.lavas = noted(this.lavas, pos) }
   /** from에서 가로로 가장 가까운, 아직 가 볼 만한 물 */
-  knownWater(from: Vec3): Vec3 | null {
+  knownWater(from: Vec3) { return this.nearestKnown(this.waters, from) }
+  knownLava(from: Vec3) { return this.nearestKnown(this.lavas, from) }
+  private nearestKnown(places: Vec3[], from: Vec3): Vec3 | null {
     const flat = (w: Vec3) => Math.hypot(w.x - from.x, w.z - from.z)
-    return this.waters.filter((w) => !this.banned(w)).sort((a, b) => flat(a) - flat(b))[0] ?? null
+    return places.filter((w) => !this.banned(w)).sort((a, b) => flat(a) - flat(b))[0] ?? null
   }
   banned(pos: Vec3 | string) { return (this.blacklist.get(pos.toString()) ?? 0) > Date.now() }
   markDanger(pos: Vec3) {

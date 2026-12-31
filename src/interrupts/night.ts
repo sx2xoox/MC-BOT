@@ -12,6 +12,10 @@ const canKeepDigging = ({ bot, memory }: Ctx) => {
   return worksUnderground(nextStage(s, memory, memory.deferredStages()), s)
 }
 
+/** 깊은 협곡 바닥은 하늘과 이어져 있어도 지상이 아니다. 거기서 숨어 봐야 밤새 시간만 버린다 */
+const DEEP_Y = 40
+const outside = ({ bot }: Ctx) => reachesSky(bot) && bot.entity.position.y > DEEP_Y
+
 let exposures: number[] = []
 
 /**
@@ -21,10 +25,10 @@ let exposures: number[] = []
 export const night: Interrupt = {
   name: '야간 대피',
   priority: 40,
-  should: (ctx) => isNight(ctx.bot) && (reachesSky(ctx.bot) || !canKeepDigging(ctx)),
+  should: (ctx) => isNight(ctx.bot) && (outside(ctx) || !canKeepDigging(ctx)),
   async run(ctx) {
     const { bot } = ctx
-    const hid = reachesSky(bot) && !isEnclosed(bot)
+    const hid = outside(ctx) && !isEnclosed(bot)
     if (reachesSky(bot)) {
       if (canUseBed(ctx) && await sleepInBed(ctx)) return
       if (bot.entity.isInWater) await explore(ctx)

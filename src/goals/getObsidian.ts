@@ -11,6 +11,7 @@ import { DIRS, FACES, HARMFUL, at, feet, isAir, isLava, isLiquid, isPassable, is
 
 /** 이보다 작은 용암 웅덩이는 한 번 부어도 흑요석이 모자란다 */
 const MIN_POOL = 8
+const LAVA_RECALL = 160
 
 /** 용암 호숫가에 물을 부어 굳힌 뒤 흑요석을 캔다. 물을 틀어 둔 채 캐야 아래층 용암도 굳고 떨어진 흑요석이 타지 않는다. */
 export async function getObsidian(ctx: Ctx) {
@@ -18,6 +19,7 @@ export async function getObsidian(ctx: Ctx) {
   const enough = () => count(bot, 'obsidian') + memory.obsidianPlaced >= PORTAL_OBSIDIAN
   for (let misses = 0; !enough();) {
     await dropJunk(ctx) // 가방이 차 있으면 캔 흑요석을 줍지 못한다
+    if (!count(bot, (n) => n === 'diamond_pickaxe' || n === 'netherite_pickaxe')) throw new SkillFailed('다이아 곡괭이 없음')
     const block = nextObsidian(ctx)
     if (block) {
       if (!(await attempt(mineObsidian(ctx, block)))) { memory.ban(block, 60_000); misses++ }
@@ -30,6 +32,15 @@ export async function getObsidian(ctx: Ctx) {
     const bank = findBank(ctx)
     if (bank) {
       if (!(await attempt(flood(ctx, bank)))) memory.ban(`bank${bank.pour}`, 300_000)
+      continue
+    }
+    const seen = memory.knownLava(bot.entity.position)
+    if (seen && Math.hypot(seen.x - bot.entity.position.x, seen.z - bot.entity.position.z) < LAVA_RECALL) {
+      ctx.log.event('lava', { pos: seen }, `전에 본 용암으로 이동 @ ${seen}`)
+      const from = bot.entity.position.clone()
+      memory.ban(seen, 600_000) // 한 번 가 봤으면 같은 곳으로 되돌아가지 않는다
+      await attempt(tunnelTo(ctx, seen.offset(0, 1, 0), 4, { maxSteps: 220, onStep: () => !!findBank(ctx) }))
+      if (bot.entity.position.distanceTo(from) < 5) memory.ban(seen, 60_000) // 출발도 못 했으면 잠시 뒤 다시 해 본다
       continue
     }
     steerFromSculk(ctx)

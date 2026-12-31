@@ -7,7 +7,7 @@ import { Engine } from './core/engine.ts'
 import { fixCollisions } from './core/physicsFix.ts'
 import { createGoalRunner } from './core/goalRunner.ts'
 import { createInterrupts } from './interrupts/index.ts'
-import { findWater } from './skills/bucket.ts'
+import { findLavaPool, findWater } from './skills/bucket.ts'
 import { attachChat, statusLines } from './ops/chat.ts'
 import type { RunLogger } from './ops/logger.ts'
 import { attachTracker } from './ops/tracker.ts'
@@ -63,6 +63,8 @@ export function startSession(config: Config, log: RunLogger, memory: Memory, sta
     const heartbeat = setInterval(() => {
       const water = findWater(ctx)
       if (water && bot.health > 0) memory.noteWater(water)
+      const lava = findLavaPool(ctx)
+      if (lava && bot.health > 0) memory.noteLava(lava)
       const items = snapshot(bot).items
       const [now, have] = statusLines(ctx, engine!)
       log.event('status', { hp: bot.health, food: bot.food, pos: bot.entity.position.floored(), task: engine!.currentName, items }, `${now} | ${have}`)

@@ -29,6 +29,12 @@ async function useBucket(ctx: Ctx, name: string, point: Vec3, done: () => boolea
 export const findWater = (ctx: Ctx) =>
   findBlocks(ctx, ['water'], 48, (p) => isSource(ctx, p, 'water') && isAir(at(ctx.bot, p.offset(0, 1, 0))), 400)[0]
 
+/** 흑요석 10개를 만들 만큼 넓은 용암 호수의 한 칸 */
+export function findLavaPool(ctx: Ctx): Vec3 | undefined {
+  const surface = findBlocks(ctx, ['lava'], 48, (p) => isSource(ctx, p, 'lava') && isAir(at(ctx.bot, p.offset(0, 1, 0))), 400)
+  return surface.find((p) => surface.filter((q) => q.y === p.y && q.distanceTo(p) <= 4).length >= 12)
+}
+
 /** 가까운 물을 떠 온다. 보이는 물이 없으면 false. */
 export async function fillBucket(ctx: Ctx): Promise<boolean> {
   const { bot } = ctx
