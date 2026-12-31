@@ -124,7 +124,9 @@ export class Ctx {
 /** 스킬 실패는 false로 바꾸고, 중단 신호는 그대로 전파한다. */
 export async function attempt(op: Promise<unknown>): Promise<boolean> {
   try { await op; return true } catch (err) {
-    if (err instanceof SkillFailed) return false
-    throw err
+    if (!(err instanceof SkillFailed)) throw err
+    // 즉시 실패하는 시도가 반복문에서 되풀이돼도 이벤트 루프(연결 유지 등)를 막지 않게 한다
+    await new Promise((r) => setImmediate(r))
+    return false
   }
 }

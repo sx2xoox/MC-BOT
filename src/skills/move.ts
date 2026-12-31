@@ -127,6 +127,7 @@ export async function fleeFrom(ctx: Ctx, entity: Entity, range = 16, timeoutMs =
 export async function explore(ctx: Ctx, legs = 1) {
   const { memory, bot } = ctx
   for (let done = 0, tries = 0; done < legs && tries < legs + 5; tries++) {
+    await ctx.sleep(50)
     const dist = 28 + Math.random() * 12
     memory.exploreHeading = driestHeading(ctx, dist)
     const x = bot.entity.position.x + Math.cos(memory.exploreHeading) * dist

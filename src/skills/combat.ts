@@ -6,7 +6,7 @@ import { pickFood } from './eat.ts'
 import { sealSelf } from './blocks.ts'
 import { bestWeapon, equipWeapon, fillerCount, hasShield } from './inventory.ts'
 import { fleeFrom, goals } from './move.ts'
-import { at, clearLine, feet, HARMFUL, isLiquid, isSolid, openings } from './world.ts'
+import { at, clearLine, feet, HARMFUL, isEnclosed, isLiquid, isSolid, openings } from './world.ts'
 
 /** 이름 → 위협으로 보는 거리. 중립 몹(엔더맨·좀비 피글린 등)은 일부러 뺐다. */
 const HOSTILE: Record<string, number> = {
@@ -35,10 +35,12 @@ const provoked = (bot: Bot, e: Entity) => !/^(cave_)?spider$/.test(e.name ?? '')
   bot.time.timeOfDay > 12500 || at(bot, feet(bot))!.skyLight < 8 || dist(bot, e) < 2.5
 
 export function threats(bot: Bot, scale = 1): Entity[] {
+  // 사방을 막았으면 틈으로 보이는 적은 위협이 아니다. 같은 칸까지 들어온 적만 상대한다
+  const sealed = isEnclosed(bot)
   return Object.values(bot.entities)
     .filter((e) => {
       const range = rangeOf(e)
-      return range > 0 && e.isValid && dist(bot, e) <= range * scale && Math.abs(e.position.y - bot.entity.position.y) < 6 && provoked(bot, e) && visible(bot, e)
+      return range > 0 && e.isValid && (!sealed || dist(bot, e) < 1.5) && dist(bot, e) <= range * scale && Math.abs(e.position.y - bot.entity.position.y) < 6 && provoked(bot, e) && visible(bot, e)
     })
     .sort((a, b) => danger(bot, a) - danger(bot, b))
 }
@@ -89,6 +91,7 @@ export async function defend(ctx: Ctx) {
         stopChase(); shield(false); bot.clearControlStates()
         await retreat(ctx, foe)
         await equipWeapon(ctx)
+        await ctx.sleep(50) // 즉시 끝나는 후퇴가 반복돼도 연결 유지 등 다른 처리가 돌 수 있게
         continue
       }
 

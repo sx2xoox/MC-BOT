@@ -8,6 +8,7 @@ import { Vec3 } from 'vec3'
 import { loadConfig } from '../src/config.ts'
 import { formatMs, RunLogger } from '../src/ops/logger.ts'
 import { scaffoldCell } from '../src/skills/blocks.ts'
+import { threats } from '../src/skills/combat.ts'
 import { fitRecipe } from '../src/skills/craft.ts'
 import { stepPlan } from '../src/skills/tunnel.ts'
 
@@ -77,4 +78,20 @@ test('머리 위를 막을 때 받침을 자기 몸이 아닌 옆 칸에 놓는�
   const base = scaffoldCell({ bot } as never, new Vec3(0, 2, 0))
   assert.equal(base?.toString(), '(1, 2, 0)')
   assert.equal(scaffoldCell({ bot } as never, new Vec3(1, 2, 0)), undefined, '바로 짚을 수 있으면 받침이 필요 없다')
+})
+
+test('사방을 막은 뒤에는 모서리 틈으로 보이는 적을 위협으로 치지 않는다', () => {
+  const open = new Set<string>()
+  const skeleton = { id: 1, name: 'skeleton', isValid: true, height: 1.8, position: new Vec3(4.5, 0, 4.5) }
+  const bot = {
+    entity: { position: new Vec3(0.5, 0, 0.5) }, entities: { 1: skeleton }, time: { timeOfDay: 14000 },
+    blockAt: (p: Vec3) => {
+      const body = p.x === 0 && p.z === 0 && (p.y === 0 || p.y === 1)
+      const shell = Math.abs(p.x) + Math.abs(p.z) === 1 || (p.x === 0 && p.z === 0)
+      return body || !shell || open.has(p.toString()) ? { name: 'air', boundingBox: 'empty' } : { name: 'stone', boundingBox: 'block' }
+    },
+  }
+  assert.equal(threats(bot as never).length, 0)
+  open.add('(1, 0, 0)'); open.add('(1, 1, 0)')
+  assert.equal(threats(bot as never).length, 1)
 })
