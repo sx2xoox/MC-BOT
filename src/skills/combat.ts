@@ -16,7 +16,9 @@ const HOSTILE: Record<string, number> = {
 const RANGED = new Set(['skeleton', 'stray', 'bogged', 'pillager', 'witch'])
 /** 1단계 장비로는 싸우면 안 되는 몹 */
 const AVOID = new Set(['ravager', 'warden', 'vindicator', 'pillager', 'breeze'])
-export const LOW_HP = 8
+const armorPieces = (bot: Bot) => [5, 6, 7, 8].filter((slot) => bot.inventory.slots[slot]).length
+/** 이 체력 이하면 물러난다. 갑옷이 없으면 크리퍼 한 방·화살 몇 대에 죽으므로 더 일찍 빠진다. */
+export const lowHp = (bot: Bot) => (armorPieces(bot) >= 2 ? 8 : 12)
 
 /** 삼지창 드라운드는 20칸 밖에서 한 번에 8을 깎는다. */
 const hasTrident = (e: Entity) => e.name === 'drowned' && e.heldItem?.name === 'trident'
@@ -81,7 +83,7 @@ export async function defend(ctx: Ctx) {
       const d = dist(bot, foe)
 
       const outmatched = AVOID.has(foe.name!) || (hasTrident(foe) && (d > 6 || bot.health < 14)) ||
-        (foe.name === 'drowned' && bot.entity.isInWater && d > 3) || bot.health <= LOW_HP || list.length > manageable(bot) ||
+        (foe.name === 'drowned' && bot.entity.isInWater && d > 3) || bot.health <= lowHp(bot) || list.length > manageable(bot) ||
         (!armed && (foe.name === 'creeper' || RANGED.has(foe.name!) || bot.health < 12))
       if (outmatched) {
         stopChase(); shield(false); bot.clearControlStates()
@@ -122,8 +124,8 @@ export async function defend(ctx: Ctx) {
 
 /** 지금 장비로 동시에 상대할 수 있는 몹 수 */
 function manageable(bot: Bot): number {
-  const armor = [5, 6, 7, 8].filter((slot) => bot.inventory.slots[slot]).length
-  return 2 + Math.floor(armor / 2) + (hasShield(bot) ? 1 : 0) - (bot.health < 12 ? 1 : 0)
+  const armor = armorPieces(bot)
+  return (armor ? 2 + Math.floor(armor / 2) : 1) + (hasShield(bot) ? 1 : 0) - (bot.health < 12 ? 1 : 0)
 }
 
 /** 최근 때린 엔티티 → 처치 판정용 */
@@ -144,7 +146,9 @@ function safeBehind(bot: Bot): boolean {
 async function retreat(ctx: Ctx, foe: Entity) {
   const { bot, memory } = ctx
   memory.markDanger(bot.entity.position)
-  if (fillerCount(bot) >= openings(bot).length && foe.name !== 'creeper' && await sealSelf(ctx)) {
+  // 크리퍼는 시야가 막히면 점화하지 않지만, 이미 가까우면 다 막기 전에 터진다
+  const sealable = foe.name !== 'creeper' || dist(bot, foe) > 5
+  if (sealable && fillerCount(bot) >= openings(bot).length && await sealSelf(ctx)) {
     ctx.log.event('shelter', { emergency: true, health: Math.round(bot.health) }, `긴급 밀폐 (체력 ${Math.round(bot.health)})`)
     return
   }

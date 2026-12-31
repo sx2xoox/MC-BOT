@@ -2,7 +2,7 @@ import { GOALS } from '../goals/index.ts'
 import { equipBestGear, snapshot } from '../skills/inventory.ts'
 import { reclaimStations } from '../skills/craft.ts'
 import { distance, explore } from '../skills/move.ts'
-import { isNight } from '../skills/world.ts'
+import { at, feet, isNight } from '../skills/world.ts'
 import type { Ctx } from './context.ts'
 import type { EngineHooks, Task } from './engine.ts'
 import { nextStage, type Stage } from './planner.ts'
@@ -20,6 +20,8 @@ export function createGoalRunner(): EngineHooks {
   }
 
   return {
+    ready: ({ bot }) => !!at(bot, feet(bot)),
+
     nextTask(ctx): Task | null {
       const { memory, log, bot } = ctx
       const loose = memory.stations.some((s) => distance(bot, s.pos) < (isNight(bot) ? 12 : 80))

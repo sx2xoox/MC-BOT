@@ -1,7 +1,7 @@
 import type { Interrupt } from '../core/engine.ts'
 import { attempt } from '../core/context.ts'
 import { sealSelf } from '../skills/blocks.ts'
-import { canHeal, defend, LOW_HP, threats } from '../skills/combat.ts'
+import { canHeal, defend, lowHp, threats } from '../skills/combat.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { fillerCount } from '../skills/inventory.ts'
 
@@ -16,7 +16,7 @@ export const threat: Interrupt = {
 export const recover: Interrupt = {
   name: '체력 회복',
   priority: 70,
-  should: ({ bot }) => bot.health <= LOW_HP && canHeal(bot),
+  should: ({ bot }) => bot.health <= lowHp(bot) && canHeal(bot),
   async run(ctx) {
     const { bot } = ctx
     if (fillerCount(bot) >= 4) await attempt(sealSelf(ctx))

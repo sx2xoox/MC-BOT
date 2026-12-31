@@ -15,6 +15,8 @@ export interface EngineHooks {
   /** 인터럽트가 없을 때 할 일. 일시정지 중이면 호출되지 않는다. */
   nextTask(ctx: Ctx): Task | null
   onFailure(ctx: Ctx, task: Task, err: SkillFailed): Promise<void>
+  /** 주변 지형을 아직 모르는 동안(접속·부활 직후) false. 그동안은 아무것도 하지 않는다. */
+  ready?(ctx: Ctx): boolean
 }
 
 const GOAL_PRIORITY = 0
@@ -52,7 +54,7 @@ export class Engine {
     if (!this.alive()) return undefined
     return this.interrupts.find((i) => i.priority > above && i.should(this.ctx))
   }
-  private alive() { return !!this.ctx.bot.entity && this.ctx.bot.health > 0 }
+  private alive() { return !!this.ctx.bot.entity && this.ctx.bot.health > 0 && (this.hooks.ready?.(this.ctx) ?? true) }
 
   async run() {
     const watcher = setInterval(() => {
