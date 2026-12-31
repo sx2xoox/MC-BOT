@@ -54,7 +54,7 @@ async function escapeLava(ctx: Ctx) {
   let nextFill = started + 300
   try {
     while (Date.now() - started < 12_000 && !out()) {
-      const refuge = lavaRefuge(bot)
+      const refuge = liquidRefuge(bot, 'lava')
       const shore = refuge?.shore
       if (refuge?.dig && inReach(ctx, refuge.dig)) await attempt(ctx.guard(dig(ctx, refuge.dig), 3000, '머리 위 트기'))
       if (refuge) await bot.lookAt(new Vec3(refuge.aim.x + 0.5, bot.entity.position.y + 1.62, refuge.aim.z + 0.5), true)
@@ -119,13 +119,16 @@ export const fire: Interrupt = {
 }
 
 /**
- * 용암 칸을 따라 올라설 수 있는 가장 가까운 뭍까지의 길. shore는 올라설 칸, aim은 지금 향할 칸.
+ * 용암이나 물 칸을 따라 올라설 수 있는 가장 가까운 뭍까지의 길. shore는 올라설 칸, aim은 지금 향할 칸.
  * 머리가 걸리는 틈뿐이면 dig에 먼저 파낼 칸을 담는다.
  * 게임 규칙상 한 칸 위로 튀어 오르려면 올라갈 자리에 액체가 닿지 않아야 하므로 물가와 모서리는 고르지 않는다.
  */
-export function lavaRefuge(bot: Bot): { shore: Vec3; aim: Vec3; dig?: Vec3 } | null {
+export function liquidRefuge(bot: Bot, liquid: 'lava' | 'water'): { shore: Vec3; aim: Vec3; dig?: Vec3 } | null {
   const f = feet(bot)
-  const start = isLava(at(bot, f)) || !isLava(at(bot, f.offset(0, -1, 0))) ? f : f.offset(0, -1, 0)
+  const isIn = (p: Vec3) => { const b = at(bot, p); return liquid === 'lava' ? isLava(b) : isLiquid(b) && !isLava(b) }
+  let start = isIn(f) || !isIn(f.offset(0, -1, 0)) ? f : f.offset(0, -1, 0)
+  if (liquid === 'water') while (isIn(start) && isIn(start.offset(0, 1, 0))) start = start.offset(0, 1, 0) // 잠겨 있으면 수면에서 찾는다
+  const limit = liquid === 'lava' ? 400 : 700
   const free = (p: Vec3) => { const b = at(bot, p); return isPassable(b) && !isLiquid(b) }
   const from = new Map<string, Vec3 | null>([[String(start), null]])
   const queue = [start]
@@ -135,23 +138,25 @@ export function lavaRefuge(bot: Bot): { shore: Vec3; aim: Vec3; dig?: Vec3 } | n
     for (let p: Vec3 | null = c; p && !p.equals(start); p = from.get(String(p)) ?? null) aim = p
     return { shore, aim }
   }
-  for (let i = 0; i < queue.length && i < 400; i++) {
+  for (let i = 0; i < queue.length && i < limit; i++) {
     const c = queue[i]
     for (const d of DIRS) {
       const level = c.plus(d)
       const up = level.offset(0, 1, 0)
-      const ledge = isSolid(at(bot, level)) && !HARMFUL.has(at(bot, level)!.name) && free(up) && free(c.offset(0, 1, 0))
-      const low = [c.offset(0, 2, 0), up.offset(0, 1, 0)].filter((p) => !free(p))
+      // 물에서는 서두를 필요가 없으므로 두 칸 높이의 둑도 깎아서 올라선다
+      const ledge = isSolid(at(bot, level)) && !HARMFUL.has(at(bot, level)!.name) && (free(up) || liquid === 'water') && free(c.offset(0, 1, 0))
+      const low = [c.offset(0, 2, 0), up.offset(0, 1, 0), up].filter((p) => !free(p))
       const climb = ledge && !low.length
-      if (ledge && !tight && low.length === 1 && isSolid(at(bot, low[0])) && !touchesLiquid(bot, low[0])) tight = { ...toward(c, up), dig: low[0] }
-      const walk = !isLava(at(bot, level)) && !isSolid(at(bot, level)) && isSolid(at(bot, level.offset(0, -1, 0))) && !isSolid(at(bot, up))
+      const most = liquid === 'lava' ? 1 : 3
+      if (ledge && !tight && low.length && low.length <= most && low.every((p) => isSolid(at(bot, p)) && !touchesLiquid(bot, p))) tight = { ...toward(c, up), dig: low[0] }
+      const walk = !isLiquid(at(bot, level)) && !isSolid(at(bot, level)) && isSolid(at(bot, level.offset(0, -1, 0))) && !isSolid(at(bot, up))
       if (climb || walk) {
         return toward(c, climb ? up : level)
       }
     }
     for (const d of DIRS) {
       const n = c.plus(d)
-      if (from.has(String(n)) || !isLava(at(bot, n)) || isSolid(at(bot, n.offset(0, 1, 0)))) continue
+      if (from.has(String(n)) || !isIn(n) || isSolid(at(bot, n.offset(0, 1, 0)))) continue
       from.set(String(n), c)
       queue.push(n)
     }
@@ -187,19 +192,82 @@ export const drowning: Interrupt = {
         await ctx.sleep(100)
       }
     } finally { bot.clearControlStates() }
-    const shore = nearestStandable(bot, 12)
-    if (shore && await swimTo(ctx, shore)) return
-    if (shore && await attempt(goTo(ctx, new goals.GoalBlock(shore.x, shore.y, shore.z), 15_000))) return
-    if (!(await climbOut(ctx))) await explore(ctx)
+    // 뭍으로 나가는 동안에도 숨은 계속 닳는다. 모자라면 하던 일을 끊고 끝내서 이 인터럽트가 처음부터 다시 돌게 한다
+    let breathless = false
+    const breath = setInterval(() => {
+      if ((bot.oxygenLevel ?? 20) > 12 || !isLiquid(at(bot, bot.entity.position.offset(0, 1.62, 0).floored()))) return
+      breathless = true
+      bot.stopDigging()
+      bot.pathfinder.setGoal(null)
+    }, 200)
+    const tired = () => breathless
+    try {
+      if (await swimAshore(ctx, tired) || tired()) return
+      const shore = nearestStandable(bot, 12)
+      if (shore && await swimTo(ctx, shore)) return
+      if (shore && !tired() && await attempt(goTo(ctx, new goals.GoalBlock(shore.x, shore.y, shore.z), 15_000))) return
+      if (!tired() && !(await climbOut(ctx, tired)) && !tired()) await explore(ctx)
+    } finally { clearInterval(breath) }
   },
 }
 
+const ADRIFT_MS = 4000
+
+/** 숨은 쉬지만 물 한가운데 떠서 아무 데도 못 감. 물속에서는 길찾기가 블록을 캐거나 놓지 못해 둑이 높으면 영영 갇힌다. */
+export function adrift(): Interrupt {
+  let anchor: Vec3 | null = null
+  let since = 0
+  return {
+    name: '물에서 나가기',
+    priority: 65, // 물에 뜬 채 밤 대피를 하면 물속에 자신을 가두므로 그보다 먼저
+    should({ bot }) {
+      const f = feet(bot)
+      const floating = [f, f.offset(0, -1, 0)].some((p) => at(bot, p)?.name === 'water') && !isSolid(at(bot, f.offset(0, -1, 0)))
+      if (!floating || !anchor || anchor.distanceTo(bot.entity.position) > 5) { anchor = floating ? bot.entity.position.clone() : null; since = Date.now() }
+      return floating && Date.now() - since > ADRIFT_MS
+    },
+    async run(ctx) {
+      since = Date.now()
+      const tired = () => (ctx.bot.oxygenLevel ?? 20) <= 12
+      if (!(await swimAshore(ctx, tired))) throw new SkillFailed('올라설 뭍을 찾지 못함')
+    },
+  }
+}
+
+/** 수면을 따라 실제로 올라설 수 있는 가장 가까운 뭍까지 헤엄친다. */
+async function swimAshore(ctx: Ctx, tired: () => boolean): Promise<boolean> {
+  const { bot } = ctx
+  const ashore = () => { const f = feet(bot); return !isLiquid(at(bot, f)) && isSolid(at(bot, f.offset(0, -1, 0))) }
+  const end = Date.now() + 15_000
+  try {
+    while (Date.now() < end && !tired()) {
+      if (ashore()) return true
+      const refuge = liquidRefuge(bot, 'water')
+      if (!refuge) return false
+      // 잠긴 채 캐면 25배 느리고 가라앉는다. 수면에 떠서 둑 앞까지 간 다음에 판다
+      const afloat = !isLiquid(at(bot, bot.entity.position.offset(0, 1.62, 0).floored()))
+      bot.setControlState('jump', true)
+      if (refuge.dig && afloat && inReach(ctx, refuge.dig) && Math.hypot(refuge.shore.x + 0.5 - bot.entity.position.x, refuge.shore.z + 0.5 - bot.entity.position.z) < 2) {
+        if (!(await attempt(ctx.guard(dig(ctx, refuge.dig), 15_000, '둑 깎기')))) return false
+        continue
+      }
+      await bot.lookAt(new Vec3(refuge.aim.x + 0.5, bot.entity.position.y + 1.62, refuge.aim.z + 0.5), true)
+      bot.setControlState('jump', true)
+      bot.setControlState('forward', true)
+      ctx.progress()
+      await ctx.sleep(50)
+    }
+    return ashore()
+  } finally { bot.clearControlStates() }
+}
+
 /** 물가가 벽뿐이면 수면 위 벽을 두 칸 파서 올라선다. */
-async function climbOut(ctx: Ctx): Promise<boolean> {
+async function climbOut(ctx: Ctx, tired: () => boolean): Promise<boolean> {
   const { bot } = ctx
   const floating = setInterval(() => bot.setControlState('jump', true), 50)
   try {
     for (const d of DIRS) for (const up of [0, 1]) {
+      if (tired()) return false
       const to = feet(bot).plus(d).offset(0, up, 0)
       if (!isSolid(at(bot, to.offset(0, -1, 0))) || isLiquid(at(bot, to)) || [to, to.offset(0, 1, 0)].some((p) => touchesLava(bot, p))) continue
       const opened = await attempt(dig(ctx, to.offset(0, 1, 0))) && await attempt(dig(ctx, to))
@@ -209,13 +277,20 @@ async function climbOut(ctx: Ctx): Promise<boolean> {
   } finally { clearInterval(floating); bot.clearControlStates() }
 }
 
-/** 모래·자갈에 파묻힘 → 머리부터 파낸다 */
+/** 눈높이가 꽉 찬 블록 안인가. 모래에 묻히든 벽에 끼든 초마다 체력이 깎인다. */
+const inBlock = (bot: Bot) => {
+  const b = at(bot, bot.entity.position.offset(0, 1.62, 0).floored())
+  const [box] = b?.shapes ?? []
+  return isSolid(b) && b!.shapes.length === 1 && box.every((v, i) => v === (i < 3 ? 0 : 1))
+}
+
+/** 블록에 머리가 파묻힘 → 머리부터 파낸다 */
 export const embedded: Interrupt = {
   name: '매몰 탈출',
   priority: 90,
   should: ({ bot }) => {
     const b = at(bot, feet(bot).offset(0, 1, 0))
-    return isSolid(b) && !isAir(b) && falling(b!.name)
+    return (isSolid(b) && !isAir(b) && falling(b!.name)) || inBlock(bot)
   },
-  async run(ctx) { await dig(ctx, head(ctx)); await attempt(dig(ctx, feet(ctx.bot))) },
+  async run(ctx) { await dig(ctx, ctx.bot.entity.position.offset(0, 1.62, 0).floored()); await attempt(dig(ctx, head(ctx))); await attempt(dig(ctx, feet(ctx.bot))) },
 }

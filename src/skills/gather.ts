@@ -5,9 +5,9 @@ import { COAL_ORES, DIAMOND_ORES, IRON_ORES, STONE_BLOCKS } from '../core/items.
 import { stoneCount } from '../core/planner.ts'
 import { dig, inReach, pickup, safeToOpen } from './blocks.ts'
 import { count, dropJunk, snapshot } from './inventory.ts'
-import { distance, goNear, goals, goTo } from './move.ts'
+import { distance, goNear, goals, goTo, standable } from './move.ts'
 import { tunnelAlong, tunnelTo } from './tunnel.ts'
-import { DIRS, FACES, at, exposed, feet, isNight, reachesSky } from './world.ts'
+import { DIRS, FACES, at, exposed, feet, isAir, isLiquid, isNight, reachesSky } from './world.ts'
 
 /** 가까운 순으로 블록 위치를 찾는다. */
 export function findBlocks(ctx: Ctx, names: string[], radius: number, accept: (p: Vec3) => boolean = () => true, limit = 128): Vec3[] {
@@ -24,6 +24,12 @@ export async function collect(ctx: Ctx, pos: Vec3, timeoutMs = 25_000) {
   const block = at(ctx.bot, pos)
   if (!block) throw new SkillFailed('블록이 로드되지 않음')
   try {
+    // 손이 닿으면 제자리에서 캔다. collectblock은 옆에 두고도 물속으로 돌아가는 길을 고르곤 한다
+    if (inReach(ctx, pos) && exposed(ctx.bot, pos) && standable(ctx.bot, feet(ctx.bot))) {
+      await dig(ctx, pos)
+      await attempt(pickup(ctx, 4, undefined, 2500))
+      return
+    }
     ctx.bot.pathfinder.setMovements(ctx.moves.travel)
     ctx.bot.pathfinder.thinkTimeout = 2000
     await ctx.guard(ctx.bot.collectBlock.collect(block), timeoutMs, `${block.name} 채집`)
@@ -76,12 +82,16 @@ async function approachAndDig(ctx: Ctx, p: Vec3) {
 }
 
 /** 돌을 target개까지 모은다. 노출된 돌이 없거나 밤이면 발밑으로 계단을 판다. */
+/** 마른 땅에 서서 캘 수 있는가. 물속으로만 닿는 절벽 돌을 고르면 물에 들어갔다 나오기를 되풀이한다. */
+const hasDryFooting = (bot: Bot, p: Vec3) => FACES.filter((f) => f.y >= 0).some((f) => isAir(at(bot, p.plus(f))) &&
+  [0, -1].some((y) => { const c = p.plus(f).offset(0, y, 0); return standable(bot, c) && !isLiquid(at(bot, c)) }))
+
 export async function gatherStone(ctx: Ctx, target: number) {
   const { bot, memory } = ctx
   const enough = () => stoneCount(snapshot(bot)) >= target
   for (let fails = 0; !enough() && fails < 4;) {
     if (isNight(bot) || !reachesSky(bot)) break
-    const p = findBlocks(ctx, STONE_BLOCKS, 40, (q) => !memory.dangerous(q) && exposed(bot, q) && safeToOpen(ctx, q) && Math.abs(q.y - bot.entity.position.y) < 20)[0]
+    const p = findBlocks(ctx, STONE_BLOCKS, 40, (q) => !memory.dangerous(q) && hasDryFooting(bot, q) && safeToOpen(ctx, q) && Math.abs(q.y - bot.entity.position.y) < 20)[0]
     if (!p || distance(bot, p) > 36) break
     if (!(await attempt(collect(ctx, p)))) fails++
   }

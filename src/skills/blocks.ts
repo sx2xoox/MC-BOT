@@ -82,6 +82,7 @@ export async function placeFiller(ctx: Ctx, pos: Vec3) {
 
 /** 몸을 둘러싼 뚫린 칸을 전부 막는다. 짚을 곳이 생길 수 있어 여러 번 훑는다. */
 export async function sealSelf(ctx: Ctx): Promise<boolean> {
+  if (isLiquid(at(ctx.bot, feet(ctx.bot).offset(0, 1, 0)))) return false // 물속에서 막으면 숨이 막혀 죽는다
   await attempt(centerOn(ctx, feet(ctx.bot)))
   for (let pass = 0; pass < 3; pass++) {
     const open = openings(ctx.bot)

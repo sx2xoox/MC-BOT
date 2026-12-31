@@ -46,20 +46,23 @@ export async function pushThroughWater(ctx: Ctx, headings: Vec3[], dys: (-1 | 0 
   const from = feet(bot)
   const body = [from, from.offset(0, 1, 0)]
   const mine = (c: Vec3) => body.some((b) => b.equals(c))
+  // 떠 있거나 물살에 밀리는 중에 메우면 제 머리 칸을 막아 버린다
+  const planted = () => feet(bot).equals(from) && isSolid(at(bot, from.offset(0, -1, 0)))
   for (const dy of dys) for (const dir of headings) {
+    if (!planted()) return false
     const { to, clear, floor } = stepPlan(from, dir, dy)
     const cells = [...clear, ...clear.flatMap((c) => FACES.map((f) => c.plus(f)))].filter((c) => !mine(c))
     if (cells.some((c) => !at(bot, c) || isLava(at(bot, c)) || touchesLava(bot, c))) continue
     const wet = cells.filter((c, i) => isLiquid(at(bot, c)) && cells.findIndex((o) => o.equals(c)) === i)
     if (wet.length > 10 || wet.length + 3 > fillerCount(bot)) continue
-    for (const c of wet) await attempt(placeFiller(ctx, c))
-    if (!isSolid(at(bot, floor))) await attempt(placeFiller(ctx, floor))
+    for (const c of wet) if (planted()) await attempt(placeFiller(ctx, c))
+    if (planted() && !isSolid(at(bot, floor))) await attempt(placeFiller(ctx, floor))
     if (!isSolid(at(bot, floor)) || HARMFUL.has(at(bot, floor)!.name)) continue
     if (cells.some((c) => isLiquid(at(bot, c)))) continue // 다 메우지 못했다
     let moved = true
     for (const c of clear) moved = moved && await attempt(dig(ctx, c))
     if (!moved || !(await attempt(stepTo(ctx, to)))) continue
-    for (const b of body) if (!clear.some((c) => c.equals(b))) await attempt(placeFiller(ctx, b)) // 따라 들어오는 물을 끊는다
+    if (feet(bot).equals(to)) for (const b of body) if (!clear.some((c) => c.equals(b))) await attempt(placeFiller(ctx, b)) // 따라 들어오는 물을 끊는다
     return true
   }
   return false
