@@ -45,6 +45,8 @@ export const STAGES: Record<Route, Stage[]> = {
 export const FOOD_TARGET = 6
 /** 네더에 들어갈 때 이보다 적으면 더 구하고, 구하는 김에 넉넉히 채운다. 블레이즈 한두 마리에 하나꼴로 먹는다 */
 const NETHER_FOOD = 6
+/** 요새를 여러 곳 뒤지면 돌 곡괭이를 스무 개 넘게 쓴다. 막대기가 없으면 맨손으로 파게 된다 */
+export const NETHER_WOOD = 32
 const NETHER_FOOD_TARGET = 8
 export const foodTarget = (s: Snapshot, m: PlanMemory) => (beforeNether(s, m) ? NETHER_FOOD_TARGET : FOOD_TARGET)
 export const COAL_TARGET = 8
@@ -159,11 +161,11 @@ function fuelReady(s: Snapshot): boolean {
 
 const obsidianReady = (s: Snapshot, m: PlanMemory) => (s.items.obsidian ?? 0) + (m.obsidianPlaced ?? 0) >= PORTAL_OBSIDIAN
 
-const beforeNether = (s: Snapshot, m: PlanMemory) => s.route === 'speedrun' && obsidianReady(s, m) && !m.obsidianPlaced && s.dimension !== 'the_nether'
+export const beforeNether = (s: Snapshot, m: PlanMemory) => s.route === 'speedrun' && obsidianReady(s, m) && !m.obsidianPlaced && s.dimension !== 'the_nether'
 
 export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
   switch (stage) {
-    case 'GET_WOOD': return woodUnits(s) >= woodNeeded(s)
+    case 'GET_WOOD': return woodUnits(s) >= woodNeeded(s) && !(beforeNether(s, m) && !s.night && woodUnits(s) < NETHER_WOOD)
     case 'STONE_TOOLS':
       return bestTool(s, 'pickaxe') >= STONE_TIER && bestTool(s, 'sword') >= STONE_TIER &&
         bestTool(s, 'axe') >= STONE_TIER && has(s, 'furnace') && has(s, 'crafting_table')

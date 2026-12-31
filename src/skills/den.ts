@@ -15,7 +15,13 @@ import { DIRS, FACES, at, center, feet, isEnclosed, isPassable, isSolid } from '
  * 트인 채로 두면 블레이즈가 4~7칸 밖에 떠서 쏘기만 하지만, 막아 두면 새로 나오는 놈은 검이 닿는 방 안에 갇히고
  * 밖에 있는 놈은 이쪽을 볼 수 없다. cell은 바닥에 몸을 묻고 머리만 방에 내미는 자리로, 여기서 밀폐한 채 방을 두른다.
  */
-export interface Den { cell: Vec3; spawner: Vec3 }
+export interface Den {
+  cell: Vec3
+  spawner: Vec3
+  /** 끝내 못 막아 열어 둔 칸 수와 그때까지 시도한 횟수 */
+  slack?: number
+  tries?: number
+}
 
 const HALF = 2 // 방 안쪽은 스포너에서 가로세로 2칸까지
 const HEIGHT = 2 // 블레이즈 키가 1.8이라 2칸이면 딱 맞는다. 스포너 바로 위도 막혀 놓을 벽이 적다
@@ -43,6 +49,8 @@ export function denGaps(bot: Bot, { cell, spawner }: Den): Vec3[] {
   return cells.filter((p) => !p.equals(cell) && !isWall(at(bot, p)) && beyond(spawner, p, shell).some((q) => !isWall(at(bot, q))))
     .sort((a, b) => Number(isFence(at(bot, a))) - Number(isFence(at(bot, b)))) // 뻥 뚫린 데부터 막고 울타리는 나중에 바꾼다
 }
+/** 싸울 만큼 막혔는가. 적이 버티고 선 한두 칸은 봐준다 */
+export const denReady = (bot: Bot, den: Den) => denGaps(bot, den).length <= (den.slack ?? 0)
 export const inDen = (bot: Bot, den: Den | null) => {
   if (!den) return false
   const f = feet(bot), d = f.minus(den.spawner)
@@ -57,7 +65,7 @@ const BREAKERS = new Set(['piglin_brute', 'warden', 'ravager', 'creeper'])
 /** 스포너로 다가가는 길에 멀리 있는 적을 쫓아 나가면 엄폐를 버리는 셈이다. 방 밖에서는 코앞의 적만 상대한다. */
 export function holding(bot: Bot, den: Den | null, foes: Entity[]): boolean {
   if (!den || bot.health <= lowHp(bot) || foes.some((e) => BREAKERS.has(e.name ?? ''))) return false
-  if (inDen(bot, den) && denGaps(bot, den).length === 0) return false
+  if (inDen(bot, den) && denReady(bot, den)) return false
   return bot.entity.position.distanceTo(den.cell) < CLAIM_RANGE && !foes.some((e) => e.position.distanceTo(bot.entity.position) < 3)
 }
 
@@ -70,6 +78,7 @@ export function findDen(ctx: Ctx, spawner: Vec3): Den | null {
 }
 
 const BUILD_REACH = 5
+const MAX_SLACK = 2
 /** 바닥 속 자리까지 가서 몸을 막고, 그 안에서 방의 뚫린 칸을 메운다. */
 export async function buildDen(ctx: Ctx, den: Den) {
   const { bot, log } = ctx
@@ -92,6 +101,11 @@ export async function buildDen(ctx: Ctx, den: Den) {
     }
   }
   const left = denGaps(bot, den)
+  if (left.length && left.length <= MAX_SLACK && (den.tries = (den.tries ?? 0) + 1) >= 3) {
+    den.slack = left.length
+    log.event('den', { pos: den.cell, left: left.length }, `적이 버티고 선 ${left.length}칸은 열어 둔 채 시작`)
+    return
+  }
   if (left.length) throw new SkillFailed(`스포너 방에 ${left.length}칸이 남음 ${left.slice(0, 4).join(' ')}`)
   log.event('den', { pos: den.cell }, '스포너 방 완성')
 }
@@ -112,6 +126,7 @@ const foesNear = (bot: Bot, range: number) => Object.values(bot.entities)
 const HEALTHY = 17
 const BOLD = 17
 let nextTrip = 0
+let nextPlug = 0
 const rodsNear = (bot: Bot) => Object.values(bot.entities).filter((e) => e.name === 'item' && e.position.distanceTo(bot.entity.position) < 6 && e.getDroppedItem()?.name === 'blaze_rod')
 
 /** 방 안에서 나오는 블레이즈를 잡고 막대를 줍는다. 싸움은 적 대응이 맡고, 여기서는 자리와 체력을 챙긴다. */
@@ -120,7 +135,12 @@ export async function holdDen(ctx: Ctx, den: Den, until: () => boolean, maxMs: n
   for (const end = Date.now() + maxMs; Date.now() < end && !until();) {
     ctx.check()
     ctx.progress()
-    if (!inDen(bot, den) || denGaps(bot, den).length) return
+    if (!inDen(bot, den) || !denReady(bot, den)) return
+    if (den.slack && Date.now() > nextPlug) {
+      nextPlug = Date.now() + 5000
+      for (const p of denGaps(bot, den)) if (await attempt(placeFiller(ctx, p))) await equipWeapon(ctx)
+      den.slack = denGaps(bot, den).length
+    }
     if (isEnclosed(bot)) {
       // 몸을 막은 채 회복하고, 나을 만큼 나으면 방 쪽을 연다
       if (bot.food < 20 && bot.health < 20 && pickFood(bot)) { await attempt(eat(ctx, 20)); continue }
@@ -128,7 +148,7 @@ export async function holdDen(ctx: Ctx, den: Den, until: () => boolean, maxMs: n
       await openUp(ctx, den)
     }
     const fire = fireIn(bot, den)
-    if (fire && !incoming(bot)) { await attempt(ctx.guard(bot.dig(at(bot, fire)!, true), 2000, '불 끄기')); continue }
+    if (fire && !incoming(bot)) { await attempt(putOut(ctx, fire)); continue }
     const litter = litterIn(bot, den)
     if (litter && (bot.health >= HEALTHY || !canHeal(bot)) && !incoming(bot)) { await attempt(dig(ctx, litter)); endStandoffs(); await equipWeapon(ctx); continue }
     // 적이 끊이지 않으므로 기운이 넉넉하면 틈을 봐서 줍는다
@@ -136,8 +156,7 @@ export async function holdDen(ctx: Ctx, den: Den, until: () => boolean, maxMs: n
       nextTrip = Date.now() + 8000
       await attempt(pickup(ctx, 6, (n) => n === 'blaze_rod', 4000, 'combat'))
     }
-    // 방 한복판에 서면 사방에서 맞는다. 바닥 속에서는 머리 높이로만 닿는다
-    if (!atCell(bot, den)) { await attempt(goTo(ctx, new goals.GoalBlock(den.cell.x, den.cell.y, den.cell.z), 3000, 'combat')); if (atCell(bot, den)) await attempt(centerOn(ctx, den.cell)) }
+    if (!atCell(bot, den)) await regain(ctx, den)
     if (foesNear(bot, 8).length) { await guard(ctx, den, 150); continue }
     if (bot.food < 18 && pickFood(bot)) await attempt(eat(ctx, 20))
     await equipWeapon(ctx)
@@ -162,14 +181,29 @@ async function guard(ctx: Ctx, { cell, spawner }: Den, ms: number) {
   try { await ctx.sleep(ms) } finally { bot.deactivateItem() }
 }
 
+/** 바닥 속 자리로 돌아간다. 방 한복판에 서면 사방에서 맞지만 거기서는 머리 높이로만 닿는다. 둘레에 쌓인 블록이 막으면 헐고 간다. */
+export async function regain(ctx: Ctx, den: Den) {
+  const { bot } = ctx
+  const home = () => goTo(ctx, new goals.GoalBlock(den.cell.x, den.cell.y, den.cell.z), 3000, 'combat')
+  for (let n = 0; n < 6 && !(await attempt(home())); n++) {
+    const fire = fireIn(bot, den), litter = litterIn(bot, den)
+    if (fire) await attempt(putOut(ctx, fire))
+    else if (litter) await attempt(dig(ctx, litter))
+    else break
+  }
+  if (atCell(bot, den)) await attempt(centerOn(ctx, den.cell))
+  await equipWeapon(ctx)
+}
+const putOut = (ctx: Ctx, fire: Vec3) => ctx.guard(ctx.bot.dig(at(ctx.bot, fire)!, true), 2000, '불 끄기')
+
 /** 숨을 때 방 안에 쌓은 블록. 남겨 두면 블레이즈가 그 뒤에서 쏘기만 한다. 서 있는 바닥은 건드리지 않는다. */
 function litterIn(bot: Bot, { spawner }: Den): Vec3 | undefined {
   const out: Vec3[] = []
   for (const x of span) for (let y = 0; y < HEIGHT; y++) for (const z of span) {
     const p = spawner.offset(x, y, z)
     const b = at(bot, p)
-    // 난간과 벽돌 턱은 원래 있던 것이다. 특히 난간은 방의 벽 노릇을 한다
-    if (!p.equals(spawner) && isSolid(b) && !b!.name.startsWith('nether_brick') && !p.equals(feet(bot).offset(0, -1, 0)) && eyeTo(bot, p) < 4.4) out.push(p)
+    // 요새가 지어질 때 이 안쪽은 비어 있다. 벽돌이라도 봇이 막을 때 쓴 것이다
+    if (!p.equals(spawner) && isSolid(b) && !p.equals(feet(bot).offset(0, -1, 0)) && eyeTo(bot, p) < 4.4) out.push(p)
   }
   return out.sort((a, b) => eyeTo(bot, a) - eyeTo(bot, b))[0]
 }

@@ -10,7 +10,7 @@ import { craft, reclaimStations } from '../skills/craft.ts'
 import { count, equipBestGear, fillerCount, snapshot } from '../skills/inventory.ts'
 import { smelt } from '../skills/smelt.ts'
 import { goals, goTo } from '../skills/move.ts'
-import { atCell, buildDen, denGaps, findDen, holdDen, inDen } from '../skills/den.ts'
+import { atCell, buildDen, denGaps, denReady, findDen, holdDen, inDen } from '../skills/den.ts'
 import { stockPicks } from '../skills/picks.ts'
 import { restock, routeTo, safeStep } from '../skills/route.ts'
 import { dash, inRock, tunnelTo } from '../skills/tunnel.ts'
@@ -220,7 +220,7 @@ async function farm(ctx: Ctx, spawner: Vec3) {
     memory.den = den
   }
   const den = memory.den
-  if (!inDen(bot, den) || denGaps(bot, den).length) {
+  if (!inDen(bot, den) || !denReady(bot, den)) {
     if (feet(bot).distanceTo(den.cell) > 12) await stockUp(ctx, DEN_FILLER)
     const lack = denGaps(bot, den).length + 12
     if (atCell(bot, den) && fillerCount(bot) < lack) {

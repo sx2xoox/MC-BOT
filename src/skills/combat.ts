@@ -6,7 +6,7 @@ import { toolTier } from '../core/items.ts'
 import { pickFood } from './eat.ts'
 import { sealSelf } from './blocks.ts'
 import { bestWeapon, equipWeapon, fillerCount, hasShield } from './inventory.ts'
-import { inDen } from './den.ts'
+import { atCell, inDen, regain } from './den.ts'
 import { fleeFrom, goals } from './move.ts'
 import { inRock, tunnelAlong, tunnelStep } from './tunnel.ts'
 import { DIRS, at, clearLine, feet, HARMFUL, isEnclosed, isLiquid, isSolid, openings } from './world.ts'
@@ -43,6 +43,8 @@ const provoked = (bot: Bot, e: Entity) => !/^(cave_)?spider$/.test(e.name ?? '')
 /** 턱이나 벽 때문에 서로 닿지 못하는 적 → 이 시각까지 무시. 3칸 안으로 들어오면 다시 상대한다. */
 const ignored = new Map<number, number>()
 const STANDOFF_MS = 5000
+let lastSwing = 0
+let regainAt = 0
 /** 사이를 막던 것을 치웠으면 다시 상대한다 */
 export const endStandoffs = () => ignored.clear()
 
@@ -184,6 +186,15 @@ export async function defend(ctx: Ctx, enough: (foes: Entity[]) => boolean = () 
         continue
       }
 
+      // 막대를 줍다 방 한복판에 남았으면, 다쳤거나 한동안 못 때렸을 때 바닥 속 자리로 돌아간다
+      const den = ctx.memory.den
+      if (inside && den && !atCell(bot, den) && d > 3 && Date.now() > regainAt && (bot.health < 14 || Date.now() - lastSwing > 4000)) {
+        regainAt = Date.now() + 5000
+        stopChase(); shield(false)
+        await regain(ctx, den)
+        continue
+      }
+
       const standoff = Date.now() - Math.max(started, lastHit)
       if (standoff > STANDOFF_MS * 2.5 && d > 3) { ignored.set(foe.id, Date.now() + 30_000); continue }
 
@@ -193,7 +204,7 @@ export async function defend(ctx: Ctx, enough: (foes: Entity[]) => boolean = () 
         stopChase(); shield(false)
         await bot.lookAt(aim, true)
         bot.attack(foe)
-        lastHit = Date.now()
+        lastHit = lastSwing = Date.now()
         attacked.set(foe.id, lastHit)
       } else if (foe.name === 'creeper' && standoff < STANDOFF_MS) {
         // 치고 빠지기: 폭발은 3칸 안에서 1.5초가 걸리므로 때린 뒤 바로 거리를 벌린다

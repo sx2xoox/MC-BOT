@@ -1,7 +1,7 @@
 import type { Vec3 } from 'vec3'
 import { attempt, type Ctx } from '../core/context.ts'
 import { isLog } from '../core/items.ts'
-import { bestTool, logCount, START_LOGS, woodNeeded, woodUnits } from '../core/planner.ts'
+import { beforeNether, bestTool, logCount, NETHER_WOOD, START_LOGS, woodNeeded, woodUnits } from '../core/planner.ts'
 import { collect, findBlocks } from '../skills/gather.ts'
 import { snapshot } from '../skills/inventory.ts'
 import { explore } from '../skills/move.ts'
@@ -12,13 +12,14 @@ import { ensureSurface } from './surface.ts'
 export async function getWood(ctx: Ctx) {
   const { bot } = ctx
   // 인벤토리 동기화가 잠깐 어긋나 나무가 없어 보였던 경우, 다시 보이는 즉시 하던 단계로 돌아간다
-  const enough = () => woodUnits(snapshot(bot)) >= woodNeeded(snapshot(bot))
+  const need = Math.max(woodNeeded(snapshot(bot)), beforeNether(snapshot(bot), ctx.memory) ? NETHER_WOOD : 0)
+  const enough = () => woodUnits(snapshot(bot)) >= need
   if (!enough()) await ensureSurface(ctx, enough)
   if (enough()) return
   const s = snapshot(bot)
   const target = logCount(s) + Math.max(1, bestTool(s, 'pickaxe') < 0
     ? START_LOGS + 2 - Math.floor(woodUnits(s) / 4)
-    : Math.ceil((woodNeeded(s) - woodUnits(s)) / 4) + 2)
+    : Math.ceil((need - woodUnits(s)) / 4) + 2)
   const logs = Object.keys(bot.registry.blocksByName).filter(isLog)
   while (logCount(snapshot(bot)) < target) {
     // 높은 곳의 원목은 발판이 필요해 경로 계산만 낭비하므로, 땅에서 손이 닿는 것만 캔다
