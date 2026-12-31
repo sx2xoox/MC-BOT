@@ -1,0 +1,154 @@
+import type { Bot } from 'mineflayer'
+import pathfinderPkg from 'mineflayer-pathfinder'
+import type { Entity } from 'prismarine-entity'
+import { Vec3 } from 'vec3'
+import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
+import { FILLER_BLOCKS } from '../core/items.ts'
+import { DIRS, HARMFUL, at, feet, isAir, isLava, isLiquid, isPassable, isSolid } from './world.ts'
+
+const { goals, Movements } = pathfinderPkg
+export { goals }
+
+export function createMovements(bot: Bot) {
+  const ids = (names: Iterable<string>) => [...names].map((n) => bot.registry.blocksByName[n]?.id).filter((id) => id !== undefined)
+  const make = () => {
+    const m = new Movements(bot)
+    m.maxDropDown = 3 // 낙하 피해 없는 높이까지만
+    m.allowParkour = false
+    m.infiniteLiquidDropdownDistance = false
+    m.liquidCost = 4
+    for (const id of ids(HARMFUL)) m.blocksToAvoid.add(id)
+    for (const id of ids(['red_sand', 'suspicious_sand', 'suspicious_gravel'])) m.gravityBlocks.add(id)
+    m.entitiesToAvoid.add('creeper')
+    // pathfinder는 onGround일 때만 블록을 캐서, 물속에서 캐는 경로를 받으면 멈춘 채 가라앉는다
+    const neighbors = m.getNeighbors.bind(m)
+    m.getNeighbors = (node) => {
+      const moves = neighbors(node)
+      return isLiquid(at(bot, new Vec3(node.x, node.y, node.z))) ? moves.filter((n) => !n.toBreak.length && !n.toPlace.length) : moves
+    }
+    return m
+  }
+  const travel = make()
+  // 발판 놓기·땅파기 이동이 도구 재료용 조약돌보다 잡석을 먼저 쓰게 한다
+  travel.scafoldingBlocks = FILLER_BLOCKS.map((n) => bot.registry.itemsByName[n]?.id).filter((id) => id !== undefined)
+  const combat = make()
+  combat.canDig = false
+  combat.scafoldingBlocks = []
+  combat.allow1by1towers = false
+  return { travel, combat }
+}
+
+/**
+ * pathfinder는 경로를 소진했는데 목표 칸 판정이 어긋나면 재계산 없이 영원히 멈춘다.
+ * 같은 목표 객체를 다시 설정하면 진행 중인 goto를 깨지 않고 새로 계산시킬 수 있다.
+ */
+export function attachPathWatchdog(bot: Bot): () => void {
+  let thinking = false
+  let idleSince = 0
+  let retries = 0
+  bot.on('path_update', (r) => { thinking = r.status === 'partial' })
+  bot.on('goal_reached', () => { retries = 0 })
+  const timer = setInterval(() => {
+    const pf = bot.pathfinder
+    const goal = pf.goal
+    const busy = !goal || thinking || pf.isMoving() || pf.isMining() || pf.isBuilding() || !bot.entity
+    if (busy || goal.isEnd(bot.entity.position.floored() as never)) { idleSince = 0; return }
+    idleSince ||= Date.now()
+    if (Date.now() - idleSince < 1000) return
+    idleSince = 0
+    if (++retries > 3) { retries = 0; pf.setGoal(null) } else pf.setGoal(goal)
+  }, 250)
+  return () => clearInterval(timer)
+}
+
+export async function goTo(ctx: Ctx, goal: InstanceType<typeof goals.Goal>, timeoutMs = 45_000, mode: 'travel' | 'combat' = 'travel') {
+  ctx.check()
+  ctx.bot.pathfinder.setMovements(ctx.moves[mode])
+  ctx.bot.pathfinder.thinkTimeout = 4000
+  await ctx.guard(ctx.bot.pathfinder.goto(goal), timeoutMs, '이동')
+  // 빈 경로를 받으면 goto가 도착하지 않고도 성공을 돌려준다
+  const p = feet(ctx.bot)
+  if (![p, p.offset(0, 1, 0), p.offset(0, -1, 0)].some((q) => goal.isEnd(q as never))) throw new SkillFailed('이동: 도착하지 못함')
+}
+export const goNear = (ctx: Ctx, p: Vec3, range: number, timeoutMs?: number) =>
+  goTo(ctx, new goals.GoalNear(p.x, p.y, p.z, range), timeoutMs)
+
+export const distance = (bot: Bot, p: Vec3) => bot.entity.position.distanceTo(p)
+
+/** 인접 칸으로 직접 걸어간다(1칸 오르내림 포함). 좁은 굴에서는 pathfinder보다 빠르고 예측 가능하다. */
+export async function stepTo(ctx: Ctx, cell: Vec3) {
+  const { bot } = ctx
+  const target = cell.offset(0.5, 0, 0.5)
+  const deadline = Date.now() + 3000
+  try {
+    while (true) {
+      ctx.check()
+      const p = bot.entity.position
+      const flat = Math.hypot(target.x - p.x, target.z - p.z)
+      if (flat < 0.3 && Math.abs(p.y - cell.y) < 0.6 && (bot.entity.onGround || bot.entity.isInWater)) return
+      if (Date.now() > deadline) throw new SkillFailed('한 칸 이동 실패')
+      await bot.look(Math.atan2(p.x - target.x, p.z - target.z), 0, true)
+      bot.setControlState('forward', flat >= 0.2)
+      bot.setControlState('jump', cell.y > p.y + 0.6 && flat < 1.4)
+      await ctx.sleep(30)
+    }
+  } finally { bot.clearControlStates() }
+}
+
+/** 멈춰도 되는 칸인가: 몸이 들어가고, 발밑이 단단하고, 옆에 용암이 없다. */
+export function standable(bot: Bot, p: Vec3): boolean {
+  const floor = at(bot, p.offset(0, -1, 0))
+  return isPassable(at(bot, p)) && isPassable(at(bot, p.offset(0, 1, 0))) && isSolid(floor) && !HARMFUL.has(floor!.name) &&
+    !DIRS.some((d) => isLava(at(bot, p.plus(d))))
+}
+
+export function nearestStandable(bot: Bot, radius: number, accept: (p: Vec3) => boolean = () => true): Vec3 | null {
+  const origin = feet(bot)
+  let best: Vec3 | null = null
+  let bestDist = Infinity
+  for (let y = -3; y <= 4; y++) for (let x = -radius; x <= radius; x++) for (let z = -radius; z <= radius; z++) {
+    const d = x * x + z * z + y * y * 2
+    if (d >= bestDist) continue
+    const p = origin.offset(x, y, z)
+    if (standable(bot, p) && accept(p)) { best = p; bestDist = d }
+  }
+  return best
+}
+
+/** 엔티티에서 멀어진다. */
+export async function fleeFrom(ctx: Ctx, entity: Entity, range = 16, timeoutMs = 6000): Promise<boolean> {
+  return attempt(goTo(ctx, new goals.GoalInvert(new goals.GoalFollow(entity, range)), timeoutMs, 'combat'))
+}
+
+/** 새 청크를 보러 약 32칸 이동한다. 물을 피해 진행 방향을 고르고, 막히면 방향을 튼다. */
+export async function explore(ctx: Ctx, legs = 1) {
+  const { memory, bot } = ctx
+  for (let done = 0, tries = 0; done < legs && tries < legs + 5; tries++) {
+    const dist = 28 + Math.random() * 12
+    memory.exploreHeading = driestHeading(ctx, dist)
+    const x = bot.entity.position.x + Math.cos(memory.exploreHeading) * dist
+    const z = bot.entity.position.z + Math.sin(memory.exploreHeading) * dist
+    const start = bot.entity.position.clone()
+    await attempt(goTo(ctx, new goals.GoalNearXZ(x, z, 5), 40_000))
+    if (start.distanceTo(bot.entity.position) > dist * 0.5) { done++; memory.exploreHeading += Math.random() * 0.5 - 0.25 }
+    else memory.exploreHeading += Math.PI / 2 + Math.random() * 0.8
+  }
+}
+
+/** 지금 방향에서 크게 벗어나지 않으면서 물이 가장 적은 방향. 바다에는 동물·나무가 없고 드라운드가 있다. */
+function driestHeading(ctx: Ctx, dist: number): number {
+  const { bot, memory } = ctx
+  const pos = bot.entity.position
+  const wet = (heading: number) => [0.25, 0.5, 0.75, 1].filter((t) => {
+    const x = Math.floor(pos.x + Math.cos(heading) * dist * t)
+    const z = Math.floor(pos.z + Math.sin(heading) * dist * t)
+    for (let y = Math.floor(pos.y) + 16; y > pos.y - 16; y--) {
+      const b = at(bot, new Vec3(x, y, z))
+      if (b && !isAir(b)) return isLiquid(b)
+    }
+    return false
+  }).length
+  return [0, 1, -1, 2, -2, 3, -3, 4].map((turn) => ({ h: memory.exploreHeading + (turn * Math.PI) / 4, cost: Math.abs(turn) * 0.4 }))
+    .map(({ h, cost }) => ({ h, cost: cost + wet(h) }))
+    .sort((a, b) => a.cost - b.cost)[0].h
+}

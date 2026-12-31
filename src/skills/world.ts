@@ -1,0 +1,87 @@
+import type { Bot } from 'mineflayer'
+import type { Block } from 'prismarine-block'
+import { Vec3 } from 'vec3'
+
+export const DIRS = [new Vec3(1, 0, 0), new Vec3(0, 0, 1), new Vec3(-1, 0, 0), new Vec3(0, 0, -1)]
+export const FACES = [new Vec3(0, -1, 0), ...DIRS, new Vec3(0, 1, 0)]
+
+const AIR = new Set(['air', 'cave_air', 'void_air'])
+const LIQUID = new Set(['water', 'lava', 'bubble_column', 'kelp', 'kelp_plant', 'seagrass', 'tall_seagrass'])
+/** 밟거나 들어가면 다치는 블록 */
+export const HARMFUL = new Set(['lava', 'fire', 'soul_fire', 'magma_block', 'cactus', 'sweet_berry_bush', 'powder_snow', 'campfire', 'soul_campfire', 'wither_rose'])
+
+export const feet = (bot: Bot) => bot.entity.position.offset(0, 0.01, 0).floored()
+export const at = (bot: Bot, p: Vec3): Block | null => bot.blockAt(p, false)
+export const isAir = (b: Block | null) => !!b && AIR.has(b.name)
+export const isLava = (b: Block | null) => b?.name === 'lava'
+export const isLiquid = (b: Block | null) => !!b && LIQUID.has(b.name)
+export const isSolid = (b: Block | null) => !!b && b.boundingBox === 'block'
+/** 몸이 통과할 수 있는 안전한 칸 */
+export const isPassable = (b: Block | null) => !!b && b.boundingBox === 'empty' && !isLiquid(b) && !HARMFUL.has(b.name)
+export const center = (p: Vec3) => p.offset(0.5, 0.5, 0.5)
+
+export const exposed = (bot: Bot, p: Vec3) => FACES.some((f) => isAir(at(bot, p.plus(f))))
+export const touchesLava = (bot: Bot, p: Vec3) => FACES.some((f) => isLava(at(bot, p.plus(f))))
+export const touchesLiquid = (bot: Bot, p: Vec3) => FACES.some((f) => f.y >= 0 && isLiquid(at(bot, p.plus(f))))
+
+/** 발·머리 칸을 둘러싼 10칸 중 뚫려 있는 칸 */
+export function openings(bot: Bot): Vec3[] {
+  const f = feet(bot)
+  const head = f.offset(0, 1, 0)
+  return [f.offset(0, -1, 0), ...DIRS.map((d) => f.plus(d)), ...DIRS.map((d) => head.plus(d)), head.offset(0, 1, 0)]
+    .filter((p) => !isSolid(at(bot, p)))
+}
+export const isEnclosed = (bot: Bot) => openings(bot).length === 0
+
+const skyCache = new WeakMap<Bot, { at: number; pos: string; open: boolean }>()
+/**
+ * 머리 위치에서 통과 가능한 칸을 따라가며 가까운 곳에 하늘이 뚫려 있는지 본다.
+ * 나무 그늘은 지상, 입구를 막은 굴은 지하로 정확히 구분된다.
+ */
+export function reachesSky(bot: Bot): boolean {
+  const start = feet(bot).offset(0, 1, 0)
+  const cached = skyCache.get(bot)
+  if (cached && cached.pos === start.toString() && Date.now() - cached.at < 500) return cached.open
+  const open = floodToSky(bot, start)
+  skyCache.set(bot, { at: Date.now(), pos: start.toString(), open })
+  return open
+}
+
+function floodToSky(bot: Bot, start: Vec3): boolean {
+  const passes = (p: Vec3) => { const b = at(bot, p); return !b || b.boundingBox === 'empty' || b.name.endsWith('_leaves') }
+  const seen = new Set([start.toString()])
+  const queue = [start]
+  for (let i = 0; i < queue.length && i < 160; i++) {
+    const p = queue[i]
+    if (columnOpen(bot, p, passes)) return true
+    for (const f of FACES) {
+      const n = p.plus(f)
+      if (Math.abs(n.x - start.x) + Math.abs(n.z - start.z) > 6 || Math.abs(n.y - start.y) > 6) continue
+      if (!seen.has(n.toString()) && passes(n)) { seen.add(n.toString()); queue.push(n) }
+    }
+  }
+  return false
+}
+
+function columnOpen(_bot: Bot, p: Vec3, passes: (p: Vec3) => boolean): boolean {
+  for (let y = 1; y <= 48; y++) if (!passes(p.offset(0, y, 0))) return false
+  return true
+}
+
+/** 해 질 무렵(몹 스폰 직전)부터 새벽까지. 침대는 12542틱부터 사용 가능. */
+export const isNight = (bot: Bot) => bot.time.timeOfDay >= 12300 && bot.time.timeOfDay < 23400
+export const canSleepNow = (bot: Bot) => bot.time.timeOfDay >= 12542 && bot.time.timeOfDay < 23400
+
+/** 두 점 사이를 막는 단단한 블록이 없는가 */
+export function clearLine(bot: Bot, from: Vec3, to: Vec3): boolean {
+  const delta = to.minus(from)
+  const dist = delta.norm()
+  if (dist < 0.5) return true
+  const step = delta.scaled(0.25 / dist)
+  const p = from.clone()
+  for (let d = 0; d < dist; d += 0.25) {
+    if (isSolid(at(bot, p.floored()))) return false
+    p.add(step)
+  }
+  return true
+}

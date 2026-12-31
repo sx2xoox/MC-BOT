@@ -1,0 +1,76 @@
+import mineflayer, { type Bot } from 'mineflayer'
+import pathfinderPkg from 'mineflayer-pathfinder'
+import collectBlockPkg from 'mineflayer-collectblock'
+import type { Config } from './config.ts'
+import { Ctx, type Memory, type Stats } from './core/context.ts'
+import { Engine } from './core/engine.ts'
+import { createGoalRunner } from './core/goalRunner.ts'
+import { createInterrupts } from './interrupts/index.ts'
+import { attachChat, statusLines } from './ops/chat.ts'
+import type { RunLogger } from './ops/logger.ts'
+import { attachTracker } from './ops/tracker.ts'
+import { snapshot } from './skills/inventory.ts'
+import { attachPathWatchdog, createMovements } from './skills/move.ts'
+
+export interface Session { done: Promise<{ reason: string; spawned: boolean }>; stop(reason: string): void }
+
+/** 서버에 한 번 접속해 끊길 때까지 실행한다. 재접속은 index.ts가 맡는다. */
+export function startSession(config: Config, log: RunLogger, memory: Memory, stats: Stats): Session {
+  const bot: Bot = mineflayer.createBot({
+    host: config.host, port: config.port, username: config.username, auth: 'offline',
+    version: config.version as string, checkTimeoutInterval: 60_000,
+  })
+  bot.loadPlugin(pathfinderPkg.pathfinder)
+  bot.loadPlugin(collectBlockPkg.plugin)
+  let engine: Engine | null = null
+  let spawned = false
+  let ended = false
+  let reason = '연결 종료'
+
+  const stop = (why: string) => {
+    reason = why
+    engine?.stop(why)
+    // 종료 직전 채팅·정지 패킷이 나갈 시간을 준다
+    setTimeout(() => bot.quit(why), 300)
+  }
+
+  const play = async () => {
+    spawned = true
+    log.startClock()
+    // 주변 청크 하나가 늦게 와도 예외가 나므로, 늦은 청크는 기다리지 않고 시작한다
+    await bot.waitForChunksToLoad().catch((err: Error) => log.event('warn', { error: err.message }))
+    if (ended) return
+    // collectblock 기본 설정은 물·용암 유출 방지를 꺼 버리므로 우리 Movements를 그대로 쓰게 한다
+    ;(bot.collectBlock as { movements?: unknown }).movements = undefined
+    const ctx = new Ctx(bot, config, log, memory, stats, createMovements(bot))
+    engine = new Engine(ctx, createInterrupts(), createGoalRunner())
+    attachTracker(ctx, (why) => engine!.abort(why))
+    attachChat(ctx, engine, stop)
+    log.event('spawn', { version: bot.version, pos: bot.entity.position.floored() }, `접속 완료 (${bot.version}) @ ${bot.entity.position.floored()}`)
+    const heartbeat = setInterval(() => {
+      const items = snapshot(bot).items
+      const [now, have] = statusLines(ctx, engine!)
+      log.event('status', { hp: bot.health, food: bot.food, pos: bot.entity.position.floored(), task: engine!.currentName, items }, `${now} | ${have}`)
+    }, 30_000)
+    const stopWatchdog = attachPathWatchdog(bot)
+    await engine.run().finally(() => { clearInterval(heartbeat); stopWatchdog() })
+  }
+  bot.once('spawn', () => {
+    play().catch((err: Error) => {
+      log.event('error', { error: err.message, stack: err.stack }, `세션 오류: ${err.message}`)
+      reason = err.message
+      bot.end()
+    })
+  })
+  bot.on('error', (err) => log.event('error', { error: err.message }, err.message))
+  bot.on('kicked', (why) => { reason = `추방: ${typeof why === 'string' ? why : JSON.stringify(why)}` })
+
+  const done = new Promise<{ reason: string; spawned: boolean }>((resolve) => {
+    bot.once('end', (why) => {
+      ended = true
+      engine?.stop('연결 종료')
+      resolve({ reason: reason === '연결 종료' ? why : reason, spawned })
+    })
+  })
+  return { done, stop }
+}

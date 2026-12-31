@@ -1,0 +1,39 @@
+import { attempt, type Ctx } from '../core/context.ts'
+import { COOKABLE } from '../core/items.ts'
+import { cookedCount, FOOD_TARGET } from '../core/planner.ts'
+import { count, snapshot } from '../skills/inventory.ts'
+import { findPrey, hunt } from '../skills/hunt.ts'
+import { explore } from '../skills/move.ts'
+import { ensureFuel, plankFuel, smelt } from '../skills/smelt.ts'
+import { ensureSurface } from './surface.ts'
+
+const rawTypes = (ctx: Ctx) => Object.keys(COOKABLE).filter((n) => count(ctx.bot, n) > 0)
+const rawCount = (ctx: Ctx) => count(ctx.bot, (n) => n in COOKABLE)
+const MAX_EXPLORE = 10
+
+/** 사냥 → 목탄/석탄으로 굽기. 동물이 없으면 이 단계를 잠시 미루고 다음 단계로 넘어간다. */
+export async function getFood(ctx: Ctx) {
+  const { bot, memory, log } = ctx
+  const missing = () => FOOD_TARGET - cookedCount(snapshot(bot)) - rawCount(ctx)
+  if (missing() > 0) await ensureSurface(ctx)
+  for (let explored = 0; missing() > 0;) {
+    const prey = findPrey(ctx)
+    if (prey) { await attempt(hunt(ctx, prey)); continue }
+    if (explored++ >= MAX_EXPLORE) {
+      if (rawCount(ctx) > 0) break // 모은 만큼이라도 굽는다
+      memory.deferred.set('GET_FOOD', Date.now() + 10 * 60_000)
+      log.event('defer', { stage: 'GET_FOOD' }, '주변에 동물이 없어 식량 단계를 10분 미룸')
+      return
+    }
+    await explore(ctx)
+  }
+
+  // 연료: 석탄 → 원목으로 만든 목탄 → 판자
+  await attempt(ensureFuel(ctx, rawTypes(ctx).length))
+  for (const raw of rawTypes(ctx)) {
+    // 화로를 여러 개 쓰면 석탄이 계산보다 빨리 떨어질 수 있어 매번 확인한다
+    const coalReady = await attempt(ensureFuel(ctx, 1))
+    await smelt(ctx, raw, 64, coalReady ? undefined : await plankFuel(ctx, count(bot, raw)))
+  }
+  if (cookedCount(snapshot(bot)) >= FOOD_TARGET) memory.foodSecured = true
+}

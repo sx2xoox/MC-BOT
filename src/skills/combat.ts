@@ -1,0 +1,161 @@
+import type { Bot } from 'mineflayer'
+import type { Entity } from 'prismarine-entity'
+import type { Ctx } from '../core/context.ts'
+import { toolTier } from '../core/items.ts'
+import { pickFood } from './eat.ts'
+import { sealSelf } from './blocks.ts'
+import { bestWeapon, equipWeapon, fillerCount, hasShield } from './inventory.ts'
+import { fleeFrom, goals } from './move.ts'
+import { at, clearLine, feet, HARMFUL, isLiquid, isSolid, openings } from './world.ts'
+
+/** 이름 → 위협으로 보는 거리. 중립 몹(엔더맨·좀비 피글린 등)은 일부러 뺐다. */
+const HOSTILE: Record<string, number> = {
+  zombie: 8, husk: 8, drowned: 7, zombie_villager: 8, skeleton: 14, stray: 14, bogged: 14, creeper: 8, spider: 7, cave_spider: 7,
+  witch: 10, silverfish: 5, slime: 6, phantom: 8, pillager: 14, vindicator: 10, ravager: 14, vex: 8, endermite: 5, breeze: 10, warden: 20,
+}
+const RANGED = new Set(['skeleton', 'stray', 'bogged', 'pillager', 'witch'])
+/** 1단계 장비로는 싸우면 안 되는 몹 */
+const AVOID = new Set(['ravager', 'warden', 'vindicator', 'pillager', 'breeze'])
+export const LOW_HP = 8
+
+/** 삼지창 드라운드는 20칸 밖에서 한 번에 8을 깎는다. */
+const hasTrident = (e: Entity) => e.name === 'drowned' && e.heldItem?.name === 'trident'
+const rangeOf = (e: Entity) => (hasTrident(e) ? 18 : HOSTILE[e.name ?? ''] ?? 0)
+export const isHostile = (e: Entity) => (e.name ?? '') in HOSTILE
+
+const eye = (bot: Bot) => bot.entity.position.offset(0, 1.62, 0)
+const dist = (bot: Bot, e: Entity) => bot.entity.position.distanceTo(e.position)
+const visible = (bot: Bot, e: Entity) =>
+  clearLine(bot, eye(bot), e.position.offset(0, (e.height || 1.8) * 0.85, 0)) || clearLine(bot, eye(bot), e.position.offset(0, 0.3, 0))
+
+/** 낮의 거미는 먼저 공격하지 않는다. */
+const provoked = (bot: Bot, e: Entity) => !/^(cave_)?spider$/.test(e.name ?? '') || e.name === 'cave_spider' ||
+  bot.time.timeOfDay > 12500 || at(bot, feet(bot))!.skyLight < 8 || dist(bot, e) < 2.5
+
+export function threats(bot: Bot, scale = 1): Entity[] {
+  return Object.values(bot.entities)
+    .filter((e) => {
+      const range = rangeOf(e)
+      return range > 0 && e.isValid && dist(bot, e) <= range * scale && Math.abs(e.position.y - bot.entity.position.y) < 6 && provoked(bot, e) && visible(bot, e)
+    })
+    .sort((a, b) => danger(bot, a) - danger(bot, b))
+}
+/** 가까울수록, 크리퍼일수록 먼저 상대한다. */
+const danger = (bot: Bot, e: Entity) => dist(bot, e) - (e.name === 'creeper' ? 4 : 0)
+
+const cooldown = (bot: Bot) => {
+  const name = bot.heldItem?.name ?? ''
+  return toolTier(name, 'sword') >= 0 ? 640 : toolTier(name, 'axe') >= 0 ? 1150 : 300
+}
+
+/** 위협이 사라질 때까지 싸우거나 도망친다. */
+export async function defend(ctx: Ctx) {
+  const { bot } = ctx
+  let lastHit = 0
+  let shielding = false
+  let chasing: number | null = null
+  const shield = (on: boolean) => {
+    if (on === shielding || (on && !hasShield(bot))) return
+    if (on) bot.activateItem(true); else bot.deactivateItem()
+    shielding = on
+  }
+  const stopChase = () => { if (chasing !== null) { bot.pathfinder.setGoal(null); chasing = null } }
+  const chase = (e: Entity) => {
+    if (chasing === e.id) return
+    bot.pathfinder.setMovements(ctx.moves.combat)
+    bot.pathfinder.setGoal(new goals.GoalFollow(e, 2), true)
+    chasing = e.id
+  }
+
+  await equipWeapon(ctx)
+  const started = Date.now()
+  try {
+    while (Date.now() - started < 30_000) {
+      ctx.check()
+      ctx.progress()
+      const list = threats(bot, 1.25)
+      const foe = list[0]
+      if (!foe) return
+      const weapon = bestWeapon(bot)
+      const armed = !!weapon && (toolTier(weapon.name, 'sword') >= 0 || toolTier(weapon.name, 'axe') >= 0)
+      const d = dist(bot, foe)
+
+      const outmatched = AVOID.has(foe.name!) || (hasTrident(foe) && (d > 6 || bot.health < 14)) ||
+        (foe.name === 'drowned' && bot.entity.isInWater && d > 3) || bot.health <= LOW_HP || list.length > manageable(bot) ||
+        (!armed && (foe.name === 'creeper' || RANGED.has(foe.name!) || bot.health < 12))
+      if (outmatched) {
+        stopChase(); shield(false); bot.clearControlStates()
+        await retreat(ctx, foe)
+        await equipWeapon(ctx)
+        continue
+      }
+
+      const aim = foe.position.offset(0, (foe.height || 1.8) * 0.8, 0)
+      const ready = Date.now() - lastHit >= cooldown(bot)
+      if (d <= 3.4 && ready) {
+        stopChase(); shield(false)
+        await bot.lookAt(aim, true)
+        bot.attack(foe)
+        lastHit = Date.now()
+        attacked.set(foe.id, lastHit)
+      } else if (foe.name === 'creeper') {
+        // 치고 빠지기: 폭발은 3칸 안에서 1.5초가 걸리므로 때린 뒤 바로 거리를 벌린다
+        stopChase(); shield(d < 5)
+        await bot.lookAt(aim, true)
+        bot.setControlState('back', d < 4.2 && !ready && safeBehind(bot))
+      } else if (d > 3) {
+        shield(false) // 방패를 들면 느려져 궁수에게 못 붙는다
+        chase(foe)
+      } else {
+        stopChase(); shield(true)
+        await bot.lookAt(aim, true)
+        bot.setControlState('back', d < 2 && safeBehind(bot))
+      }
+      await ctx.sleep(50)
+    }
+  } finally {
+    shield(false)
+    stopChase()
+    bot.clearControlStates()
+  }
+}
+
+/** 지금 장비로 동시에 상대할 수 있는 몹 수 */
+function manageable(bot: Bot): number {
+  const armor = [5, 6, 7, 8].filter((slot) => bot.inventory.slots[slot]).length
+  return 2 + Math.floor(armor / 2) + (hasShield(bot) ? 1 : 0) - (bot.health < 12 ? 1 : 0)
+}
+
+/** 최근 때린 엔티티 → 처치 판정용 */
+export const attacked = new Map<number, number>()
+
+/** 뒷걸음질해도 낭떠러지·용암으로 떨어지지 않는가 */
+function safeBehind(bot: Bot): boolean {
+  const yaw = bot.entity.yaw
+  const p = bot.entity.position.offset(Math.sin(yaw), 0, Math.cos(yaw)).floored()
+  const floor = [1, 2].map((n) => at(bot, p.offset(0, -n, 0))).find((b) => isSolid(b))
+  return !!floor && !HARMFUL.has(floor.name) && !isLiquid(at(bot, p)) && !HARMFUL.has(at(bot, p)?.name ?? '')
+}
+
+/**
+ * 블록으로 몸을 막는다. 못 막으면 도망치고, 도망도 못 가면 싸운다.
+ * 숨을 돌리면 체력 회복 인터럽트가 이어받는다.
+ */
+async function retreat(ctx: Ctx, foe: Entity) {
+  const { bot, memory } = ctx
+  memory.markDanger(bot.entity.position)
+  if (fillerCount(bot) >= openings(bot).length && foe.name !== 'creeper' && await sealSelf(ctx)) {
+    ctx.log.event('shelter', { emergency: true, health: Math.round(bot.health) }, `긴급 밀폐 (체력 ${Math.round(bot.health)})`)
+    return
+  }
+  if (dist(bot, foe) > 3.4 && await fleeFrom(ctx, foe, 16, 4000)) return
+  await equipWeapon(ctx)
+  if (dist(bot, foe) <= 3.4) {
+    await bot.lookAt(foe.position.offset(0, 1.2, 0), true)
+    bot.attack(foe)
+    attacked.set(foe.id, Date.now())
+  }
+  await ctx.sleep(cooldown(bot))
+}
+
+export const canHeal = (bot: Bot) => bot.food >= 18 || (bot.food < 20 && !!pickFood(bot))

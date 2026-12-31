@@ -1,0 +1,54 @@
+/** 아이템 이름 분류. mineflayer에 의존하지 않는 순수 데이터라 단독 테스트가 가능하다. */
+export const isLog = (n: string) => /^(?!stripped_).*_(log|stem)$/.test(n) && n !== 'mushroom_stem'
+export const isPlanks = (n: string) => n.endsWith('_planks')
+export const isWool = (n: string) => n.endsWith('_wool')
+export const isBed = (n: string) => n.endsWith('_bed')
+
+/** 돌 도구·화로 재료로 서로 섞어 쓸 수 있는 아이템 */
+export const STONE_MATERIALS = ['cobblestone', 'cobbled_deepslate', 'blackstone']
+/** 캐면 STONE_MATERIALS가 나오는 블록 */
+export const STONE_BLOCKS = ['stone', 'cobblestone', 'mossy_cobblestone', 'deepslate', 'cobbled_deepslate', 'blackstone']
+/** 벙커·다리·용암 봉쇄에 쓰는 블록 (먼저 버려도 아깝지 않은 것부터) */
+export const FILLER_BLOCKS = ['dirt', 'andesite', 'diorite', 'granite', 'tuff', 'netherrack', 'cobbled_deepslate', 'cobblestone']
+
+export const IRON_ORES = ['iron_ore', 'deepslate_iron_ore']
+export const COAL_ORES = ['coal_ore', 'deepslate_coal_ore']
+
+export const COOKABLE: Record<string, string> = {
+  beef: 'cooked_beef', porkchop: 'cooked_porkchop', mutton: 'cooked_mutton', chicken: 'cooked_chicken',
+  rabbit: 'cooked_rabbit', cod: 'cooked_cod', salmon: 'cooked_salmon',
+}
+export const COOKED = Object.values(COOKABLE)
+/** 먹는 우선순위. 앞쪽일수록 먼저 먹는다. 생닭·썩은 고기는 식중독 위험이라 최후순위. */
+export const EDIBLE = [
+  ...COOKED, 'bread', 'baked_potato', 'golden_carrot', 'carrot', 'apple', 'sweet_berries', 'melon_slice',
+  'beef', 'porkchop', 'mutton', 'rabbit', 'cod', 'salmon', 'chicken', 'rotten_flesh',
+]
+/** 배고픔이 심할 때(허기 6 이하)만 먹는 음식 */
+export const RISKY_FOOD = new Set(['chicken', 'rotten_flesh'])
+
+const TIERS = ['wooden', 'golden', 'stone', 'iron', 'diamond', 'netherite']
+const ARMOR_TIERS = ['leather', 'golden', 'chainmail', 'iron', 'diamond', 'netherite']
+export const STONE_TIER = TIERS.indexOf('stone')
+export const IRON_TIER = TIERS.indexOf('iron')
+export const IRON_ARMOR_TIER = ARMOR_TIERS.indexOf('iron')
+
+export type ToolKind = 'pickaxe' | 'axe' | 'sword' | 'shovel'
+export function toolTier(name: string, kind: ToolKind): number {
+  return name.endsWith(`_${kind}`) ? TIERS.indexOf(name.slice(0, -kind.length - 1)) : -1
+}
+
+export type ArmorPiece = 'helmet' | 'chestplate' | 'leggings' | 'boots'
+export const ARMOR_PIECES: ArmorPiece[] = ['chestplate', 'leggings', 'helmet', 'boots']
+export function armorTier(name: string, piece: ArmorPiece): number {
+  if (piece === 'helmet' && name === 'turtle_helmet') return ARMOR_TIERS.indexOf('chainmail')
+  return name.endsWith(`_${piece}`) ? ARMOR_TIERS.indexOf(name.slice(0, -piece.length - 1)) : -1
+}
+
+/** 인벤토리가 찰 때 버려도 되는 것과 남길 개수 */
+export const JUNK_KEEP: Record<string, number> = {
+  dirt: 64, cobblestone: 128, cobbled_deepslate: 64, andesite: 0, diorite: 0, granite: 0, tuff: 0, calcite: 0,
+  gravel: 0, sand: 0, red_sand: 0, flint: 0, wheat_seeds: 0, rotten_flesh: 0, bone: 0, string: 0, arrow: 0,
+  gunpowder: 0, spider_eye: 0, feather: 0, leather: 0, egg: 0, pointed_dripstone: 0, dripstone_block: 0,
+  clay_ball: 0, raw_copper: 0, rabbit_hide: 0, moss_block: 0, sandstone: 0, short_grass: 0, stick: 32,
+}

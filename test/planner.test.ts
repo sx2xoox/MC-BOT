@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { isLog } from '../src/core/items.ts'
+import { gearComplete, ironNeeded, isStageDone, nextStage, woodNeeded, type PlanMemory, type Snapshot } from '../src/core/planner.ts'
+
+const snap = (items: Record<string, number>, worn: string[] = []): Snapshot => ({
+  items, worn, tools: Object.keys(items).filter((n) => /_(pickaxe|axe|sword|shovel)$/.test(n)),
+})
+const mem = (o: Partial<PlanMemory> = {}): PlanMemory => ({ foodSecured: false, nightsSurvived: 0, ...o })
+const STONE = { stone_pickaxe: 1, stone_axe: 1, stone_sword: 1, furnace: 1, crafting_table: 1 }
+const ARMOR = ['iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots']
+const IRON = { ...STONE, iron_pickaxe: 1, iron_sword: 1, shield: 1, ...Object.fromEntries(ARMOR.map((n) => [n, 1])) }
+
+test('맨몸이면 나무부터', () => assert.equal(nextStage(snap({}), mem()), 'GET_WOOD'))
+test('원목 12개면 돌 도구 단계로', () => assert.equal(nextStage(snap({ oak_log: 12 }), mem()), 'STONE_TOOLS'))
+test('수종이 섞여도 합산', () => assert.equal(nextStage(snap({ oak_log: 6, birch_log: 6 }), mem()), 'STONE_TOOLS'))
+test('돌 도구 후 식량', () => assert.equal(nextStage(snap({ ...STONE, oak_log: 3 }), mem()), 'GET_FOOD'))
+test('식량 확보 후 철', () => {
+  assert.equal(nextStage(snap({ ...STONE, oak_log: 3, cooked_beef: 6 }), mem()), 'GET_IRON')
+})
+test('확보 후 몇 개 먹었다고 사냥으로 되돌아가지 않는다', () => {
+  assert.equal(nextStage(snap({ ...STONE, oak_log: 3, cooked_beef: 2 }), mem({ foodSecured: true })), 'GET_IRON')
+  assert.equal(nextStage(snap({ ...STONE, oak_log: 3 }), mem({ foodSecured: true })), 'GET_FOOD')
+})
+test('철 풀셋+방패+검+곡괭이 = 철 30개', () => assert.equal(ironNeeded(snap(STONE)), 30))
+test('이미 만든 장비만큼 철 요구량이 줄어든다', () => {
+  assert.equal(ironNeeded(snap({ ...STONE, iron_chestplate: 1, shield: 1 })), 21)
+})
+test('철은 연료까지 있어야 완료', () => {
+  const base = { ...STONE, oak_log: 3, raw_iron: 30 }
+  const m = mem({ foodSecured: true })
+  assert.equal(isStageDone('GET_IRON', snap({ ...base, coal: 3 }), m), false)
+  assert.equal(isStageDone('GET_IRON', snap({ ...base, coal: 4 }), m), true)
+})
+test('제작 도중에도 철 단계로 튕기지 않는다', () => {
+  assert.equal(isStageDone('GET_IRON', snap({ ...STONE, shield: 1, iron_sword: 1, iron_ingot: 27 }), mem()), true)
+})
+test('착용까지 해야 장비 단계 완료', () => {
+  const m = mem({ foodSecured: true })
+  assert.equal(gearComplete(snap(IRON)), true)
+  assert.equal(nextStage(snap({ ...IRON, cooked_beef: 2 }), m), 'SMELT_AND_GEAR')
+  assert.equal(nextStage(snap({ ...IRON, cooked_beef: 2 }, [...ARMOR, 'shield']), m), 'SURVIVE_NIGHT')
+  assert.equal(nextStage(snap({ ...IRON, cooked_beef: 2 }, [...ARMOR, 'shield']), { ...m, nightsSurvived: 1 }), 'CLEAR')
+})
+test('곡괭이가 깨지면 돌 도구 단계로 회귀', () => {
+  const { stone_pickaxe: _, ...rest } = STONE
+  assert.equal(nextStage(snap({ ...rest, oak_log: 12, cooked_beef: 6 }), mem()), 'STONE_TOOLS')
+})
+test('사망으로 전부 잃으면 처음부터', () => assert.equal(nextStage(snap({}), mem({ nightsSurvived: 1 })), 'GET_WOOD'))
+test('보류된 단계는 건너뛴다', () => {
+  assert.equal(nextStage(snap({ ...STONE, oak_log: 3 }), mem(), new Set(['GET_FOOD'])), 'GET_IRON')
+})
+test('장비 완비 후에는 나무가 필요 없다', () => assert.equal(woodNeeded(snap(IRON)), 0))
+test('원목 분류', () => {
+  assert.ok(isLog('dark_oak_log')); assert.ok(isLog('crimson_stem'))
+  assert.ok(!isLog('stripped_oak_log')); assert.ok(!isLog('mushroom_stem')); assert.ok(!isLog('oak_planks'))
+})

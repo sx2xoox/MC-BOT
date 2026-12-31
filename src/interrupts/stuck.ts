@@ -1,0 +1,57 @@
+import type { Vec3 } from 'vec3'
+import type { Interrupt } from '../core/engine.ts'
+import { attempt, type Ctx } from '../core/context.ts'
+import { dig, safeToOpen } from '../skills/blocks.ts'
+import { explore } from '../skills/move.ts'
+import { DIRS, at, feet, isSolid } from '../skills/world.ts'
+
+const STUCK_MS = 10_000
+
+/**
+ * 10초 넘게 좌표도 안 바뀌고 작업 진척(채굴·제작·대기 신호)도 없으면 발동.
+ * 1회차: 경로 재계산 → 2회차: 주변 블록 파기 → 3회차부터: 랜덤 이동
+ */
+export function stuck(): Interrupt {
+  let anchor: Vec3 | null = null
+  let level = 0
+  let escapedFrom: Vec3 | null = null
+  return {
+    name: '끼임 탈출',
+    priority: 30,
+    should(ctx) {
+      const pos = ctx.bot.entity.position
+      if (!anchor || anchor.distanceTo(pos) > 1) { anchor = pos.clone(); ctx.progress() }
+      return Date.now() - ctx.lastProgress > STUCK_MS
+    },
+    async run(ctx) {
+      const { bot } = ctx
+      if (escapedFrom && escapedFrom.distanceTo(bot.entity.position) > 4) level = 0
+      escapedFrom = bot.entity.position.clone()
+      level++
+      const action = level === 1 ? '경로 재계산' : level === 2 ? '주변 블록 파기' : '랜덤 이동'
+      ctx.log.event('stuck', { level, pos: feet(bot), action }, `${action} (${level}회차)`)
+      // 이 시점에 기존 태스크는 이미 중단되었으므로, 1회차는 돌아가기만 해도 경로를 새로 짠다
+      if (level === 2) await digAround(ctx)
+      if (level >= 3) { await digAround(ctx); await wiggle(ctx); await explore(ctx); if (level >= 5) level = 0 }
+      ctx.progress()
+    },
+  }
+}
+
+async function digAround(ctx: Ctx) {
+  const f = feet(ctx.bot)
+  let dug = 0
+  for (const p of [f.offset(0, 2, 0), ...DIRS.flatMap((d) => [f.plus(d).offset(0, 1, 0), f.plus(d)])]) {
+    if (dug >= 2) return
+    if (isSolid(at(ctx.bot, p)) && safeToOpen(ctx, p) && await attempt(dig(ctx, p))) dug++
+  }
+}
+
+async function wiggle(ctx: Ctx) {
+  const { bot } = ctx
+  await bot.look(Math.random() * Math.PI * 2, 0, true)
+  bot.setControlState('forward', true)
+  bot.setControlState('jump', true)
+  await ctx.sleep(1200)
+  bot.clearControlStates()
+}

@@ -1,0 +1,27 @@
+{
+  "name": "mc-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "LLM 없이 순수 FSM으로 동작하는 마인크래프트 자율 생존 봇",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "mineflayer": "^4.39.1",
+    "mineflayer-collectblock": "^1.6.0",
+    "mineflayer-pathfinder": "^2.4.5",
+    "tsx": "^4.23.18",
+    "vec3": "^0.1.10"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}

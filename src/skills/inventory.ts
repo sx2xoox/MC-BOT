@@ -1,0 +1,87 @@
+import type { Item } from 'prismarine-item'
+import type { Block } from 'prismarine-block'
+import type { Bot } from 'mineflayer'
+import { attempt, type Ctx } from '../core/context.ts'
+import { ARMOR_PIECES, armorTier, FILLER_BLOCKS, JUNK_KEEP, toolTier } from '../core/items.ts'
+import type { Snapshot } from '../core/planner.ts'
+
+const ARMOR_SLOT = { helmet: ['head', 5], chestplate: ['torso', 6], leggings: ['legs', 7], boots: ['feet', 8] } as const
+const OFFHAND = 45
+
+export const count = (bot: Bot, match: string | ((n: string) => boolean)) =>
+  bot.inventory.items().reduce((n, i) => n + ((typeof match === 'string' ? i.name === match : match(i.name)) ? i.count : 0), 0)
+export const find = (bot: Bot, match: string | ((n: string) => boolean)) =>
+  bot.inventory.items().find((i) => (typeof match === 'string' ? i.name === match : match(i.name)))
+export const fillerCount = (bot: Bot) => count(bot, (n) => FILLER_BLOCKS.includes(n))
+
+function usesLeft(item: Item): number {
+  return item.maxDurability ? item.maxDurability - (item.durabilityUsed ?? 0) : Infinity
+}
+
+export function snapshot(bot: Bot): Snapshot {
+  const s: Snapshot = { items: {}, tools: [], worn: [] }
+  bot.inventory.slots.forEach((item, slot) => {
+    if (!item || slot < 5) return
+    s.items[item.name] = (s.items[item.name] ?? 0) + item.count
+    if (item.maxDurability && usesLeft(item) > 5) s.tools.push(item.name)
+    if (slot <= 8 || slot === OFFHAND) s.worn.push(item.name)
+  })
+  return s
+}
+
+export async function equip(ctx: Ctx, item: Item, dest: 'hand' | 'off-hand' | 'head' | 'torso' | 'legs' | 'feet' = 'hand') {
+  if (dest === 'hand' && ctx.bot.heldItem?.slot === item.slot) return
+  await ctx.guard(ctx.bot.equip(item, dest), 3000, `${item.name} 장착`)
+}
+
+/** 최상위 갑옷과 방패를 자동 장착한다. */
+export async function equipBestGear(ctx: Ctx) {
+  const { bot } = ctx
+  for (const piece of ARMOR_PIECES) {
+    const [dest, slot] = ARMOR_SLOT[piece]
+    const worn = bot.inventory.slots[slot]
+    const best = bot.inventory.items().filter((i) => armorTier(i.name, piece) >= 0)
+      .sort((a, b) => armorTier(b.name, piece) - armorTier(a.name, piece))[0]
+    if (best && armorTier(best.name, piece) > (worn ? armorTier(worn.name, piece) : -1)) await attempt(equip(ctx, best, dest))
+  }
+  const shield = find(bot, 'shield')
+  if (shield && bot.inventory.slots[OFFHAND]?.name !== 'shield') await attempt(equip(ctx, shield, 'off-hand'))
+}
+export const hasShield = (bot: Bot) => bot.inventory.slots[OFFHAND]?.name === 'shield'
+
+export function bestWeapon(bot: Bot): Item | undefined {
+  const score = (n: string) => Math.max(toolTier(n, 'sword') * 2 + 2, toolTier(n, 'axe') * 2 + 1)
+  return bot.inventory.items().filter((i) => score(i.name) > 0).sort((a, b) => score(b.name) - score(a.name))[0]
+}
+export async function equipWeapon(ctx: Ctx) {
+  const w = bestWeapon(ctx.bot)
+  if (w) await equip(ctx, w)
+}
+
+/** 가장 빨리 캐는 도구. 속도가 같으면 내구도가 적게 남은 것부터 소모한다. */
+export async function equipToolFor(ctx: Ctx, block: Block) {
+  const { bot } = ctx
+  const time = (i: Item | null) => block.digTime(i?.type ?? null, false, false, false, [], bot.entity.effects)
+  const harvests = (i: Item | null) => block.canHarvest(i?.type ?? null)
+  const candidates: (Item | null)[] = [null, ...bot.inventory.items().filter((i) => i.maxDurability)]
+  candidates.sort((a, b) => Number(harvests(b)) - Number(harvests(a)) || time(a) - time(b) ||
+    (a ? usesLeft(a) : 0) - (b ? usesLeft(b) : 0))
+  const best = candidates[0]
+  if (best) await equip(ctx, best)
+  else if (bot.heldItem?.maxDurability) {
+    const filler = find(bot, (n) => FILLER_BLOCKS.includes(n))
+    if (filler) await equip(ctx, filler) // 흙을 캘 때 도구 내구도를 아낀다
+  }
+}
+
+/** 빈 칸이 부족하면 잡동사니를 버린다. */
+export async function dropJunk(ctx: Ctx, minFree = 4) {
+  const { bot } = ctx
+  if (bot.inventory.emptySlotCount() >= minFree) return
+  for (const [name, keep] of Object.entries(JUNK_KEEP)) {
+    const extra = count(bot, name) - keep
+    const item = find(bot, name)
+    if (extra > 0 && item) await attempt(ctx.guard(bot.toss(item.type, null, extra), 5000, `${name} 버리기`))
+    if (bot.inventory.emptySlotCount() >= minFree + 4) return
+  }
+}

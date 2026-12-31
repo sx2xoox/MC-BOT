@@ -1,0 +1,130 @@
+import type { Bot } from 'mineflayer'
+import type { Movements } from 'mineflayer-pathfinder'
+import type { Vec3 } from 'vec3'
+import type { Config } from '../config.ts'
+import type { RunLogger } from '../ops/logger.ts'
+import type { PlanMemory, Stage } from './planner.ts'
+
+/** 상위 인터럽트·일시정지·사망 등으로 현재 태스크가 중단됨. 스킬은 이 오류를 삼키면 안 된다. */
+export class TaskAborted extends Error {
+  constructor(readonly reason: string) { super(`중단: ${reason}`) }
+}
+/** 스킬이 목적을 달성하지 못함. 목표 쪽에서 다른 방법으로 우회할 수 있다. */
+export class SkillFailed extends Error {
+  constructor(message: string) {
+    super(message)
+    if (process.env.DEBUG_BOT) console.debug(`  · ${message}`)
+  }
+}
+
+export interface Station { pos: Vec3; kind: string; tries: number }
+
+/** 재접속해도 유지되는 기억. 진행도는 저장하지 않는다(항상 인벤토리에서 재계산). */
+export class Memory implements PlanMemory {
+  foodSecured = false
+  nightsSurvived = 0
+  /** 설치 후 아직 회수하지 못한 작업대·화로 */
+  stations: Station[] = []
+  /** 실패한 채집 대상. key → 만료 시각 */
+  blacklist = new Map<string, number>()
+  /** 몹에게 밀렸던 장소. 한동안 근처 광석을 노리지 않는다. */
+  dangerZones: { pos: Vec3; until: number }[] = []
+  deferred = new Map<Stage, number>()
+  exploreHeading = Math.random() * Math.PI * 2
+  mineHeading = Math.floor(Math.random() * 4)
+  gearRecorded = false
+  /** 이번 실행이 맨몸에서 시작했는가. 첫 접속 때 한 번만 정한다. */
+  fromScratch: boolean | null = null
+  cleared = false
+
+  onDeath() {
+    this.foodSecured = false
+    this.nightsSurvived = 0
+    this.stations = []
+    this.deferred.clear()
+  }
+  ban(pos: Vec3 | string, ms = 180_000) { this.blacklist.set(pos.toString(), Date.now() + ms) }
+  banned(pos: Vec3 | string) { return (this.blacklist.get(pos.toString()) ?? 0) > Date.now() }
+  markDanger(pos: Vec3) {
+    this.dangerZones = [...this.dangerZones.filter((z) => z.until > Date.now()), { pos: pos.clone(), until: Date.now() + 5 * 60_000 }]
+  }
+  dangerous(pos: Vec3, radius = 16) { return this.dangerZones.some((z) => z.until > Date.now() && z.pos.distanceTo(pos) < radius) }
+  deferredStages(): Set<Stage> {
+    const now = Date.now()
+    return new Set([...this.deferred].filter(([, until]) => until > now).map(([s]) => s))
+  }
+}
+
+export interface Stats { deaths: number; kills: Record<string, number>; mined: Record<string, number>; crafted: Record<string, number> }
+export const newStats = (): Stats => ({ deaths: 0, kills: {}, mined: {}, crafted: {} })
+export const bump = (r: Record<string, number>, k: string, n = 1) => { r[k] = (r[k] ?? 0) + n }
+
+/** 모든 스킬이 공유하는 실행 컨텍스트. 한 번에 태스크 하나만 돌기 때문에 signal도 하나다. */
+export class Ctx {
+  signal: AbortSignal = new AbortController().signal
+  lastProgress = Date.now()
+  readonly moves: { travel: Movements; combat: Movements }
+
+  constructor(
+    readonly bot: Bot, readonly config: Config, readonly log: RunLogger,
+    readonly memory: Memory, readonly stats: Stats, moves: { travel: Movements; combat: Movements },
+  ) { this.moves = moves }
+
+  /** 제자리 작업(제련 대기 등)이 정상 진행 중임을 스턱 감지기에 알린다. */
+  progress() { this.lastProgress = Date.now() }
+
+  check() { if (this.signal.aborted) throw this.signal.reason }
+
+  /** 이동·채굴을 즉시 멈춘다. */
+  halt() {
+    this.bot.pathfinder.setGoal(null)
+    this.bot.stopDigging()
+    this.bot.clearControlStates()
+  }
+
+  async sleep(ms: number) {
+    const end = Date.now() + ms
+    while (true) {
+      this.check()
+      const left = end - Date.now()
+      if (left <= 0) return
+      await new Promise((r) => setTimeout(r, Math.min(left, 50)))
+    }
+  }
+
+  /**
+   * mineflayer 비동기 호출은 모두 이걸로 감싼다. 중단/시간초과 시 봇을 멈추고
+   * 원래 작업이 정리될 때까지 잠깐 기다려, 유령 작업이 다음 태스크와 겹치지 않게 한다.
+   */
+  async guard<T>(op: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+    let timer: NodeJS.Timeout | undefined
+    let onAbort: (() => void) | undefined
+    const interrupted = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new SkillFailed(`${label}: 시간 초과`)), timeoutMs)
+      onAbort = () => reject(this.signal.reason)
+      if (this.signal.aborted) onAbort()
+      else this.signal.addEventListener('abort', onAbort, { once: true })
+    })
+    try {
+      return await Promise.race([op, interrupted])
+    } catch (err) {
+      if (err instanceof TaskAborted || err instanceof SkillFailed) {
+        this.halt()
+        await Promise.race([op.catch(() => {}), new Promise((r) => setTimeout(r, 1000))])
+        throw err
+      }
+      throw new SkillFailed(`${label}: ${err instanceof Error ? err.message : err}`)
+    } finally {
+      clearTimeout(timer)
+      if (onAbort) this.signal.removeEventListener('abort', onAbort)
+    }
+  }
+}
+
+/** 스킬 실패는 false로 바꾸고, 중단 신호는 그대로 전파한다. */
+export async function attempt(op: Promise<unknown>): Promise<boolean> {
+  try { await op; return true } catch (err) {
+    if (err instanceof SkillFailed) return false
+    throw err
+  }
+}

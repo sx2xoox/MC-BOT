@@ -1,0 +1,127 @@
+import type { Block } from 'prismarine-block'
+import type { Vec3 } from 'vec3'
+import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
+import { FILLER_BLOCKS } from '../core/items.ts'
+import { equip, equipToolFor, find } from './inventory.ts'
+import { goals, goTo, stepTo } from './move.ts'
+import { FACES, at, center, feet, isAir, isLava, isLiquid, isSolid, openings, touchesLava, touchesLiquid } from './world.ts'
+
+const REACH = 4.4
+export const inReach = (ctx: Ctx, p: Vec3) =>
+  ctx.bot.entity.position.offset(0, 1.62, 0).distanceTo(center(p)) <= REACH
+
+/** 손 닿는 블록 하나를 캔다. 위에서 모래·자갈이 떨어지면 빌 때까지 반복한다. */
+export async function dig(ctx: Ctx, pos: Vec3) {
+  const { bot } = ctx
+  for (let i = 0; i < 12; i++) {
+    const block = at(bot, pos)
+    if (!block || isAir(block) || isLiquid(block) || block.boundingBox === 'empty') return
+    if (!block.diggable) throw new SkillFailed(`${block.name}은 캘 수 없음`)
+    await equipToolFor(ctx, block)
+    await ctx.guard(bot.dig(block, true), bot.digTime(block) + 4000, `${block.name} 캐기`)
+    const above = at(bot, pos.offset(0, 1, 0))
+    if (!above || !/sand|gravel|concrete_powder/.test(above.name)) return
+    await ctx.sleep(400)
+  }
+}
+
+/** 캐도 용암·물이 쏟아지지 않는가 */
+export const safeToOpen = (ctx: Ctx, p: Vec3) => {
+  const b = at(ctx.bot, p)
+  return !!b && !isLiquid(b) && !touchesLava(ctx.bot, p) && (isAir(b) || !touchesLiquid(ctx.bot, p))
+}
+
+const CLICKABLE = /crafting_table|furnace|smoker|chest|barrel|door|_bed$|anvil|table|button|lever|gate/
+
+const supportFace = (ctx: Ctx, pos: Vec3) =>
+  FACES.find((f) => { const b = at(ctx.bot, pos.plus(f)); return isSolid(b) && !CLICKABLE.test(b!.name) })
+
+/** 이웃한 단단한 블록을 짚고 pos 칸에 블록을 놓는다. 물·용암 칸도 덮어쓴다. */
+export async function placeAt(ctx: Ctx, pos: Vec3, match: string | ((n: string) => boolean)) {
+  const { bot } = ctx
+  const current = at(bot, pos)
+  if (isSolid(current)) return
+  if (current && !isAir(current) && !isLiquid(current)) await dig(ctx, pos) // 풀·꽃 제거
+  const item = find(bot, match)
+  if (!item) throw new SkillFailed('놓을 블록이 없음')
+  const face = supportFace(ctx, pos)
+  if (!face) throw new SkillFailed('짚을 블록이 없음')
+  await equip(ctx, item)
+  const ref = at(bot, pos.plus(face))!
+  await bot.lookAt(center(ref.position).minus(face.scaled(0.5)), true) // placeBlock의 느린 시선 회전을 건너뛴다
+  await ctx.guard(bot.placeBlock(ref, face.scaled(-1)), 6000, `${item.name} 설치`)
+}
+
+/** 아무 잡석으로 칸을 메운다. 허공이라 짚을 곳이 없으면 바로 아래 칸에 받침부터 놓는다. */
+export async function placeFiller(ctx: Ctx, pos: Vec3) {
+  const below = pos.offset(0, -1, 0)
+  if (!supportFace(ctx, pos) && !isSolid(at(ctx.bot, below)) && supportFace(ctx, below)) await placeFiller(ctx, below)
+  const name = FILLER_BLOCKS.find((n) => find(ctx.bot, n))
+  if (!name) throw new SkillFailed('막을 블록이 없음')
+  await placeAt(ctx, pos, name)
+}
+
+/** 몸을 둘러싼 뚫린 칸을 전부 막는다. 짚을 곳이 생길 수 있어 여러 번 훑는다. */
+export async function sealSelf(ctx: Ctx): Promise<boolean> {
+  await attempt(stepTo(ctx, feet(ctx.bot))) // 칸 경계에 걸쳐 있으면 설치가 거부되므로 중앙으로
+  for (let pass = 0; pass < 3; pass++) {
+    const open = openings(ctx.bot)
+    if (!open.length) return true
+    for (const p of open) await attempt(placeFiller(ctx, p))
+  }
+  return openings(ctx.bot).length === 0
+}
+
+/** 근처에 떨어진 아이템을 줍는다. */
+export async function pickup(ctx: Ctx, radius = 6, match: (name: string) => boolean = () => true, maxMs = 12_000) {
+  const { bot, memory } = ctx
+  const deadline = Date.now() + maxMs
+  while (Date.now() < deadline) {
+    ctx.check()
+    const drop = Object.values(bot.entities)
+      .filter((e) => e.name === 'item' && e.position.distanceTo(bot.entity.position) <= radius && !memory.banned(`drop${e.id}`))
+      .filter((e) => { const name = e.getDroppedItem()?.name; return !!name && match(name) && !isLava(at(bot, e.position.floored())) })
+      .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))[0]
+    if (!drop) return
+    const p = drop.position.floored()
+    const reached = await attempt(goTo(ctx, new goals.GoalNear(p.x, p.y, p.z, 1), 6000))
+    if (reached) {
+      // 마지막 한 칸은 직접 다가가서 습득 판정에 들어간다
+      const end = Date.now() + 1200
+      while (bot.entities[drop.id] && Date.now() < end) {
+        const away = bot.entity.position.distanceTo(drop.position)
+        if (away > 0.8 && Math.abs(drop.position.y - bot.entity.position.y) < 1.2) {
+          await bot.lookAt(drop.position.offset(0, bot.entity.height, 0), true)
+          bot.setControlState('forward', true)
+        } else bot.setControlState('forward', false)
+        await ctx.sleep(50)
+      }
+      bot.setControlState('forward', false)
+    }
+    if (bot.entities[drop.id]) memory.ban(`drop${drop.id}`, 30_000)
+  }
+}
+
+/** 화로·작업대를 놓을 칸을 고른다. 굴 안이라 자리가 없으면 벽을 한 칸 판다. */
+export async function findStationSpot(ctx: Ctx): Promise<Vec3> {
+  const { bot, memory } = ctx
+  const origin = feet(bot)
+  // 엔티티와 겹치는 칸은 서버가 설치를 거부한다 (봇이 칸 경계에 걸쳐 있는 경우 포함)
+  const blocked = (p: Vec3) => memory.banned(p) || Object.values(bot.entities).some((e) => e.name !== 'item' &&
+    Math.abs(e.position.x - p.x - 0.5) < 0.5 + (e.width || 0.6) / 2 && Math.abs(e.position.z - p.z - 0.5) < 0.5 + (e.width || 0.6) / 2 &&
+    e.position.y < p.y + 1 && e.position.y + (e.height || 1.8) > p.y)
+  const supported = (p: Vec3) => FACES.some((f) => { const b = at(bot, p.plus(f)); return isSolid(b) && !CLICKABLE.test(b!.name) })
+  const cells: Vec3[] = []
+  for (let y = 0; y <= 1; y++) for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) {
+    if (x || z) cells.push(origin.offset(x, y, z))
+  }
+  cells.sort((a, b) => a.distanceTo(origin) - b.distanceTo(origin))
+  const free = (b: Block | null) => isAir(b) || /^(short_grass|grass|fern|snow|dead_bush)$/.test(b?.name ?? '')
+  const open = cells.find((p) => !blocked(p) && free(at(bot, p)) && supported(p) && isSolid(at(bot, p.offset(0, -1, 0))))
+  if (open) return open
+  const wall = cells.find((p) => !blocked(p) && p.distanceTo(origin) <= 1.5 && isSolid(at(bot, p)) && at(bot, p)!.diggable &&
+    !CLICKABLE.test(at(bot, p)!.name) && safeToOpen(ctx, p))
+  if (!wall) throw new SkillFailed('설치할 자리가 없음')
+  await dig(ctx, wall)
+  return wall
+}

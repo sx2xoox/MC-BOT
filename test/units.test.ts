@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import type { Recipe } from 'prismarine-recipe'
+import { Vec3 } from 'vec3'
+import { loadConfig } from '../src/config.ts'
+import { formatMs, RunLogger } from '../src/ops/logger.ts'
+import { fitRecipe } from '../src/skills/craft.ts'
+import { stepPlan } from '../src/skills/tunnel.ts'
+
+const NAMES: Record<number, string> = { 1: 'oak_planks', 2: 'birch_planks', 3: 'iron_ingot', 4: 'cobblestone', 5: 'cobbled_deepslate', 6: 'stick' }
+const recipe = (rows: number[][]) => ({ inShape: rows.map((r) => r.map((id) => ({ id, metadata: null, count: 1 }))) }) as unknown as Recipe
+const fitted = (rows: number[][], have: [number, number][]) =>
+  fitRecipe(recipe(rows), new Map(have), (id) => NAMES[id] ?? '')?.inShape.flat().map((c) => c.id) ?? null
+const SHIELD = [[1, 3, 1], [1, 1, 1], [-1, 1, -1]]
+
+test('판자 수종을 섞어 방패를 만든다', () => {
+  const ids = fitted(SHIELD, [[1, 4], [2, 2], [3, 1]])!
+  assert.equal(ids.filter((i) => i === 1).length, 4)
+  assert.equal(ids.filter((i) => i === 2).length, 2)
+  assert.deepEqual([ids[1], ids[6], ids[8]], [3, -1, -1])
+})
+test('총량이 모자라면 만들지 않는다', () => assert.equal(fitted(SHIELD, [[1, 3], [2, 2], [3, 1]]), null))
+test('돌 재료도 섞이지만 막대기는 대체되지 않는다', () => {
+  const pick = [[4, 4, 4], [-1, 6, -1], [-1, 6, -1]]
+  assert.ok(fitted(pick, [[4, 1], [5, 2], [6, 2]]))
+  assert.equal(fitted(pick, [[4, 3], [1, 2]]), null)
+})
+
+test('계단 굴착 칸 계산', () => {
+  const from = new Vec3(0, 64, 0)
+  const dir = new Vec3(1, 0, 0)
+  const cells = (dy: -1 | 0 | 1) => { const p = stepPlan(from, dir, dy); return { to: `${p.to}`, clear: p.clear.map(String), floor: `${p.floor}` } }
+  assert.deepEqual(cells(-1), { to: '(1, 63, 0)', clear: ['(1, 65, 0)', '(1, 64, 0)', '(1, 63, 0)'], floor: '(1, 62, 0)' })
+  assert.deepEqual(cells(0), { to: '(1, 64, 0)', clear: ['(1, 65, 0)', '(1, 64, 0)'], floor: '(1, 63, 0)' })
+  // 올라갈 때는 점프할 머리 위 공간도 필요하다
+  assert.deepEqual(cells(1), { to: '(1, 65, 0)', clear: ['(0, 66, 0)', '(1, 66, 0)', '(1, 65, 0)'], floor: '(1, 64, 0)' })
+})
+
+test('설정 기본값과 검증', () => {
+  const c = loadConfig({ OWNER_NAME: 'A, B ,' } as NodeJS.ProcessEnv)
+  assert.deepEqual([c.host, c.port, c.version, c.owners, c.mineHiddenOres], ['127.0.0.1', 25565, false, ['A', 'B'], false])
+  assert.throws(() => loadConfig({ MC_PORT: 'abc' } as NodeJS.ProcessEnv), /MC_PORT/)
+  assert.throws(() => loadConfig({ MC_USERNAME: '한글' } as NodeJS.ProcessEnv), /MC_USERNAME/)
+})
+
+test('로그 파일명·JSONL·최고 기록 비교', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcbot-'))
+  try {
+    const at = new Date(2026, 0, 2, 3, 4)
+    const a = new RunLogger(dir, at)
+    a.startClock()
+    assert.equal(path.basename(a.file), 'run-20260102-0304.jsonl')
+    a.record('fullIronMs', '철 풀셋', true)
+    const b = new RunLogger(dir, at)
+    assert.equal(path.basename(b.file), 'run-20260102-0304-2.jsonl', '같은 분에 재실행해도 덮어쓰지 않는다')
+    fs.writeFileSync(path.join(dir, 'records.json'), '{"fullIronMs":-5}')
+    b.record('fullIronMs', '철 풀셋', true)
+    const last = JSON.parse(fs.readFileSync(b.file, 'utf8').trim())
+    assert.equal(last.type, 'milestone'); assert.equal(last.isBest, false); assert.equal(last.previousBestMs, -5)
+    b.record('stage1ClearMs', '클리어', false)
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'records.json'), 'utf8')).stage1ClearMs, undefined, '이어하기는 기록에 남기지 않는다')
+  } finally { fs.rmSync(dir, { recursive: true }) }
+  assert.equal(formatMs(3_725_000), '01:02:05')
+})

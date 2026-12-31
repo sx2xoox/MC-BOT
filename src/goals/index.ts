@@ -1,0 +1,22 @@
+import type { Stage } from '../core/planner.ts'
+import type { Ctx } from '../core/context.ts'
+import { getWood } from './getWood.ts'
+import { stoneTools } from './stoneTools.ts'
+import { getFood } from './getFood.ts'
+import { getIron } from './getIron.ts'
+import { smeltAndGear } from './smeltAndGear.ts'
+import { surviveNight } from './surviveNight.ts'
+
+/**
+ * 단계별 실행 함수. 완료 판정은 planner.ts의 isStageDone이 맡으므로
+ * 각 함수는 "완료에 가까워지는 일"만 하고 언제든 중단·재실행될 수 있어야 한다.
+ * 2단계(다이아 등)는 planner.STAGES에 이름을 추가하고 여기에 함수를 등록하면 된다.
+ */
+export const GOALS: Record<Exclude<Stage, 'CLEAR'>, (ctx: Ctx) => Promise<void>> = {
+  GET_WOOD: getWood,
+  STONE_TOOLS: stoneTools,
+  GET_FOOD: getFood,
+  GET_IRON: getIron,
+  SMELT_AND_GEAR: smeltAndGear,
+  SURVIVE_NIGHT: surviveNight,
+}

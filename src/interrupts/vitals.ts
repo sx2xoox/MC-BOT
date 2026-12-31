@@ -1,0 +1,37 @@
+import type { Interrupt } from '../core/engine.ts'
+import { attempt } from '../core/context.ts'
+import { sealSelf } from '../skills/blocks.ts'
+import { canHeal, defend, LOW_HP, threats } from '../skills/combat.ts'
+import { eat, pickFood } from '../skills/eat.ts'
+import { fillerCount } from '../skills/inventory.ts'
+
+export const threat: Interrupt = {
+  name: '적 대응',
+  priority: 80,
+  should: ({ bot }) => threats(bot).length > 0,
+  run: defend,
+}
+
+/** 체력이 낮으면 가능한 한 몸을 숨기고 자연 회복을 기다린다. 회복 수단이 없으면 발동하지 않는다. */
+export const recover: Interrupt = {
+  name: '체력 회복',
+  priority: 70,
+  should: ({ bot }) => bot.health <= LOW_HP && canHeal(bot),
+  async run(ctx) {
+    const { bot } = ctx
+    if (fillerCount(bot) >= 4) await attempt(sealSelf(ctx))
+    while (bot.health < 15 && canHeal(bot)) {
+      if (bot.food < 18) await eat(ctx, 20)
+      ctx.progress()
+      await ctx.sleep(400)
+    }
+  },
+}
+
+export const hunger: Interrupt = {
+  name: '식사',
+  priority: 60,
+  // 허기 18 미만이면 자연 회복이 멈추므로, 다쳤을 때는 더 일찍 먹는다
+  should: ({ bot }) => (bot.food <= 14 || (bot.health <= 14 && bot.food < 18)) && !!pickFood(bot),
+  run: (ctx) => eat(ctx, 18),
+}
