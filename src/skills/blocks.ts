@@ -52,10 +52,19 @@ export async function placeAt(ctx: Ctx, pos: Vec3, match: string | ((n: string) 
   await ctx.guard(bot.placeBlock(ref, face.scaled(-1)), 6000, `${item.name} 설치`)
 }
 
-/** 아무 잡석으로 칸을 메운다. 허공이라 짚을 곳이 없으면 바로 아래 칸에 받침부터 놓는다. */
+/** 짚을 곳이 없는 칸을 메우기 전에 받침을 놓을 이웃 칸. 자기 몸이 있는 칸에는 놓을 수 없다. */
+export function scaffoldCell(ctx: Ctx, pos: Vec3): Vec3 | undefined {
+  if (supportFace(ctx, pos)) return undefined
+  const f = feet(ctx.bot)
+  const body = [f, f.offset(0, 1, 0)]
+  return FACES.map((d) => pos.plus(d)).find((q) =>
+    !body.some((b) => b.equals(q)) && !isSolid(at(ctx.bot, q)) && inReach(ctx, q) && !!supportFace(ctx, q))
+}
+
+/** 아무 잡석으로 칸을 메운다. 허공이라 짚을 곳이 없으면 옆 칸에 받침부터 놓는다. */
 export async function placeFiller(ctx: Ctx, pos: Vec3) {
-  const below = pos.offset(0, -1, 0)
-  if (!supportFace(ctx, pos) && !isSolid(at(ctx.bot, below)) && supportFace(ctx, below)) await placeFiller(ctx, below)
+  const base = scaffoldCell(ctx, pos)
+  if (base) await placeFiller(ctx, base)
   const name = FILLER_BLOCKS.find((n) => find(ctx.bot, n))
   if (!name) throw new SkillFailed('막을 블록이 없음')
   await placeAt(ctx, pos, name)

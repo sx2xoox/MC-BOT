@@ -7,6 +7,7 @@ import type { Recipe } from 'prismarine-recipe'
 import { Vec3 } from 'vec3'
 import { loadConfig } from '../src/config.ts'
 import { formatMs, RunLogger } from '../src/ops/logger.ts'
+import { scaffoldCell } from '../src/skills/blocks.ts'
 import { fitRecipe } from '../src/skills/craft.ts'
 import { stepPlan } from '../src/skills/tunnel.ts'
 
@@ -64,4 +65,16 @@ test('로그 파일명·JSONL·최고 기록 비교', () => {
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'records.json'), 'utf8')).stage1ClearMs, undefined, '이어하기는 기록에 남기지 않는다')
   } finally { fs.rmSync(dir, { recursive: true }) }
   assert.equal(formatMs(3_725_000), '01:02:05')
+})
+
+test('머리 위를 막을 때 받침을 자기 몸이 아닌 옆 칸에 놓는다', () => {
+  // 발 (0,0,0)·머리 (0,1,0). 머리 높이의 동쪽 벽 하나만 단단하고 천장은 뚫려 있다
+  const solid = new Set(['(0, -1, 0)', '(1, 1, 0)'])
+  const bot = {
+    entity: { position: new Vec3(0.5, 0, 0.5) },
+    blockAt: (p: Vec3) => (solid.has(p.toString()) ? { name: 'stone', boundingBox: 'block' } : { name: 'air', boundingBox: 'empty' }),
+  }
+  const base = scaffoldCell({ bot } as never, new Vec3(0, 2, 0))
+  assert.equal(base?.toString(), '(1, 2, 0)')
+  assert.equal(scaffoldCell({ bot } as never, new Vec3(1, 2, 0)), undefined, '바로 짚을 수 있으면 받침이 필요 없다')
 })

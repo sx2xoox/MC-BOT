@@ -5,12 +5,24 @@ import { dig, pickup, safeToOpen, sealSelf } from './blocks.ts'
 import { craft, reclaimStations } from './craft.ts'
 import { count, equip, fillerCount, find } from './inventory.ts'
 import { centerOn, goals, goTo, stepTo } from './move.ts'
-import { DIRS, at, canSleepNow, feet, isAir, isEnclosed, isNight, isPassable, isSolid, openings, reachesSky } from './world.ts'
+import { DIRS, at, canSleepNow, feet, isAir, isEnclosed, isLiquid, isNight, isPassable, isSolid, openings, reachesSky } from './world.ts'
+
+const GROUND = /^(grass_block|dirt|coarse_dirt|podzol|sand|red_sand|gravel|snow_block|stone|andesite|diorite|granite|deepslate|terracotta|sandstone)$/
+
+/** 나무 위처럼 팔 수 없는 곳이면 가까운 맨땅으로 간다. */
+async function goToGround(ctx: Ctx) {
+  const { bot } = ctx
+  const ids = Object.values(bot.registry.blocksByName).filter((b) => GROUND.test(b.name)).map((b) => b.id)
+  const p = bot.findBlocks({ matching: ids, maxDistance: 32, count: 256 })
+    .find((q) => isPassable(at(bot, q.offset(0, 1, 0))) && isPassable(at(bot, q.offset(0, 2, 0))) && !isLiquid(at(bot, q.offset(0, 1, 0))))
+  if (p) await goTo(ctx, new goals.GoalBlock(p.x, p.y + 1, p.z), 30_000)
+}
 
 /** 발밑을 3칸 파고 들어가 위를 막는다. 이미 굴 안이면 뚫린 곳만 막는다. */
 export async function bunker(ctx: Ctx) {
   const { bot } = ctx
   if (isEnclosed(bot)) return
+  if (reachesSky(bot) && !GROUND.test(at(bot, feet(bot).offset(0, -1, 0))?.name ?? '')) await attempt(goToGround(ctx))
   await attempt(stepTo(ctx, feet(bot)))
   for (let i = 0; i < 3 && reachesSky(bot); i++) {
     const below = feet(bot).offset(0, -1, 0)
@@ -21,7 +33,10 @@ export async function bunker(ctx: Ctx) {
     await attempt(pickup(ctx, 1.5, undefined, 600))
   }
   if (!fillerCount(bot)) await gatherFiller(ctx)
-  if (!(await sealSelf(ctx))) throw new SkillFailed(`벙커를 완전히 막지 못함 (${openings(bot).map((p) => `${p} ${at(bot, p)?.name}`).join(', ')})`)
+  if (!(await sealSelf(ctx))) {
+    await ctx.sleep(500) // 막을 수 없는 자리에서 헛돌지 않게
+    throw new SkillFailed(`벙커를 완전히 막지 못함 (${openings(bot).map((p) => `${p} ${at(bot, p)?.name}`).join(', ')})`)
+  }
   ctx.log.event('shelter', { pos: feet(bot) }, '벙커 완성')
 }
 

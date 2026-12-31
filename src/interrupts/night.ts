@@ -1,6 +1,6 @@
 import type { Interrupt } from '../core/engine.ts'
 import { nextStage, worksUnderground } from '../core/planner.ts'
-import type { Ctx } from '../core/context.ts'
+import { attempt, type Ctx } from '../core/context.ts'
 import { snapshot } from '../skills/inventory.ts'
 import { bunker, canUseBed, sleepInBed, waitInside } from '../skills/shelter.ts'
 import { explore } from '../skills/move.ts'
@@ -25,7 +25,8 @@ export const night: Interrupt = {
     if (reachesSky(bot)) {
       if (canUseBed(ctx) && await sleepInBed(ctx)) return
       if (bot.entity.isInWater) await explore(ctx)
-      await bunker(ctx)
+      // 막을 블록도 팔 땅도 없는 곳이면 자리를 옮겨 다시 시도한다
+      if (!(await attempt(bunker(ctx)))) { await explore(ctx); return }
     }
     if (canKeepDigging(ctx)) return
     await waitInside(ctx, () => !isNight(bot) || canKeepDigging(ctx))

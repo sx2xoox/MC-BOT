@@ -4,6 +4,7 @@ import type { Vec3 } from 'vec3'
 import { attempt, bump, SkillFailed, type Ctx, type Station } from '../core/context.ts'
 import { isLog, isPlanks, STONE_MATERIALS } from '../core/items.ts'
 import { dig, findStationSpot, inReach, pickup, placeAt } from './blocks.ts'
+import { craftByClicks } from './clicks.ts'
 import { count, find } from './inventory.ts'
 import { distance, goNear } from './move.ts'
 import { at } from './world.ts'
@@ -80,7 +81,7 @@ export async function craftOnce(ctx: Ctx, name: string, table?: Block) {
     const before = count(ctx.bot, name)
     ctx.check()
     // 제작은 짧고 중간에 끊으면 재료가 격자에 남으므로 중단 신호와 무관하게 끝까지 기다린다
-    const crafted = await attempt(uninterrupted(ctx.bot.craft(recipe, 1, table), 8000, `${name} 제작`))
+    const crafted = await attempt(uninterrupted(craftByClicks(ctx.bot, recipe, table), 12_000, `${name} 제작`))
     // 서버의 인벤토리 재동기화 패킷이 다음 제작 도중에 도착하면 클릭이 어긋나므로 먼저 받아 둔다
     await new Promise((r) => setTimeout(r, crafted ? SYNC_MS : SYNC_MS * 3))
     ctx.check()

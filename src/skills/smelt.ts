@@ -3,17 +3,19 @@ import type { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { isLog, isPlanks } from '../core/items.ts'
 import { stoneCount } from '../core/planner.ts'
+import { deal, takeAll } from './clicks.ts'
 import { craft, craftOnce, openStation, reclaimStations, uninterrupted } from './craft.ts'
 import { count, snapshot } from './inventory.ts'
 import { at } from './world.ts'
 
 const MAX_FURNACES = 3
+const [INPUT_SLOT, FUEL_SLOT, OUTPUT_SLOT] = [0, 1, 2]
 
 async function withFurnace(ctx: Ctx, pos: Vec3, fn: (f: Furnace) => Promise<void>) {
   const block = at(ctx.bot, pos)
   if (block?.name !== 'furnace') throw new SkillFailed('화로가 사라짐')
   const furnace = await ctx.guard(ctx.bot.openFurnace(block), 5000, '화로 열기')
-  try { await uninterrupted(fn(furnace), 8000, '화로 조작') } finally { furnace.close() }
+  try { await uninterrupted(fn(furnace), 15_000, '화로 조작') } finally { furnace.close() }
   ctx.check()
 }
 
@@ -63,8 +65,8 @@ export async function smelt(ctx: Ctx, input: string, limit = 64, fuel = coalFuel
   const id = (name: string) => bot.registry.itemsByName[name].id
   for (const job of jobs) {
     await withFurnace(ctx, job.pos, async (f) => {
-      await f.putFuel(id(fuel.item), null, Math.ceil(job.amount / fuel.perItem))
-      await f.putInput(id(input), null, job.amount)
+      await deal(bot, f as never, id(fuel.item), Array(Math.ceil(job.amount / fuel.perItem)).fill(FUEL_SLOT))
+      await deal(bot, f as never, id(input), Array(job.amount).fill(INPUT_SLOT))
     })
   }
   ctx.log.event('smelt', { input, total, furnaces: n }, `${input} ${total}개 제련 (화로 ${n}개)`)
@@ -72,7 +74,7 @@ export async function smelt(ctx: Ctx, input: string, limit = 64, fuel = coalFuel
   const waitMs = Math.max(...jobs.map((j) => j.amount)) * 10_000 + 1500
   for (const end = Date.now() + waitMs; Date.now() < end;) { ctx.progress(); await ctx.sleep(500) }
   for (const job of jobs) {
-    await attempt(withFurnace(ctx, job.pos, async (f) => { if (f.outputItem()) await f.takeOutput() }))
+    await attempt(withFurnace(ctx, job.pos, async (f) => { if (f.outputItem()) await takeAll(bot, f as never, OUTPUT_SLOT) }))
   }
   // 덜 구워진 재료·남은 연료는 화로를 캐면 함께 떨어진다
   await reclaimStations(ctx)
