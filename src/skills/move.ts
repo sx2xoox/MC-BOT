@@ -24,9 +24,13 @@ export function safeToBuild(block: (p: Vec3) => Block | null, from: Vec3, to: Ve
   return to.x === from.x && to.z === from.z ? DIRS.every((d) => shallow(from.plus(d))) : shallow(to.offset(0, -1, 0))
 }
 
+/** 용암 호숫가에서 일하는 중인 봇. 물살에 밀려 빠지지 않게 용암과 맞닿은 칸을 훨씬 엄하게 피한다. */
+const lavaside = new WeakSet<Bot>()
+export const setLavaside = (bot: Bot, on: boolean) => { if (on) lavaside.add(bot); else lavaside.delete(bot) }
+
 export function createMovements(bot: Bot) {
   const ids = (names: Iterable<string>) => [...names].map((n) => bot.registry.blocksByName[n]?.id).filter((id) => id !== undefined)
-  const make = () => {
+  const make = (lavasideCost: number) => {
     const m = new Movements(bot)
     m.maxDropDown = 3 // 낙하 피해 없는 높이까지만
     m.allowParkour = false
@@ -37,8 +41,9 @@ export function createMovements(bot: Bot) {
     m.entitiesToAvoid.add('creeper')
     // 용암 호숫가 끝을 밟고 가다 밀리거나 미끄러지면 죽으므로 한 칸 떨어져 다닌다
     m.exclusionAreasStep.push((b) => {
-      if (!b.position || (dimensionOf(bot) === 'overworld' && b.position.y > 12)) return 0
-      return DIRS.some((d) => isLava(at(bot, b.position.plus(d))) || isLava(at(bot, b.position.plus(d).offset(0, -1, 0)))) ? 8 : 0
+      const care = lavaside.has(bot)
+      if (!b.position || (!care && dimensionOf(bot) === 'overworld' && b.position.y > 12)) return 0
+      return DIRS.some((d) => isLava(at(bot, b.position.plus(d))) || isLava(at(bot, b.position.plus(d).offset(0, -1, 0)))) ? (care ? lavasideCost : 8) : 0
     })
     // pathfinder는 onGround일 때만 블록을 캐서, 물속에서 캐는 경로를 받으면 멈춘 채 가라앉는다
     const neighbors = m.getNeighbors.bind(m)
@@ -49,10 +54,10 @@ export function createMovements(bot: Bot) {
     }
     return m
   }
-  const travel = make()
+  const travel = make(30)
   // 발판 놓기·땅파기 이동이 도구 재료용 조약돌보다 잡석을 먼저 쓰게 한다
   travel.scafoldingBlocks = FILLER_BLOCKS.map((n) => bot.registry.itemsByName[n]?.id).filter((id) => id !== undefined)
-  const combat = make()
+  const combat = make(101) // 100을 넘으면 아예 지나가지 않는다
   combat.canDig = false
   combat.scafoldingBlocks = []
   combat.allow1by1towers = false

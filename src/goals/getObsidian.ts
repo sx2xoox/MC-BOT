@@ -5,7 +5,7 @@ import { dig, inReach, pickup, placeFiller, safeToOpen } from '../skills/blocks.
 import { fillBucket, isSource, pourWater } from '../skills/bucket.ts'
 import { diamondDepth, findBlocks, SCULK_RADIUS, steerFromSculk } from '../skills/gather.ts'
 import { count, dropJunk } from '../skills/inventory.ts'
-import { goals, goTo, holdPosition, nearestStandable, swimTo } from '../skills/move.ts'
+import { goals, goTo, holdPosition, nearestStandable, setLavaside, swimTo } from '../skills/move.ts'
 import { tunnelAlong, tunnelTo } from '../skills/tunnel.ts'
 import { DIRS, FACES, HARMFUL, at, feet, isAir, isLava, isLiquid, isPassable, isSolid, touchesLava } from '../skills/world.ts'
 
@@ -15,6 +15,11 @@ const LAVA_RECALL = 160
 
 /** 용암 호숫가에 물을 부어 굳힌 뒤 흑요석을 캔다. 물을 틀어 둔 채 캐야 아래층 용암도 굳고 떨어진 흑요석이 타지 않는다. */
 export async function getObsidian(ctx: Ctx) {
+  setLavaside(ctx.bot, true)
+  try { await work(ctx) } finally { setLavaside(ctx.bot, false) }
+}
+
+async function work(ctx: Ctx) {
   const { bot, memory } = ctx
   const enough = () => count(bot, 'obsidian') + memory.obsidianPlaced >= PORTAL_OBSIDIAN
   for (let misses = 0; !enough();) {
@@ -54,16 +59,22 @@ export async function getObsidian(ctx: Ctx) {
 /** 물에 잠겨 있어 안전하게 캘 수 있는 가장 가까운 흑요석 */
 function nextObsidian(ctx: Ctx): Vec3 | undefined {
   const { bot } = ctx
-  return findBlocks(ctx, ['obsidian'], 12, (p) =>
+  const found = findBlocks(ctx, ['obsidian'], 12, (p) =>
     p.distanceTo(bot.entity.position) < 8 && FACES.some((f) => f.y >= 0 && at(bot, p.plus(f))?.name === 'water') &&
-    !DIRS.some((d) => isLava(at(bot, p.plus(d)))))[0]
+    (inHole(ctx, p) || !DIRS.some((d) => isLava(at(bot, p.plus(d))))))
+  // 밑이 용암이면 떨어진 흑요석이 타 버리기 쉬우므로 밑이 막힌 것부터 캔다
+  return found.find((p) => !isLava(at(bot, p.offset(0, -1, 0)))) ?? found[0]
 }
+
+/** 윗겹을 캔 구멍으로 물이 흘러들어 굳은 아랫겹인가. 위에서 물이 먼저 내려오므로 옆이 용암이어도 떨어진 것이 타지 않는다. */
+const inHole = ({ bot, memory }: Ctx, p: Vec3) => !!memory.floodStand && p.y < memory.floodStand.y - 1 && at(bot, p.offset(0, 1, 0))?.name === 'water'
 
 async function mineObsidian(ctx: Ctx, p: Vec3) {
   const { bot, memory } = ctx
   // 길찾기가 물길에 발판을 놓으면 물이 끊기므로, 여기서는 블록을 놓지 않는 이동만 쓴다('combat')
   // 머리가 물에 잠기면 5배 느려지므로 물을 부은 마른 자리로 돌아가서 캔다
   const submerged = () => isLiquid(at(bot, bot.entity.position.offset(0, 1.62, 0).floored()))
+  if (memory.floodStand && submerged() && feet(bot).y < memory.floodStand.y) await fillUnderfoot(ctx)
   if (memory.floodStand && (submerged() || !inReach(ctx, p))) await attempt(goTo(ctx, new goals.GoalBlock(memory.floodStand.x, memory.floodStand.y, memory.floodStand.z), 8000, 'combat'))
   const dry = submerged() && nearestStandable(bot, 8)
   if (dry) await swimTo(ctx, dry)
@@ -71,6 +82,7 @@ async function mineObsidian(ctx: Ctx, p: Vec3) {
     if (!inReach(ctx, p)) await attempt(goTo(ctx, new goals.GoalNear(p.x, p.y, p.z, 2), 10_000, mode))
   }
   if (!inReach(ctx, p)) throw new SkillFailed('흑요석에 손이 닿지 않음')
+  await fenceLava(ctx)
   bot.clearControlStates() // 길찾기가 물에서 누르던 점프가 남아 있으면 계속 떠 있게 된다
   // 물살에 떠 있는 채로 캐기 시작하면 공중 채굴로 계산돼 5배 느리다
   const release = holdPosition(bot)
@@ -80,14 +92,50 @@ async function mineObsidian(ctx: Ctx, p: Vec3) {
   } finally { release() }
   await ctx.sleep(100)
   if (at(bot, p)?.name === 'obsidian') throw new SkillFailed('서버가 채굴을 받아들이지 않음')
-  // 구덩이에 빠지면 머리가 잠겨 다음 채굴이 5배 느려지므로 바로 메운다. 떨어진 아이템은 위로 밀려 나온다
-  await attempt(placeFiller(ctx, p))
+  const below = p.offset(0, -1, 0)
+  if (isLava(at(bot, below))) {
+    // 두 겹 이상인 호수. 구멍을 열어 둬야 물이 내려가 아랫겹도 흑요석으로 굳는다
+    for (let t = 0; t < 40 && isLava(at(bot, below)); t++) await ctx.sleep(50)
+  } else {
+    // 구덩이에 빠지면 머리가 잠겨 다음 채굴이 5배 느려지므로 바로 메운다. 떨어진 아이템은 위로 밀려 나온다
+    const lower = memory.floodStand && p.y < memory.floodStand.y - 1
+    if (lower) await ctx.sleep(800)
+    await attempt(placeFiller(ctx, p))
+    if (lower) await attempt(placeFiller(ctx, p.offset(0, 1, 0)))
+  }
   await ctx.sleep(300)
   // 떨어진 흑요석은 물살을 타고 떠내려가므로 넓게 찾는다
   await openCeiling(ctx)
   await pickup(ctx, 9, (n) => n === 'obsidian', 5000, 'combat')
+  await fenceLava(ctx)
   const have = count(bot, 'obsidian')
   ctx.log.event('obsidian', { have }, `흑요석 ${have}/${PORTAL_OBSIDIAN}`)
+}
+
+/** 캐낸 구덩이에 빠져 물에 잠겼으면, 떠오른 틈에 발밑을 메워 딛고 선다. */
+async function fillUnderfoot(ctx: Ctx) {
+  const { bot } = ctx
+  const pit = feet(bot)
+  const jump = setInterval(() => bot.setControlState('jump', true), 50)
+  try {
+    for (let t = 0; t < 40; t++) {
+      await ctx.sleep(50)
+      if (bot.entity.position.y >= pit.y + 1 && await attempt(ctx.guard(placeFiller(ctx, pit), 1500, '발밑 메우기'))) return
+    }
+  } finally { clearInterval(jump); bot.setControlState('jump', false) }
+}
+
+/** 물살은 용암 쪽으로 흐른다. 서 있는 자리와 바로 옆의 드러난 용암을 덮어, 밀리거나 미끄러져도 빠지지 않게 한다. */
+async function fenceLava(ctx: Ctx) {
+  const { bot } = ctx
+  const f = feet(bot)
+  const cells: Vec3[] = []
+  for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) for (const y of [0, -1]) {
+    const p = f.offset(x, y, z)
+    if (isLava(at(bot, p)) && !isSolid(at(bot, p.offset(0, 1, 0)))) cells.push(p)
+  }
+  cells.sort((a, b) => a.distanceTo(f) - b.distanceTo(f))
+  for (const p of cells.slice(0, 8)) if (isLava(at(bot, p)) && inReach(ctx, p)) await attempt(ctx.guard(placeFiller(ctx, p), 1500, '용암 덮기'))
 }
 
 /** 흑요석이 천장이 한 칸인 틈으로 떠내려가면 들어갈 수 없으므로, 거기까지 가는 길의 머리 높이를 튼다. */
