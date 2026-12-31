@@ -75,8 +75,8 @@ export const goNear = (ctx: Ctx, p: Vec3, range: number, timeoutMs?: number) =>
 
 export const distance = (bot: Bot, p: Vec3) => bot.entity.position.distanceTo(p)
 
-/** 인접 칸으로 직접 걸어간다(1칸 오르내림 포함). 좁은 굴에서는 pathfinder보다 빠르고 예측 가능하다. */
-export async function stepTo(ctx: Ctx, cell: Vec3) {
+/** 인접 칸으로 직접 걸어간다(1칸 오르내림 포함). 좁은 굴에서는 pathfinder보다 빠르고 예측 가능하다. tolerance는 칸 중앙과의 허용 오차. */
+export async function stepTo(ctx: Ctx, cell: Vec3, tolerance = 0.3) {
   const { bot } = ctx
   const target = cell.offset(0.5, 0, 0.5)
   const deadline = Date.now() + 3000
@@ -85,15 +85,18 @@ export async function stepTo(ctx: Ctx, cell: Vec3) {
       ctx.check()
       const p = bot.entity.position
       const flat = Math.hypot(target.x - p.x, target.z - p.z)
-      if (flat < 0.3 && Math.abs(p.y - cell.y) < 0.6 && (bot.entity.onGround || bot.entity.isInWater)) return
+      if (flat < tolerance && Math.abs(p.y - cell.y) < 0.6 && (bot.entity.onGround || bot.entity.isInWater)) return
       if (Date.now() > deadline) throw new SkillFailed('한 칸 이동 실패')
       await bot.look(Math.atan2(p.x - target.x, p.z - target.z), 0, true)
-      bot.setControlState('forward', flat >= 0.2)
+      bot.setControlState('forward', flat >= Math.min(0.2, tolerance))
       bot.setControlState('jump', cell.y > p.y + 0.6 && flat < 1.4)
       await ctx.sleep(30)
     }
   } finally { bot.clearControlStates() }
 }
+
+/** 몸이 옆 칸에 걸치지 않게 칸 중앙에 선다. 걸쳐 있으면 옆 칸 블록 설치가 거부된다. */
+export const centerOn = (ctx: Ctx, cell: Vec3) => stepTo(ctx, cell, 0.15)
 
 /** 멈춰도 되는 칸인가: 몸이 들어가고, 발밑이 단단하고, 옆에 용암이 없다. */
 export function standable(bot: Bot, p: Vec3): boolean {

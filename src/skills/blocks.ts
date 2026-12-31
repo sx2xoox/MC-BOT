@@ -3,7 +3,7 @@ import type { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { FILLER_BLOCKS } from '../core/items.ts'
 import { equip, equipToolFor, find } from './inventory.ts'
-import { goals, goTo, stepTo } from './move.ts'
+import { goals, goTo, centerOn } from './move.ts'
 import { FACES, at, center, feet, isAir, isLava, isLiquid, isSolid, openings, touchesLava, touchesLiquid } from './world.ts'
 
 const REACH = 4.4
@@ -63,7 +63,7 @@ export async function placeFiller(ctx: Ctx, pos: Vec3) {
 
 /** 몸을 둘러싼 뚫린 칸을 전부 막는다. 짚을 곳이 생길 수 있어 여러 번 훑는다. */
 export async function sealSelf(ctx: Ctx): Promise<boolean> {
-  await attempt(stepTo(ctx, feet(ctx.bot))) // 칸 경계에 걸쳐 있으면 설치가 거부되므로 중앙으로
+  await attempt(centerOn(ctx, feet(ctx.bot)))
   for (let pass = 0; pass < 3; pass++) {
     const open = openings(ctx.bot)
     if (!open.length) return true

@@ -1,9 +1,10 @@
+import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { isBed, isPlanks, isWool } from '../core/items.ts'
-import { dig, pickup, placeAt, safeToOpen, sealSelf } from './blocks.ts'
+import { dig, pickup, safeToOpen, sealSelf } from './blocks.ts'
 import { craft, reclaimStations } from './craft.ts'
-import { count, fillerCount, find } from './inventory.ts'
-import { stepTo } from './move.ts'
+import { count, equip, fillerCount, find } from './inventory.ts'
+import { centerOn, goals, goTo, stepTo } from './move.ts'
 import { DIRS, at, canSleepNow, feet, isAir, isEnclosed, isNight, isPassable, isSolid, openings, reachesSky } from './world.ts'
 
 /** 발밑을 3칸 파고 들어가 위를 막는다. 이미 굴 안이면 뚫린 곳만 막는다. */
@@ -38,6 +39,22 @@ const woolReady = (ctx: Ctx) => ctx.bot.inventory.items().find((i) => isWool(i.n
 export const canUseBed = (ctx: Ctx) =>
   !!find(ctx.bot, isBed) || (!!woolReady(ctx) && count(ctx.bot, isPlanks) + count(ctx.bot, (n) => n.endsWith('_log')) * 4 >= 7)
 
+/** 침대는 바라보는 방향으로 머리가 놓이므로, 설 자리 앞으로 직선 두 칸이 평평한 곳을 가까운 순으로 찾는다. */
+function bedSpot(ctx: Ctx) {
+  const { bot } = ctx
+  const origin = feet(bot)
+  const flat = (p: Vec3) => isPassable(at(bot, p)) && isPassable(at(bot, p.offset(0, 1, 0))) && isSolid(at(bot, p.offset(0, -1, 0)))
+  const stands: Vec3[] = []
+  for (let x = -8; x <= 8; x++) for (let y = -2; y <= 2; y++) for (let z = -8; z <= 8; z++) stands.push(origin.offset(x, y, z))
+  stands.sort((a, b) => a.distanceTo(origin) - b.distanceTo(origin))
+  for (const stand of stands) {
+    if (!flat(stand)) continue
+    const dir = DIRS.find((d) => flat(stand.plus(d)) && flat(stand.plus(d).plus(d)))
+    if (dir) return { stand, dir }
+  }
+  return null
+}
+
 /** 침대를 만들어 설치하고 잔다. 성공하면 true. 어떤 이유로든 못 자면 false → 벙커로 대체. */
 export async function sleepInBed(ctx: Ctx): Promise<boolean> {
   const { bot } = ctx
@@ -49,14 +66,22 @@ export async function sleepInBed(ctx: Ctx): Promise<boolean> {
   }
   while (!canSleepNow(bot) && isNight(bot)) { ctx.progress(); await ctx.sleep(250) }
 
-  const f = feet(bot)
-  const flat = (x: number, z: number) => { const p = f.offset(x, 0, z); return isPassable(at(bot, p)) && isSolid(at(bot, p.offset(0, -1, 0))) }
-  // 침대는 바라보는 방향으로 머리가 놓이므로 직선으로 두 칸이 비어야 한다
-  const dir = DIRS.find((d) => flat(d.x, d.z) && flat(d.x * 2, d.z * 2))
-  if (!dir) return false
-  const foot = f.plus(dir)
+  const spot = bedSpot(ctx)
+  if (!spot) return false
+  const { stand, dir } = spot
+  if (!feet(bot).equals(stand) && !(await attempt(goTo(ctx, new goals.GoalBlock(stand.x, stand.y, stand.z), 10_000)))) return false
+  if (!(await attempt(centerOn(ctx, stand)))) return false
+  const foot = stand.plus(dir)
   for (const p of [foot, foot.plus(dir)]) if (!isAir(at(bot, p))) await attempt(ctx.guard(bot.dig(at(bot, p)!, true), 3000, '풀 제거'))
-  if (!(await attempt(placeAt(ctx, foot, isBed)))) return false
+  const placed = await attempt((async () => {
+    await equip(ctx, find(bot, isBed)!)
+    // 머리 방향은 서버가 아는 시선으로 정해지는데, 시선은 다음 틱에야 전송되므로 잠시 기다렸다 놓는다
+    await bot.lookAt(foot.offset(0.5, 0, 0.5), true)
+    await ctx.sleep(150)
+    await ctx.guard(bot.placeBlock(at(bot, foot.offset(0, -1, 0))!, new Vec3(0, 1, 0)), 6000, '침대 설치')
+  })())
+  if (!placed) return false
+  await ctx.sleep(400) // 머리 쪽 블록은 조금 늦게 전송된다
   let slept = false
   const bed = at(bot, foot)
   if (bed && bot.isABed(bed)) {
@@ -65,6 +90,7 @@ export async function sleepInBed(ctx: Ctx): Promise<boolean> {
       ctx.log.event('sleep', {}, '침대에서 취침')
       while (bot.isSleeping) { ctx.progress(); await ctx.sleep(200) }
     })())
+    for (let t = 0; slept && isNight(bot) && t < 10; t++) await ctx.sleep(250) // 시간 갱신은 1초마다 온다
     slept = slept && !isNight(bot)
   }
   if (await attempt(dig(ctx, foot))) await pickup(ctx, 4, isBed, 4000)
