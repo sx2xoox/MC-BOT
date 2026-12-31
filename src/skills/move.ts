@@ -186,3 +186,38 @@ function driestHeading(ctx: Ctx, dist: number): number {
     .map(({ h, cost }) => ({ h, cost: cost + wet(h) }))
     .sort((a, b) => a.cost - b.cost)[0].h
 }
+
+/** 물살에 떠밀리지 않게 지금 자리를 지킨다. 돌려준 함수를 부르면 멈춘다. */
+export function holdPosition(bot: Bot): () => void {
+  const anchor = bot.entity.position.clone()
+  const timer = setInterval(() => {
+    const away = anchor.minus(bot.entity.position)
+    away.y = 0
+    const drifted = away.norm() > 0.2
+    if (drifted) void bot.look(Math.atan2(-away.x, -away.z), bot.entity.pitch, true)
+    bot.setControlState('forward', drifted)
+  }, 50)
+  return () => { clearInterval(timer); bot.setControlState('forward', false) }
+}
+
+/** 물속에서 머리를 공기 중으로 내밀 수 있는 가장 가까운 칸까지, 머리가 지나갈 칸들. 이미 공기 중이면 빈 배열. */
+export function airRoute(bot: Bot): Vec3[] | null {
+  const start = bot.entity.position.offset(0, 1.62, 0).floored()
+  const from = new Map<string, Vec3 | null>([[String(start), null]])
+  const queue = [start]
+  for (let i = 0; i < queue.length && i < 1500; i++) {
+    const c = queue[i]
+    if (isAir(at(bot, c))) {
+      const route: Vec3[] = []
+      for (let p: Vec3 | null = c; p && !p.equals(start); p = from.get(String(p)) ?? null) route.unshift(p)
+      return route
+    }
+    for (const d of [new Vec3(0, 1, 0), ...DIRS, new Vec3(0, -1, 0)]) {
+      const n = c.plus(d)
+      if (from.has(String(n)) || [n, n.offset(0, -1, 0)].some((p) => !isPassable(at(bot, p)) && !isLiquid(at(bot, p)) || isLava(at(bot, p)))) continue
+      from.set(String(n), c)
+      queue.push(n)
+    }
+  }
+  return null
+}

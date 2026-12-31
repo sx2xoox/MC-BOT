@@ -24,6 +24,8 @@ export async function dig(ctx: Ctx, pos: Vec3) {
   for (let i = 0; i < 12; i++) {
     const block = at(bot, pos)
     if (!block || isAir(block) || isLiquid(block) || block.boundingBox === 'empty') return
+    // 서버는 이보다 먼 채굴을 말없이 되돌리므로, 캤다고 착각하지 않게 미리 막는다
+    if (bot.entity.position.offset(0, 1.62, 0).distanceTo(center(pos)) > 6) throw new SkillFailed('손이 닿지 않음')
     if (!block.diggable) throw new SkillFailed(`${block.name}은 캘 수 없음`)
     await equipToolFor(ctx, block)
     await ctx.guard(bot.dig(block, true), bot.digTime(block) + 4000, `${block.name} 캐기`)

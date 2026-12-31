@@ -5,7 +5,7 @@ import { dig, inReach, pickup, placeFiller, safeToOpen } from '../skills/blocks.
 import { fillBucket, isSource, pourWater } from '../skills/bucket.ts'
 import { diamondDepth, findBlocks } from '../skills/gather.ts'
 import { count, dropJunk } from '../skills/inventory.ts'
-import { goals, goTo, nearestStandable, swimTo } from '../skills/move.ts'
+import { goals, goTo, holdPosition, nearestStandable, swimTo } from '../skills/move.ts'
 import { tunnelAlong, tunnelTo } from '../skills/tunnel.ts'
 import { DIRS, FACES, HARMFUL, at, feet, isAir, isLava, isLiquid, isPassable, isSolid, touchesLava } from '../skills/world.ts'
 
@@ -59,8 +59,13 @@ async function mineObsidian(ctx: Ctx, p: Vec3) {
   if (!inReach(ctx, p)) throw new SkillFailed('흑요석에 손이 닿지 않음')
   bot.clearControlStates() // 길찾기가 물에서 누르던 점프가 남아 있으면 계속 떠 있게 된다
   // 물살에 떠 있는 채로 캐기 시작하면 공중 채굴로 계산돼 5배 느리다
-  for (let i = 0; i < 40 && !bot.entity.onGround; i++) await ctx.sleep(50)
-  await dig(ctx, p)
+  const release = holdPosition(bot)
+  try {
+    for (let i = 0; i < 40 && !bot.entity.onGround; i++) await ctx.sleep(50)
+    await dig(ctx, p)
+  } finally { release() }
+  await ctx.sleep(100)
+  if (at(bot, p)?.name === 'obsidian') throw new SkillFailed('서버가 채굴을 받아들이지 않음')
   // 구덩이에 빠지면 머리가 잠겨 다음 채굴이 5배 느려지므로 바로 메운다. 떨어진 아이템은 위로 밀려 나온다
   await attempt(placeFiller(ctx, p))
   await ctx.sleep(300)

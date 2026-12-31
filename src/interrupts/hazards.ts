@@ -6,7 +6,7 @@ import { dig, placeFiller } from '../skills/blocks.ts'
 import { fillBucket, pourWater } from '../skills/bucket.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { count } from '../skills/inventory.ts'
-import { explore, goNear, goTo, goals, nearestStandable, stepTo, swimTo } from '../skills/move.ts'
+import { airRoute, explore, goNear, goTo, goals, nearestStandable, stepTo, swimTo } from '../skills/move.ts'
 import { DIRS, HARMFUL, at, dimensionOf, feet, isAir, isLava, isLiquid, isSolid, touchesLava } from '../skills/world.ts'
 
 const head = (ctx: Ctx) => feet(ctx.bot).offset(0, 1, 0)
@@ -143,9 +143,15 @@ export const drowning: Interrupt = {
     const end = Date.now() + 15_000
     try {
       while (Date.now() < end && ((bot.oxygenLevel ?? 20) < 18 || isLiquid(at(bot, head(ctx))))) {
-        bot.setControlState('jump', true)
+        const route = airRoute(bot)
+        const next = route?.find((p) => Math.hypot(p.x + 0.5 - bot.entity.position.x, p.z + 0.5 - bot.entity.position.z) > 0.3 || p.y !== head(ctx).y)
+        bot.setControlState('jump', !next || next.y >= head(ctx).y)
         const above = head(ctx).offset(0, 1, 0)
-        if (isSolid(at(bot, above))) {
+        if (route) {
+          const aside = !!next && Math.hypot(next.x + 0.5 - bot.entity.position.x, next.z + 0.5 - bot.entity.position.z) > 0.2
+          if (aside) await bot.lookAt(new Vec3(next.x + 0.5, bot.entity.position.y + 1.62, next.z + 0.5), true)
+          bot.setControlState('forward', aside)
+        } else if (isSolid(at(bot, above))) {
           // 머리 위가 막혔으면 뚫거나 옆으로 빠진다
           await attempt(dig(ctx, above))
           await bot.look(bot.entity.yaw + 0.8, 0, true)
