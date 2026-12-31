@@ -25,21 +25,20 @@ install_runtime java "$JAVA_BASE/$JAVA_FILE" "$JAVA_SHA"
 [ -f "$SERVER_DIR/server-1.21.4.jar" ] || download "서버 1.21.4" \
   "https://piston-data.mojang.com/v1/objects/$JAR_SHA1/server.jar" 1 "$JAR_SHA1" "$SERVER_DIR/server-1.21.4.jar"
 
-# server-ip: 이 맥에서만 접속되게 한다
+# server-ip: 정품 인증이 꺼져 있어 닉네임을 사칭할 수 있으므로 이 맥에서만 접속되게 한다
 [ -f "$SERVER_DIR/server.properties" ] || cat > "$SERVER_DIR/server.properties" <<'P'
 server-ip=127.0.0.1
 server-port=25565
-online-mode=true
+online-mode=false
 spawn-protection=0
 difficulty=normal
 gamemode=survival
 motd=MC-BOT
 P
-# 예전 패키지로 만든 서버는 정품 인증이 꺼져 있다. 한 번만 켜고, 그 뒤에 직접 고친 값은 건드리지 않는다
-if [ ! -f "$SERVER_DIR/.online-mode-applied" ]; then
-  sed -i.bak 's/^online-mode=.*/online-mode=true/' "$SERVER_DIR/server.properties"
-  rm -f "$SERVER_DIR/server.properties.bak"
-  touch "$SERVER_DIR/.online-mode-applied"
+# 이전 패키지가 정품 인증을 자동으로 켰던 서버만 한 번 되돌린다. 직접 고친 값은 건드리지 않는다
+if [ -f "$SERVER_DIR/.online-mode-applied" ]; then
+  sed -i.bak 's/^online-mode=.*/online-mode=false/' "$SERVER_DIR/server.properties"
+  rm -f "$SERVER_DIR/server.properties.bak" "$SERVER_DIR/.online-mode-applied"
 fi
 
 echo

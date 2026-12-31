@@ -1,4 +1,5 @@
 import 'dotenv/config'
+import type { Route } from './core/planner.ts'
 
 export interface Config {
   host: string
@@ -9,6 +10,7 @@ export interface Config {
   /** false면 mineflayer가 서버 버전을 자동 감지한다. */
   version: string | false
   owners: string[]
+  route: Route
   mineHiddenOres: boolean
   logDir: string
 }
@@ -19,6 +21,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const username = env.MC_USERNAME || 'SurvivorBot'
   const auth = env.MC_AUTH?.trim() || 'offline'
   if (auth !== 'offline' && auth !== 'microsoft') throw new Error(`MC_AUTH는 offline 또는 microsoft여야 함: ${auth}`)
+  const route = env.ROUTE?.trim() || 'survival'
+  if (route !== 'survival' && route !== 'speedrun') throw new Error(`ROUTE는 survival 또는 speedrun이어야 함: ${route}`)
   if (!/^\w{3,16}$/.test(username)) throw new Error(`MC_USERNAME은 영문/숫자/_ 3~16자여야 함: ${username}`)
   return {
     host: env.MC_HOST || '127.0.0.1',
@@ -27,6 +31,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     auth,
     version: env.MC_VERSION?.trim() || false,
     owners: (env.OWNER_NAME ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+    route,
     mineHiddenOres: env.MINE_HIDDEN_ORES === 'true',
     logDir: env.LOG_DIR || 'logs',
   }

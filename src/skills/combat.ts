@@ -12,10 +12,11 @@ import { at, clearLine, feet, HARMFUL, isEnclosed, isLiquid, isSolid, openings }
 const HOSTILE: Record<string, number> = {
   zombie: 8, husk: 8, drowned: 7, zombie_villager: 8, skeleton: 14, stray: 14, bogged: 14, creeper: 8, spider: 7, cave_spider: 7,
   witch: 10, silverfish: 5, slime: 6, phantom: 8, pillager: 14, vindicator: 10, ravager: 14, vex: 8, endermite: 5, breeze: 10, warden: 20,
+  blaze: 16, ghast: 32, magma_cube: 7, hoglin: 10, zoglin: 10, piglin: 10, piglin_brute: 12, wither_skeleton: 9,
 }
-const RANGED = new Set(['skeleton', 'stray', 'bogged', 'pillager', 'witch'])
+const RANGED = new Set(['skeleton', 'stray', 'bogged', 'pillager', 'witch', 'blaze', 'ghast'])
 /** 1단계 장비로는 싸우면 안 되는 몹 */
-const AVOID = new Set(['ravager', 'warden', 'vindicator', 'pillager', 'breeze'])
+const AVOID = new Set(['ravager', 'warden', 'vindicator', 'pillager', 'breeze', 'ghast', 'hoglin', 'zoglin', 'piglin_brute', 'wither_skeleton'])
 const armorPieces = (bot: Bot) => [5, 6, 7, 8].filter((slot) => bot.inventory.slots[slot]).length
 /** 이 체력 이하면 물러난다. 갑옷이 없으면 크리퍼 한 방·화살 몇 대에 죽으므로 더 일찍 빠진다. */
 export const lowHp = (bot: Bot) => (armorPieces(bot) >= 2 ? 8 : 12)
@@ -34,12 +35,17 @@ const visible = (bot: Bot, e: Entity) =>
 const provoked = (bot: Bot, e: Entity) => !/^(cave_)?spider$/.test(e.name ?? '') || e.name === 'cave_spider' ||
   bot.time.timeOfDay > 12500 || at(bot, feet(bot))!.skyLight < 8 || dist(bot, e) < 2.5
 
+/** 턱이나 벽 때문에 서로 닿지 못하는 적 → 이 시각까지 무시. 3칸 안으로 들어오면 다시 상대한다. */
+const ignored = new Map<number, number>()
+const STANDOFF_MS = 5000
+
 export function threats(bot: Bot, scale = 1): Entity[] {
   // 사방을 막았으면 틈으로 보이는 적은 위협이 아니다. 같은 칸까지 들어온 적만 상대한다
   const sealed = isEnclosed(bot)
   return Object.values(bot.entities)
     .filter((e) => {
       const range = rangeOf(e)
+      if ((ignored.get(e.id) ?? 0) > Date.now() && dist(bot, e) > 3) return false
       return range > 0 && e.isValid && (!sealed || dist(bot, e) < 1.5) && dist(bot, e) <= range * scale && Math.abs(e.position.y - bot.entity.position.y) < 6 && provoked(bot, e) && visible(bot, e)
     })
     .sort((a, b) => danger(bot, a) - danger(bot, b))
@@ -95,6 +101,9 @@ export async function defend(ctx: Ctx) {
         continue
       }
 
+      const standoff = Date.now() - Math.max(started, lastHit)
+      if (standoff > STANDOFF_MS * 2.5 && d > 3) { ignored.set(foe.id, Date.now() + 30_000); continue }
+
       const aim = foe.position.offset(0, (foe.height || 1.8) * 0.8, 0)
       const ready = Date.now() - lastHit >= cooldown(bot)
       if (d <= 3.4 && ready) {
@@ -103,7 +112,7 @@ export async function defend(ctx: Ctx) {
         bot.attack(foe)
         lastHit = Date.now()
         attacked.set(foe.id, lastHit)
-      } else if (foe.name === 'creeper') {
+      } else if (foe.name === 'creeper' && standoff < STANDOFF_MS) {
         // 치고 빠지기: 폭발은 3칸 안에서 1.5초가 걸리므로 때린 뒤 바로 거리를 벌린다
         stopChase(); shield(d < 5)
         await bot.lookAt(aim, true)

@@ -9,7 +9,8 @@ import { createInterrupts } from './interrupts/index.ts'
 import { attachChat, statusLines } from './ops/chat.ts'
 import type { RunLogger } from './ops/logger.ts'
 import { attachTracker } from './ops/tracker.ts'
-import { snapshot } from './skills/inventory.ts'
+import { fixPickaxeBlocks } from './skills/blocks.ts'
+import { setRoute, snapshot } from './skills/inventory.ts'
 import { attachPathWatchdog, createMovements } from './skills/move.ts'
 
 export interface Session { done: Promise<{ reason: string; spawned: boolean }>; stop(reason: string): void }
@@ -26,6 +27,8 @@ export function startSession(config: Config, log: RunLogger, memory: Memory, sta
     },
     version: config.version as string, checkTimeoutInterval: 60_000,
   })
+  setRoute(bot, config.route)
+  bot.once('inject_allowed', () => fixPickaxeBlocks(bot.registry))
   bot.loadPlugin(pathfinderPkg.pathfinder)
   bot.loadPlugin(collectBlockPkg.plugin)
   let engine: Engine | null = null

@@ -1,15 +1,24 @@
 import type { Bot } from 'mineflayer'
 import { bump, type Ctx } from '../core/context.ts'
-import { diamondToolsReady, gearComplete, gearWorn, missingDiamond, type Snapshot } from '../core/planner.ts'
+import { diamondToolsReady, gearComplete, gearWorn, missingDiamond, PORTAL_OBSIDIAN, type Snapshot } from '../core/planner.ts'
 import { attacked, isHostile } from '../skills/combat.ts'
 import type { Records } from './logger.ts'
 import { snapshot } from '../skills/inventory.ts'
-import { isNight } from '../skills/world.ts'
+import { dimensionOf, isNight } from '../skills/world.ts'
 
-const GEAR_MILESTONES: [keyof Records, string, (s: Snapshot) => boolean][] = [
+const has = (s: Snapshot, n: string, c = 1) => (s.items[n] ?? 0) >= c
+type Milestone = [keyof Records, string, (s: Snapshot) => boolean]
+const SURVIVAL_MILESTONES: Milestone[] = [
   ['fullIronMs', '철 풀셋 달성', (s) => gearComplete(s) && gearWorn(s)],
   ['diamondToolsMs', '다이아 도구 달성', diamondToolsReady],
   ['diamondSetMs', '다이아 풀셋 달성', (s) => missingDiamond(s).length === 0],
+]
+/** 스피드런 구간 기록 */
+const SPEEDRUN_MILESTONES: Milestone[] = [
+  ['speedrunGearMs', '구간 1: 철 장비', (s) => gearComplete(s) && gearWorn(s)],
+  ['netherKitMs', '구간 2: 부싯돌과 부시·물 양동이', (s) => has(s, 'flint_and_steel') && has(s, 'water_bucket')],
+  ['diamondPickaxeMs', '구간 3: 다이아 곡괭이', diamondToolsReady],
+  ['obsidianMs', '구간 4: 흑요석 10개', (s) => has(s, 'obsidian', PORTAL_OBSIDIAN)],
 ]
 
 /** 채굴·처치·사망·밤 생존을 관측해 통계와 로그에 남긴다. 봇의 행동에는 관여하지 않는다. */
@@ -17,6 +26,8 @@ export function attachTracker(ctx: Ctx, onDeath: (cause: string) => void) {
   const { bot, log, stats, memory } = ctx
   wrapDig(ctx)
   const initial = snapshot(bot)
+  const speedrun = ctx.config.route === 'speedrun'
+  const GEAR_MILESTONES = speedrun ? SPEEDRUN_MILESTONES : SURVIVAL_MILESTONES
   memory.fromScratch ??= Object.keys(initial.items).length === 0
   for (const [key, , reached] of GEAR_MILESTONES) if (reached(initial)) memory.milestones.add(key)
   const achieve = (key: keyof Records, label: string) => {
@@ -70,6 +81,15 @@ export function attachTracker(ctx: Ctx, onDeath: (cause: string) => void) {
     }, 600)
   })
 
+  let dimension = dimensionOf(bot)
+  bot.on('game', () => {
+    if (dimensionOf(bot) === dimension) return
+    dimension = dimensionOf(bot)
+    memory.onDimensionChange()
+    log.event('dimension', { to: dimension }, dimension)
+    if (dimension === 'the_nether' && speedrun) achieve('netherMs', '구간 5: 네더 입장')
+  })
+
   let wasNight = isNight(bot)
   let nightDeathless = true
   bot.on('time', () => {
@@ -80,7 +100,7 @@ export function attachTracker(ctx: Ctx, onDeath: (cause: string) => void) {
       const geared = gearComplete(snapshot(bot))
       if (geared) memory.nightsSurvived++
       log.event('night', { state: 'survived', geared }, '밤 생존')
-      if (geared) achieve('stage1ClearMs', '1단계 클리어')
+      if (geared && !speedrun) achieve('stage1ClearMs', '1단계 클리어')
     }
     wasNight = now
   })
@@ -100,7 +120,9 @@ function wrapDig(ctx: Ctx) {
     const name = (args[0] as { name?: string } | null)?.name ?? 'unknown'
     // 착지 직전에 캐기 시작하면 공중 채굴로 계산돼 5배 오래 걸린다
     for (let i = 0; i < 10 && !bot.entity.onGround && !bot.entity.isInWater; i++) await bot.waitForTicks(1)
-    await original(...args)
+    // 흑요석은 한 개에 9초가 넘게 걸리므로 캐는 동안은 끼임으로 보지 않는다
+    const digging = setInterval(() => ctx.progress(), 1000)
+    try { await original(...args) } finally { clearInterval(digging) }
     ctx.progress()
     bump(stats.mined, name)
     if (/_ore$/.test(name)) log.event('mine', { block: name, total: stats.mined[name] }, `${name} (누적 ${stats.mined[name]})`)

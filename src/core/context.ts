@@ -37,9 +37,25 @@ export class Memory implements PlanMemory {
   /** 이번 실행이 맨몸에서 시작했는가. 첫 접속 때 한 번만 정한다. */
   fromScratch: boolean | null = null
 
+  /** 짓는 중이거나 완성한 네더 포탈. origin은 틀의 왼쪽 아래 칸, dir은 틀이 뻗는 방향 */
+  portal: { origin: Vec3; dir: Vec3 } | null = null
+  obsidianPlaced = 0
+  /** 용암 위에 부어 둔 물. 흑요석을 캐는 동안에는 도로 떠 오지 않는다 */
+  waterPoured = false
+  /** 물을 부은 뒤 서 있던 마른 자리 */
+  floodStand: Vec3 | null = null
+
+  /** 좌표에 묶인 기억은 다른 차원에서 의미가 없다 */
+  onDimensionChange() {
+    this.stations = []
+    this.dangerZones = []
+    this.blacklist.clear()
+    this.waterPoured = false
+  }
   onDeath() {
     this.foodSecured = false
     this.nightsSurvived = 0
+    this.waterPoured = false
     this.stations = []
     this.deferred.clear()
   }

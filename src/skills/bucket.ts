@@ -1,0 +1,62 @@
+import type { Vec3 } from 'vec3'
+import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
+import { inReach } from './blocks.ts'
+import { count, equip, find } from './inventory.ts'
+import { approachOre, findBlocks } from './gather.ts'
+import { goals, goTo, nearestStandable } from './move.ts'
+import { at, center, clearLine, isAir, isLiquid } from './world.ts'
+
+/** 흐르는 물·용암이 아니라 양동이로 뜰 수 있는 원천 블록인가 */
+export const isSource = (ctx: Ctx, p: Vec3, liquid: 'water' | 'lava') => {
+  const b = at(ctx.bot, p)
+  return b?.name === liquid && b.metadata === 0
+}
+
+/** 손에 든 양동이를 point를 바라보고 쓴다. 서버는 마지막으로 받은 시선으로 판정하므로 한 박자 기다린다. */
+async function useBucket(ctx: Ctx, name: string, point: Vec3, done: () => boolean) {
+  const { bot } = ctx
+  const item = find(bot, name)
+  if (!item) throw new SkillFailed(`${name} 없음`)
+  await equip(ctx, item)
+  await bot.lookAt(point, true)
+  await ctx.sleep(150)
+  bot.activateItem()
+  for (let t = 0; t < 20 && !done(); t++) await ctx.sleep(100)
+  if (!done()) throw new SkillFailed(`${name} 사용 실패`)
+  ctx.progress()
+}
+
+export const findWater = (ctx: Ctx) =>
+  findBlocks(ctx, ['water'], 48, (p) => isSource(ctx, p, 'water') && isAir(at(ctx.bot, p.offset(0, 1, 0))), 400)[0]
+
+/** 가까운 물을 떠 온다. 보이는 물이 없으면 false. */
+export async function fillBucket(ctx: Ctx): Promise<boolean> {
+  const { bot } = ctx
+  const water = findWater(ctx)
+  if (!water) return false
+  try {
+    // 걸어서 못 가는 동굴 물이면 벽을 뚫고 간다
+    if (!(await approachOre(ctx, water, false))) throw new SkillFailed('물에 접근하지 못함')
+    // 서버는 시선이 벽에 막히면 물을 떠 주지 않으므로, 눈에서 곧게 보이는 물을 고른다
+    const eye = bot.entity.position.offset(0, 1.62, 0)
+    const target = findBlocks(ctx, ['water'], 6, (p) => isSource(ctx, p, 'water') && inReach(ctx, p) && clearLine(bot, eye, center(p)))[0]
+    if (!target) throw new SkillFailed('물이 가려져 있음')
+    await useBucket(ctx, 'bucket', center(target), () => count(bot, 'water_bucket') > 0)
+  } catch (err) {
+    if (err instanceof SkillFailed) ctx.memory.ban(water)
+    throw err
+  }
+  // 물가에서는 굴을 팔 수 없어 바로 다음 일이 막히므로 마른 곳으로 나온다
+  const dry = nearestStandable(bot, 12, (p) => !findNear(ctx, p, 2))
+  if (dry) await attempt(goTo(ctx, new goals.GoalBlock(dry.x, dry.y, dry.z), 15_000))
+  return true
+}
+
+function findNear(ctx: Ctx, p: Vec3, r: number): boolean {
+  for (let x = -r; x <= r; x++) for (let y = -1; y <= r; y++) for (let z = -r; z <= r; z++) if (isLiquid(at(ctx.bot, p.offset(x, y, z)))) return true
+  return false
+}
+
+/** 단단한 바닥 위의 빈칸에 물을 붓는다. */
+export const pourWater = (ctx: Ctx, cell: Vec3) =>
+  useBucket(ctx, 'water_bucket', cell.offset(0.5, 0, 0.5), () => at(ctx.bot, cell)?.name === 'water')

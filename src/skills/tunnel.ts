@@ -26,6 +26,7 @@ export async function tunnelStep(ctx: Ctx, dir: Vec3, dy: -1 | 0 | 1): Promise<b
     // 바닥이 비었거나 위험하면(동굴 천장·용암·마그마) 디딤돌을 놓고 건넌다
     if (!isSolid(ground)) await placeFiller(ctx, floor)
     else if (HARMFUL.has(ground.name)) return false
+    if (!isSolid(at(bot, floor))) return false
     for (const c of clear) await dig(ctx, c)
     await stepTo(ctx, to)
     return true

@@ -5,7 +5,10 @@ import { stoneTools } from './stoneTools.ts'
 import { getFood } from './getFood.ts'
 import { getIron } from './getIron.ts'
 import { smeltAndGear } from './smeltAndGear.ts'
+import { enterNether } from './enterNether.ts'
 import { getDiamonds } from './getDiamonds.ts'
+import { getObsidian } from './getObsidian.ts'
+import { netherKit } from './netherKit.ts'
 import { surviveNight } from './surviveNight.ts'
 
 /**
@@ -21,5 +24,8 @@ export const GOALS: Record<Exclude<Stage, 'CLEAR'>, (ctx: Ctx) => Promise<void>>
   SMELT_AND_GEAR: smeltAndGear,
   DIAMOND_TOOLS: getDiamonds,
   DIAMOND_ARMOR: getDiamonds,
+  NETHER_KIT: netherKit,
+  OBSIDIAN: getObsidian,
+  ENTER_NETHER: enterNether,
   SURVIVE_NIGHT: surviveNight,
 }

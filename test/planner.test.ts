@@ -70,6 +70,25 @@ test('철 곡괭이가 깨지면 철을 다시 구한다', () => {
   const { iron_pickaxe: _, ...rest } = IRON
   assert.equal(nextStage(snap({ ...rest, cooked_beef: 2, oak_planks: 8 }, [...ARMOR, 'shield']), mem({ foodSecured: true })), 'GET_IRON')
 })
+test('스피드런: 최소 철 장비 → 준비물 → 다이아 곡괭이 → 흑요석 → 네더', () => {
+  const run = (items: Record<string, number>, worn: string[] = [], o: Partial<Snapshot> = {}): Snapshot => ({ ...snap(items, worn), route: 'speedrun', ...o })
+  const m = mem({ foodSecured: true })
+  const base = { ...STONE, cooked_beef: 3, stick: 4 }
+  assert.equal(ironNeeded(run(base)), 16)
+  const geared = { ...base, shield: 1, iron_pickaxe: 1, bucket: 1, iron_chestplate: 1, iron_ingot: 1 }
+  const worn = ['shield', 'iron_chestplate']
+  assert.equal(nextStage(run(geared, worn), m), 'NETHER_KIT')
+  assert.equal(nextStage(run(geared, worn, { night: true }), m), 'DIAMOND_TOOLS')
+  const { bucket: _b, iron_ingot: _i, ...rest } = geared
+  const kit = { ...rest, water_bucket: 1, flint_and_steel: 1 }
+  assert.equal(nextStage(run(kit, worn), m), 'DIAMOND_TOOLS')
+  assert.equal(nextStage(run({ ...kit, diamond_pickaxe: 1 }, worn), m), 'OBSIDIAN')
+  const { water_bucket: _w, ...poured } = { ...kit, bucket: 1, diamond_pickaxe: 1 }
+  assert.equal(nextStage(run(poured, worn), { ...m, waterPoured: true }), 'OBSIDIAN')
+  assert.equal(nextStage(run(poured, worn), m), 'NETHER_KIT')
+  assert.equal(nextStage(run({ ...poured, obsidian: 4 }, worn), { ...m, obsidianPlaced: 6 }), 'ENTER_NETHER')
+  assert.equal(nextStage(run({}, [], { dimension: 'the_nether' }), m), 'CLEAR')
+})
 test('원목 분류', () => {
   assert.ok(isLog('dark_oak_log')); assert.ok(isLog('crimson_stem'))
   assert.ok(!isLog('stripped_oak_log')); assert.ok(!isLog('mushroom_stem')); assert.ok(!isLog('oak_planks'))

@@ -1,5 +1,5 @@
 import { GOALS } from '../goals/index.ts'
-import { equipBestGear, snapshot } from '../skills/inventory.ts'
+import { dropJunk, equipBestGear, snapshot } from '../skills/inventory.ts'
 import { reclaimStations } from '../skills/craft.ts'
 import { distance, explore } from '../skills/move.ts'
 import { at, feet, isNight } from '../skills/world.ts'
@@ -36,7 +36,7 @@ export function createGoalRunner(): EngineHooks {
       if (stage === 'CLEAR') {
         return null
       }
-      return { name: stage, run: async (c) => { await equipBestGear(c); await GOALS[stage](c); failures = 0 } }
+      return { name: stage, run: async (c) => { await equipBestGear(c); await dropJunk(c); await GOALS[stage](c); failures = 0 } }
     },
 
     async onFailure(ctx) {

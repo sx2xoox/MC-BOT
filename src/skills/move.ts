@@ -4,7 +4,7 @@ import type { Entity } from 'prismarine-entity'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { FILLER_BLOCKS } from '../core/items.ts'
-import { DIRS, HARMFUL, at, feet, isAir, isLava, isLiquid, isPassable, isSolid } from './world.ts'
+import { DIRS, HARMFUL, at, dimensionOf, feet, isAir, isLava, isLiquid, isPassable, isSolid } from './world.ts'
 
 const { goals, Movements } = pathfinderPkg
 export { goals }
@@ -20,6 +20,11 @@ export function createMovements(bot: Bot) {
     for (const id of ids(HARMFUL)) m.blocksToAvoid.add(id)
     for (const id of ids(['red_sand', 'suspicious_sand', 'suspicious_gravel'])) m.gravityBlocks.add(id)
     m.entitiesToAvoid.add('creeper')
+    // 용암 호숫가 끝을 밟고 가다 밀리거나 미끄러지면 죽으므로 한 칸 떨어져 다닌다
+    m.exclusionAreasStep.push((b) => {
+      if (!b.position || (dimensionOf(bot) === 'overworld' && b.position.y > 12)) return 0
+      return DIRS.some((d) => isLava(at(bot, b.position.plus(d))) || isLava(at(bot, b.position.plus(d).offset(0, -1, 0)))) ? 8 : 0
+    })
     // pathfinder는 onGround일 때만 블록을 캐서, 물속에서 캐는 경로를 받으면 멈춘 채 가라앉는다
     const neighbors = m.getNeighbors.bind(m)
     m.getNeighbors = (node) => {
@@ -116,6 +121,26 @@ export function nearestStandable(bot: Bot, radius: number, accept: (p: Vec3) => 
     if (standable(bot, p) && accept(p)) { best = p; bestDist = d }
   }
   return best
+}
+
+/** 물에 잠긴 구덩이에서는 길찾기가 잘 안 풀리므로 뭍을 보고 점프하며 직진한다. */
+export async function swimTo(ctx: Ctx, shore: Vec3, maxMs = 4000): Promise<boolean> {
+  const { bot } = ctx
+  const end = Date.now() + maxMs
+  const there = () => bot.entity.onGround && !isLiquid(at(bot, feet(bot))) && bot.entity.position.distanceTo(shore.offset(0.5, 0, 0.5)) < 1.5
+  try {
+    while (Date.now() < end && !there()) {
+      const ahead = shore.offset(0.5, 0, 0.5).minus(bot.entity.position)
+      ahead.y = 0
+      const next = bot.entity.position.plus(ahead.scaled(1 / Math.max(1, ahead.norm()))).floored()
+      if ([0, -1, -2].some((y) => isLava(at(bot, next.offset(0, y, 0))))) return false
+      await bot.lookAt(shore.offset(0.5, 1.6, 0.5), true)
+      bot.setControlState('jump', true)
+      bot.setControlState('forward', true)
+      await ctx.sleep(50)
+    }
+  } finally { bot.clearControlStates() }
+  return there()
 }
 
 /** 엔티티에서 멀어진다. */

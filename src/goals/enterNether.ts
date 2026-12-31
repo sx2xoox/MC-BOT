@@ -1,0 +1,118 @@
+import { Vec3 } from 'vec3'
+import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
+import { dig, placeAt, placeFiller, safeToOpen } from '../skills/blocks.ts'
+import { findBlocks } from '../skills/gather.ts'
+import { equip, find } from '../skills/inventory.ts'
+import { goals, goTo, nearestStandable, stepTo } from '../skills/move.ts'
+import { bunker } from '../skills/shelter.ts'
+import { tunnelTo } from '../skills/tunnel.ts'
+import { DIRS, at, dimensionOf, feet, isPassable, isSolid } from '../skills/world.ts'
+
+export interface Site { origin: Vec3; dir: Vec3 }
+
+/** 틀이 뻗는 방향의 앞쪽. 봇은 여기 서서 짓고 들어간다. */
+const front = (dir: Vec3) => new Vec3(-dir.z, 0, dir.x)
+const cell = ({ origin, dir }: Site, across: number, up: number, depth = 0) =>
+  origin.plus(dir.scaled(across)).plus(front(dir).scaled(depth)).offset(0, up, 0)
+
+/** 놓는 순서대로. 모서리는 흑요석 대신 잡석으로 받친다. */
+export function framePlan(site: Site): { pos: Vec3; obsidian: boolean }[] {
+  const c = (across: number, up: number, obsidian: boolean) => ({ pos: cell(site, across, up), obsidian })
+  return [
+    c(0, 0, false), c(3, 0, false), c(1, 0, true), c(2, 0, true),
+    ...[1, 2, 3].flatMap((up) => [c(0, up, true), c(3, up, true)]),
+    c(0, 4, false), c(3, 4, false), c(1, 4, true), c(2, 4, true),
+  ]
+}
+
+/** 포탈을 짓고 불을 붙여 네더로 들어간 뒤, 입구 옆에 몸을 숨긴다. */
+export async function enterNether(ctx: Ctx) {
+  const { bot, memory } = ctx
+  const lit = () => !!memory.portal && at(bot, cell(memory.portal, 1, 1))?.name === 'nether_portal'
+  if (!lit()) {
+    if (memory.portal && !(await attempt(approach(ctx, memory.portal)))) { memory.portal = null; memory.obsidianPlaced = 0; return }
+    if (!memory.portal) {
+      const site = findSite(ctx)
+      if (!site) throw new SkillFailed('포탈을 지을 자리가 없음')
+      await approach(ctx, site)
+      memory.portal = site
+      ctx.log.event('portal', { pos: site.origin }, `포탈 짓기 시작 @ ${site.origin}`)
+    }
+    await build(ctx, memory.portal)
+    await light(ctx, memory.portal, lit)
+  } else await approach(ctx, memory.portal!)
+
+  const site = memory.portal!
+  await attempt(stepTo(ctx, cell(site, 1, 0, 1)))
+  await attempt(stepTo(ctx, cell(site, 1, 1)))
+  for (let t = 0; t < 40 && dimensionOf(bot) !== 'the_nether'; t++) { ctx.progress(); await ctx.sleep(250) }
+  if (dimensionOf(bot) !== 'the_nether') throw new SkillFailed('포탈에 들어가지 못함')
+
+  for (let t = 0; t < 40 && !at(bot, feet(bot)); t++) { ctx.progress(); await ctx.sleep(250) }
+  await ctx.sleep(1000)
+  const away = nearestStandable(bot, 6, (p) => findBlocks(ctx, ['nether_portal'], 8).every((q) => q.distanceTo(p) > 1.5))
+  if (away) await attempt(goTo(ctx, new goals.GoalBlock(away.x, away.y, away.z), 10_000))
+  await attempt(bunker(ctx))
+}
+
+async function approach(ctx: Ctx, site: Site) {
+  const stand = cell(site, 1, 0, 2)
+  if (feet(ctx.bot).equals(stand)) return
+  if (await attempt(goTo(ctx, new goals.GoalBlock(stand.x, stand.y, stand.z), 40_000))) return
+  await tunnelTo(ctx, stand, 0, { maxSteps: 60 })
+}
+
+/** 틀 4x5와 그 앞 두 칸이 들어갈 자리를 덜 파도 되는 순으로 고른다. */
+function findSite(ctx: Ctx): Site | undefined {
+  const { bot } = ctx
+  const from = feet(bot)
+  let best: Site | undefined
+  let bestCost = Infinity
+  for (let y = -1; y <= 2; y++) for (let x = -7; x <= 7; x++) for (let z = -7; z <= 7; z++) for (const dir of DIRS) {
+    const site = { origin: from.offset(x, y, z), dir }
+    let cost = site.origin.distanceTo(from) * 2
+    for (let across = 0; across < 4 && cost < bestCost; across++) for (let depth = 0; depth < 3; depth++) {
+      if (!isSolid(at(bot, cell(site, across, -1, depth)))) cost += 4
+      for (let up = 0; up < 5; up++) {
+        const p = cell(site, across, up, depth)
+        if (isPassable(at(bot, p))) continue
+        cost += safeToOpen(ctx, p) ? 1 : Infinity
+      }
+    }
+    if (cost < bestCost) { best = site; bestCost = cost }
+  }
+  return best
+}
+
+async function build(ctx: Ctx, site: Site) {
+  const { bot, memory } = ctx
+  const plan = framePlan(site)
+  const frame = new Set(plan.map((f) => String(f.pos)))
+  for (let depth = 2; depth >= 0; depth--) for (let up = 0; up < 5; up++) for (let across = 0; across < 4; across++) {
+    const p = cell(site, across, up, depth)
+    const b = at(bot, p)
+    if (frame.has(String(p)) && (b?.name === 'obsidian' || (isSolid(b) && !plan.find((f) => f.pos.equals(p))!.obsidian))) continue
+    if (!isPassable(b)) await dig(ctx, p)
+    if (up === 0 && !isSolid(at(bot, p.offset(0, -1, 0)))) await attempt(placeFiller(ctx, p.offset(0, -1, 0)))
+  }
+  for (const { pos, obsidian } of plan) {
+    if (obsidian) await placeAt(ctx, pos, 'obsidian')
+    else await placeFiller(ctx, pos)
+    memory.obsidianPlaced = plan.filter((f) => f.obsidian && at(bot, f.pos)?.name === 'obsidian').length
+    ctx.progress()
+  }
+}
+
+async function light(ctx: Ctx, site: Site, lit: () => boolean) {
+  const { bot } = ctx
+  const flint = find(bot, 'flint_and_steel')
+  if (!flint) throw new SkillFailed('부싯돌과 부시 없음')
+  await equip(ctx, flint)
+  const base = at(bot, cell(site, 1, 0))!
+  await bot.lookAt(base.position.offset(0.5, 1, 0.5), true)
+  await ctx.sleep(150)
+  await ctx.guard(bot.activateBlock(base, new Vec3(0, 1, 0)), 3000, '포탈 점화')
+  for (let t = 0; t < 20 && !lit(); t++) await ctx.sleep(100)
+  if (!lit()) throw new SkillFailed('포탈에 불이 붙지 않음')
+  ctx.log.event('portal', { lit: true }, '포탈 점화')
+}

@@ -1,7 +1,7 @@
 import { attempt, type Ctx } from '../core/context.ts'
 import { COOKABLE } from '../core/items.ts'
 import { cookedCount, FOOD_TARGET } from '../core/planner.ts'
-import { count, snapshot } from '../skills/inventory.ts'
+import { count, dropJunk, snapshot } from '../skills/inventory.ts'
 import { findPrey, hunt } from '../skills/hunt.ts'
 import { explore } from '../skills/move.ts'
 import { ensureFuel, plankFuel, smelt } from '../skills/smelt.ts'
@@ -18,6 +18,7 @@ export async function getFood(ctx: Ctx) {
   if (missing() > 0) await ensureSurface(ctx)
   for (let explored = 0; missing() > 0;) {
     const prey = findPrey(ctx)
+    await dropJunk(ctx) // 가방이 차 있으면 잡아도 고기를 줍지 못한다
     if (prey) { await attempt(hunt(ctx, prey)); continue }
     if (explored++ >= MAX_EXPLORE) {
       if (rawCount(ctx) > 0) break // 모은 만큼이라도 굽는다

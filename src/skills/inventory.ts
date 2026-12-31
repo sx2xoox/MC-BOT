@@ -3,7 +3,8 @@ import type { Block } from 'prismarine-block'
 import type { Bot } from 'mineflayer'
 import { attempt, type Ctx } from '../core/context.ts'
 import { ARMOR_PIECES, armorTier, FILLER_BLOCKS, JUNK_KEEP, toolTier } from '../core/items.ts'
-import type { Snapshot } from '../core/planner.ts'
+import type { Route, Snapshot } from '../core/planner.ts'
+import { dimensionOf, isNight } from './world.ts'
 
 const ARMOR_SLOT = { helmet: ['head', 5], chestplate: ['torso', 6], leggings: ['legs', 7], boots: ['feet', 8] } as const
 const OFFHAND = 45
@@ -18,8 +19,11 @@ function usesLeft(item: Item): number {
   return item.maxDurability ? item.maxDurability - (item.durabilityUsed ?? 0) : Infinity
 }
 
+const routes = new WeakMap<Bot, Route>()
+export const setRoute = (bot: Bot, route: Route) => { routes.set(bot, route) }
+
 export function snapshot(bot: Bot): Snapshot {
-  const s: Snapshot = { items: {}, tools: [], worn: [] }
+  const s: Snapshot = { items: {}, tools: [], worn: [], route: routes.get(bot), dimension: dimensionOf(bot), night: isNight(bot) }
   bot.inventory.slots.forEach((item, slot) => {
     if (!item || slot < 5) return
     s.items[item.name] = (s.items[item.name] ?? 0) + item.count
@@ -76,10 +80,24 @@ export async function equipToolFor(ctx: Ctx, block: Block) {
   }
 }
 
+/** 더 좋은 것을 입었거나 들고 있어서 쓸 일이 없는 장비 */
+function outclassed(bot: Bot): Item[] {
+  const items = bot.inventory.items()
+  return items.filter((i) => {
+    for (const piece of ARMOR_PIECES) {
+      const worn = bot.inventory.slots[ARMOR_SLOT[piece][1]]
+      if (worn && armorTier(i.name, piece) >= 0 && armorTier(i.name, piece) <= armorTier(worn.name, piece)) return true
+    }
+    const kind = /^wooden_(\w+)$/.exec(i.name)?.[1] as 'pickaxe' | undefined
+    return !!kind && toolTier(i.name, kind) >= 0 && items.some((o) => toolTier(o.name, kind) > toolTier(i.name, kind))
+  })
+}
+
 /** 빈 칸이 부족하면 잡동사니를 버린다. */
 export async function dropJunk(ctx: Ctx, minFree = 4) {
   const { bot } = ctx
   if (bot.inventory.emptySlotCount() >= minFree) return
+  for (const item of outclassed(bot)) await attempt(ctx.guard(bot.tossStack(item), 5000, `${item.name} 버리기`))
   for (const [name, keep] of Object.entries(JUNK_KEEP)) {
     const extra = count(bot, name) - keep
     const item = find(bot, name)

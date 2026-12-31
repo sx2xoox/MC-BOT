@@ -11,6 +11,14 @@ export const inReach = (ctx: Ctx, p: Vec3) =>
   ctx.bot.entity.position.offset(0, 1.62, 0).distanceTo(center(p)) <= REACH
 
 /** 손 닿는 블록 하나를 캔다. 위에서 모래·자갈이 떨어지면 빌 때까지 반복한다. */
+/**
+ * minecraft-data 1.21+는 광석·흑요석의 재질이 'incorrect_for_wooden_tool'로 잘못 들어 있어
+ * 곡괭이 속도가 빠진 채 계산된다(흑요석 9.4초 → 75초). 실제로는 모두 곡괭이 블록이다.
+ */
+export function fixPickaxeBlocks(registry: { blocksArray: { material?: string }[] }) {
+  for (const b of registry.blocksArray) if (b.material?.startsWith('incorrect_for_')) b.material = 'mineable/pickaxe'
+}
+
 export async function dig(ctx: Ctx, pos: Vec3) {
   const { bot } = ctx
   for (let i = 0; i < 12; i++) {

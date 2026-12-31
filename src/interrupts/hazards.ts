@@ -1,8 +1,9 @@
+import type { Vec3 } from 'vec3'
 import type { Interrupt } from '../core/engine.ts'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { dig, placeFiller } from '../skills/blocks.ts'
-import { explore, goNear, goTo, goals, nearestStandable, stepTo } from '../skills/move.ts'
-import { DIRS, HARMFUL, at, feet, isAir, isLava, isLiquid, isSolid, touchesLava } from '../skills/world.ts'
+import { explore, goNear, goTo, goals, nearestStandable, stepTo, swimTo } from '../skills/move.ts'
+import { DIRS, HARMFUL, at, clearLine, feet, isAir, isLava, isLiquid, isSolid, touchesLava } from '../skills/world.ts'
 
 const head = (ctx: Ctx) => feet(ctx.bot).offset(0, 1, 0)
 const falling = (name = '') => /sand|gravel|concrete_powder/.test(name)
@@ -14,13 +15,15 @@ export const lava: Interrupt = {
   should: ({ bot }) => {
     const f = feet(bot)
     if ([f, f.offset(0, 1, 0)].some((p) => HARMFUL.has(at(bot, p)?.name ?? ''))) return true
+    // 용암 표면에서 떠오른 순간에는 몸이 공기 중에 있어도 아직 빠져 있는 것이다
+    if (isLava(at(bot, f.offset(0, -1, 0)))) return true
     // 바로 옆 칸이 용암이면 한 걸음만 잘못 디뎌도 빠진다
     return DIRS.some((d) => isLava(at(bot, f.plus(d))) || isLava(at(bot, f.plus(d).offset(0, 1, 0))))
   },
   async run(ctx) {
     const { bot } = ctx
     const f = feet(bot)
-    const inside = HARMFUL.has(at(bot, f)?.name ?? '')
+    const inside = [f, f.offset(0, -1, 0)].some((p) => isLava(at(bot, p))) || HARMFUL.has(at(bot, f)?.name ?? '')
     if (!inside) {
       for (const d of DIRS) for (const y of [0, 1]) {
         const p = f.plus(d).offset(0, y, 0)
@@ -28,19 +31,45 @@ export const lava: Interrupt = {
       }
       if (!this.should(ctx)) return
     }
+    if (inside) return escapeLava(ctx)
     const safe = nearestStandable(bot, 6, (p) => !p.equals(f))
     if (!safe) { bot.setControlState('jump', true); await ctx.sleep(400); throw new SkillFailed('안전한 칸 없음') }
-    if (inside) {
-      // 용암 속에서는 길찾기 계산을 기다릴 여유가 없다: 곧장 점프하며 직진
-      const end = Date.now() + 2500
-      while (Date.now() < end && this.should(ctx)) {
-        await bot.lookAt(safe.offset(0.5, 1.6, 0.5), true)
-        bot.setControlState('forward', true); bot.setControlState('jump', true); bot.setControlState('sprint', true)
-        await ctx.sleep(50)
-      }
-      bot.clearControlStates()
-    } else if (!(await attempt(goNear(ctx, safe, 0, 4000)))) await stepTo(ctx, safe)
+    if (!(await attempt(goNear(ctx, safe, 0, 4000)))) await stepTo(ctx, safe)
   },
+}
+
+/**
+ * 용암 속에서는 길찾기 계산을 기다릴 여유가 없다. 보이는 뭍으로 점프하며 직진하고,
+ * 바로 못 나가면 발밑과 진행 방향의 용암을 블록으로 메워 딛고 올라선다.
+ */
+async function escapeLava(ctx: Ctx) {
+  const { bot } = ctx
+  const started = Date.now()
+  const out = () => { const f = feet(bot); return bot.entity.onGround && ![f, f.offset(0, -1, 0)].some((p) => isLava(at(bot, p))) }
+  let nextFill = started + 700
+  try {
+    while (Date.now() - started < 12_000 && !out()) {
+      const eye = bot.entity.position.offset(0, 1.62, 0)
+      const shore = nearestStandable(bot, 6, (p) => clearLine(bot, eye, p.offset(0.5, 1.2, 0.5))) ?? nearestStandable(bot, 6)
+      if (shore) await bot.lookAt(shore.offset(0.5, 1.6, 0.5), true)
+      bot.setControlState('jump', true)
+      bot.setControlState('forward', !!shore)
+      bot.setControlState('sprint', !!shore)
+      await ctx.sleep(50)
+      if (Date.now() < nextFill) continue
+      nextFill = Date.now() + 300
+      const f = feet(bot)
+      const ahead = shore ? DIRS.reduce((a, b) => (shore.minus(f).dot(b) > shore.minus(f).dot(a) ? b : a)) : DIRS[0]
+      const cells = [f.offset(0, -1, 0), f.plus(ahead).offset(0, -1, 0), f.plus(ahead)]
+      const hole = cells.find((p) => isLava(at(bot, p)))
+      if (hole) await attempt(ctx.guard(placeFiller(ctx, hole), 800, '용암 메우기'))
+    }
+  } finally { bot.clearControlStates() }
+  if (!out()) throw new SkillFailed('용암에서 나오지 못함')
+  // 메운 블록 위는 여전히 용암 한가운데이므로 뭍까지 건너간다
+  const nearLava = (p: Vec3) => [-1, 0, 1].some((x) => [-1, 0, 1].some((z) => isLava(at(bot, p.offset(x, -1, z)))))
+  const dry = nearestStandable(bot, 16, (p) => !nearLava(p))
+  if (dry) await attempt(goTo(ctx, new goals.GoalBlock(dry.x, dry.y, dry.z), 15_000))
 }
 
 /** 산소 부족 → 위로 헤엄친 뒤 뭍으로 */
@@ -65,6 +94,7 @@ export const drowning: Interrupt = {
       }
     } finally { bot.clearControlStates() }
     const shore = nearestStandable(bot, 12)
+    if (shore && await swimTo(ctx, shore)) return
     if (shore && await attempt(goTo(ctx, new goals.GoalBlock(shore.x, shore.y, shore.z), 15_000))) return
     if (!(await climbOut(ctx))) await explore(ctx)
   },

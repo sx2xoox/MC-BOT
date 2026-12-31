@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -5,12 +6,14 @@ import path from 'node:path'
 import { test } from 'node:test'
 import type { Recipe } from 'prismarine-recipe'
 import { Vec3 } from 'vec3'
+import { framePlan } from '../src/goals/enterNether.ts'
 import { loadConfig } from '../src/config.ts'
 import { formatMs, RunLogger } from '../src/ops/logger.ts'
-import { scaffoldCell } from '../src/skills/blocks.ts'
+import { fixPickaxeBlocks, scaffoldCell } from '../src/skills/blocks.ts'
 import { threats } from '../src/skills/combat.ts'
 import { fitRecipe } from '../src/skills/craft.ts'
 import { stepPlan } from '../src/skills/tunnel.ts'
+import { DIRS, FACES } from '../src/skills/world.ts'
 
 const NAMES: Record<number, string> = { 1: 'oak_planks', 2: 'birch_planks', 3: 'iron_ingot', 4: 'cobblestone', 5: 'cobbled_deepslate', 6: 'stick' }
 const recipe = (rows: number[][]) => ({ inShape: rows.map((r) => r.map((id) => ({ id, metadata: null, count: 1 }))) }) as unknown as Recipe
@@ -94,4 +97,30 @@ test('사방을 막은 뒤에는 모서리 틈으로 보이는 적을 위협으�
   assert.equal(threats(bot as never).length, 0)
   open.add('(1, 0, 0)'); open.add('(1, 1, 0)')
   assert.equal(threats(bot as never).length, 1)
+})
+
+test('포탈 틀은 흑요석 10개이고, 매번 먼저 놓인 블록이나 바닥을 짚고 놓을 수 있다', () => {
+  for (const dir of DIRS) {
+    const plan = framePlan({ origin: new Vec3(5, 10, -3), dir })
+    assert.equal(plan.filter((f) => f.obsidian).length, 10)
+    const placed = new Set<string>()
+    for (const { pos } of plan) {
+      assert.ok(pos.y === 10 || FACES.some((f) => placed.has(String(pos.plus(f)))), String(pos))
+      placed.add(String(pos))
+    }
+    assert.equal(placed.size, 14)
+  }
+})
+
+test('1.21 이후 버전에서도 광석과 흑요석을 정상 속도로 캔다', () => {
+  const require = createRequire(import.meta.url)
+  for (const version of ['1.21.4', '1.21.11']) {
+    const registry = require('prismarine-registry')(version)
+    const Block = require('prismarine-block')(registry)
+    fixPickaxeBlocks(registry)
+    const time = (block: string, tool: string) =>
+      Block.fromStateId(registry.blocksByName[block].defaultState, 0).digTime(registry.itemsByName[tool].id, false, false, false)
+    assert.equal(time('obsidian', 'diamond_pickaxe'), 9400)
+    assert.equal(time('iron_ore', 'stone_pickaxe'), 1150)
+  }
 })

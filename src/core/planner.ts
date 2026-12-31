@@ -3,11 +3,19 @@ import {
   toolTier, type ArmorPiece, type ToolKind,
 } from './items.ts'
 
+/** survival: 철·다이아 풀셋까지 안전하게. speedrun: 최소 장비로 네더까지 최단. */
+export type Route = 'survival' | 'speedrun'
+
 /**
  * 순수 함수 플래너: "지금 가진 것"만 보고 다음 단계를 결정한다.
  * 진행도를 따로 저장하지 않으므로 죽거나 도구가 깨지면 자동으로 부족한 단계로 회귀한다.
  */
 export interface Snapshot {
+  /** 없으면 survival */
+  route?: Route
+  /** 없으면 overworld */
+  dimension?: string
+  night?: boolean
   /** 인벤토리 + 장착 슬롯 전체 합계 */
   items: Record<string, number>
   /** 내구도가 거의 바닥나 곧 깨질 도구는 제외한 사용 가능 도구 */
@@ -21,16 +29,24 @@ export interface PlanMemory {
   foodSecured: boolean
   /** 장비 완비 상태로 죽지 않고 넘긴 밤 */
   nightsSurvived: number
+  /** 짓고 있는 포탈 틀에 이미 놓은 흑요석 */
+  obsidianPlaced?: number
+  /** 흑요석을 만들려고 물을 부어 둔 상태인가 */
+  waterPoured?: boolean
 }
 
-export type Stage = 'GET_WOOD' | 'STONE_TOOLS' | 'GET_FOOD' | 'GET_IRON' | 'SMELT_AND_GEAR' | 'DIAMOND_TOOLS' | 'DIAMOND_ARMOR' | 'SURVIVE_NIGHT' | 'CLEAR'
+export type Stage = 'GET_WOOD' | 'STONE_TOOLS' | 'GET_FOOD' | 'GET_IRON' | 'SMELT_AND_GEAR' | 'NETHER_KIT' | 'DIAMOND_TOOLS' | 'DIAMOND_ARMOR' | 'OBSIDIAN' | 'ENTER_NETHER' | 'SURVIVE_NIGHT' | 'CLEAR'
 /** 밤은 다이아를 캐며 땅속에서 넘기므로 SURVIVE_NIGHT은 대개 이미 끝나 있다. */
-export const STAGES: Stage[] = ['GET_WOOD', 'STONE_TOOLS', 'GET_FOOD', 'GET_IRON', 'SMELT_AND_GEAR', 'DIAMOND_TOOLS', 'DIAMOND_ARMOR', 'SURVIVE_NIGHT', 'CLEAR']
+export const STAGES: Record<Route, Stage[]> = {
+  survival: ['GET_WOOD', 'STONE_TOOLS', 'GET_FOOD', 'GET_IRON', 'SMELT_AND_GEAR', 'DIAMOND_TOOLS', 'DIAMOND_ARMOR', 'SURVIVE_NIGHT', 'CLEAR'],
+  speedrun: ['GET_WOOD', 'STONE_TOOLS', 'GET_FOOD', 'GET_IRON', 'SMELT_AND_GEAR', 'NETHER_KIT', 'DIAMOND_TOOLS', 'OBSIDIAN', 'ENTER_NETHER', 'CLEAR'],
+}
 
 export const FOOD_TARGET = 6
 export const COAL_TARGET = 8
 export const START_LOGS = 12
-const FULL_GEAR = 7 // 갑옷 4 + 방패·검·곡괭이
+/** 모서리를 뺀 최소 네더 포탈 */
+export const PORTAL_OBSIDIAN = 10
 const ARMOR_COST: Record<ArmorPiece, number> = { helmet: 5, chestplate: 8, leggings: 7, boots: 4 }
 
 const count = (s: Snapshot, pred: (n: string) => boolean) =>
@@ -44,12 +60,21 @@ export const coalCount = (s: Snapshot) => (s.items.coal ?? 0) + (s.items.charcoa
 export const cookedCount = (s: Snapshot) => count(s, (n) => COOKED.includes(n) || n === 'bread')
 export const ironCount = (s: Snapshot) => (s.items.raw_iron ?? 0) + (s.items.iron_ingot ?? 0)
 
+const hasBucket = (s: Snapshot) => ['bucket', 'water_bucket', 'lava_bucket'].some((n) => has(s, n))
+
 /** 아직 없는 철 장비 목록. 앞쪽부터 제작한다(생존 기여도 순). */
 export function missingGear(s: Snapshot): { item: string; iron: number }[] {
   const out: { item: string; iron: number }[] = []
   const armor = (piece: ArmorPiece) => {
     const owned = Object.keys(s.items).some((n) => s.items[n] > 0 && armorTier(n, piece) >= IRON_ARMOR_TIER)
     if (!owned) out.push({ item: `iron_${piece}`, iron: ARMOR_COST[piece] })
+  }
+  if (s.route === 'speedrun') {
+    if (!has(s, 'shield')) out.push({ item: 'shield', iron: 1 })
+    if (bestTool(s, 'pickaxe') < IRON_TIER) out.push({ item: 'iron_pickaxe', iron: 3 })
+    if (!hasBucket(s)) out.push({ item: 'bucket', iron: 3 })
+    armor('chestplate')
+    return out
   }
   // 철 9개씩 끊어 만들기 좋게: 방패+흉갑 → 검+각반 → 투구+부츠 → 곡괭이
   if (!has(s, 'shield')) out.push({ item: 'shield', iron: 1 })
@@ -64,6 +89,7 @@ export function missingGear(s: Snapshot): { item: string; iron: number }[] {
 export function missingDiamond(s: Snapshot): { item: string; diamonds: number }[] {
   const out: { item: string; diamonds: number }[] = []
   if (bestTool(s, 'pickaxe') < DIAMOND_TIER) out.push({ item: 'diamond_pickaxe', diamonds: 3 })
+  if (s.route === 'speedrun') return out
   if (bestTool(s, 'sword') < DIAMOND_TIER) out.push({ item: 'diamond_sword', diamonds: 2 })
   for (const piece of ARMOR_PIECES) {
     const owned = Object.keys(s.items).some((n) => s.items[n] > 0 && armorTier(n, piece) >= DIAMOND_ARMOR_TIER)
@@ -74,7 +100,8 @@ export function missingDiamond(s: Snapshot): { item: string; diamonds: number }[
 export const diamondToolsReady = (s: Snapshot) => !missingDiamond(s).some((g) => /_(pickaxe|sword)$/.test(g.item))
 export const diamondsNeeded = (s: Snapshot) => missingDiamond(s).reduce((sum, g) => sum + g.diamonds, 0)
 
-export const ironNeeded = (s: Snapshot) => missingGear(s).reduce((sum, g) => sum + g.iron, 0)
+export const ironNeeded = (s: Snapshot) => missingGear(s).reduce((sum, g) => sum + g.iron, 0) +
+  (s.route === 'speedrun' && !has(s, 'flint_and_steel') ? 1 : 0)
 
 /** 나무 총량을 판자 단위로 환산 (원목 1 = 판자 4, 막대기 2 = 판자 1) */
 export const woodUnits = (s: Snapshot) => logCount(s) * 4 + count(s, isPlanks) + Math.floor((s.items.stick ?? 0) / 2)
@@ -100,11 +127,13 @@ export function woodNeeded(s: Snapshot): number {
 
 export const gearComplete = (s: Snapshot) => missingGear(s).length === 0
 export function gearWorn(s: Snapshot): boolean {
-  return s.worn.includes('shield') && ARMOR_PIECES.every((p) => s.worn.some((n) => armorTier(n, p) >= IRON_ARMOR_TIER))
+  return s.worn.includes('shield') && (s.route === 'speedrun' ? ['chestplate'] as const : ARMOR_PIECES).every((p) => s.worn.some((n) => armorTier(n, p) >= IRON_ARMOR_TIER))
 }
 
 /** 남은 원철을 전부 제련할 석탄이 있는가 */
 const fuelReady = (s: Snapshot) => coalCount(s) * 8 >= (s.items.raw_iron ?? 0)
+
+const obsidianReady = (s: Snapshot, m: PlanMemory) => (s.items.obsidian ?? 0) + (m.obsidianPlaced ?? 0) >= PORTAL_OBSIDIAN
 
 export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
   switch (stage) {
@@ -113,24 +142,34 @@ export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
       return bestTool(s, 'pickaxe') >= STONE_TIER && bestTool(s, 'sword') >= STONE_TIER &&
         bestTool(s, 'axe') >= STONE_TIER && has(s, 'furnace') && has(s, 'crafting_table')
     case 'GET_FOOD':
+      // 밤에는 사냥할 수 없으니 스피드런에서는 굴착을 이어 가고 아침에 구한다
+      if (s.route === 'speedrun' && s.night && bestTool(s, 'pickaxe') >= IRON_TIER) return true
       // 철을 캐고 있었다면 식량은 이미 확보했던 것 (봇을 껐다 켜도 사냥으로 되돌아가지 않게)
-      return m.foodSecured || ironCount(s) > 0 || missingGear(s).length < FULL_GEAR ? cookedCount(s) >= 1 : cookedCount(s) >= FOOD_TARGET
-    case 'GET_IRON': return gearComplete(s) || (ironCount(s) >= ironNeeded(s) && fuelReady(s))
+      return m.foodSecured || ironCount(s) > 0 || bestTool(s, 'pickaxe') >= IRON_TIER ? cookedCount(s) >= 1 : cookedCount(s) >= FOOD_TARGET
+    case 'GET_IRON': return ironNeeded(s) === 0 || (ironCount(s) >= ironNeeded(s) && fuelReady(s))
     case 'SMELT_AND_GEAR': return gearComplete(s) && gearWorn(s)
-    case 'DIAMOND_TOOLS': return diamondToolsReady(s)
+    case 'NETHER_KIT': return has(s, 'flint_and_steel') && (has(s, 'water_bucket') || !!m.waterPoured || obsidianReady(s, m))
+    case 'DIAMOND_TOOLS': return diamondToolsReady(s) || (s.route === 'speedrun' && obsidianReady(s, m))
     case 'DIAMOND_ARMOR': return missingDiamond(s).length === 0
+    case 'OBSIDIAN': return obsidianReady(s, m)
+    case 'ENTER_NETHER': return s.dimension === 'the_nether'
     case 'SURVIVE_NIGHT': return m.nightsSurvived >= 1
     case 'CLEAR': return false
   }
 }
 
 export function nextStage(s: Snapshot, m: PlanMemory, deferred: ReadonlySet<Stage> = new Set()): Stage {
-  return STAGES.find((st) => !deferred.has(st) && !isStageDone(st, s, m)) ?? 'CLEAR'
+  // 네더에는 나무도 동물도 없으므로 지상 단계로 되돌아가지 않는다 (네더 단계는 아직 없음)
+  if (s.dimension === 'the_nether') return 'CLEAR'
+  const next = STAGES[s.route ?? 'survival'].find((st) => !deferred.has(st) && !isStageDone(st, s, m)) ?? 'CLEAR'
+  // 준비물은 지상에서 구해야 하므로, 밤이면 땅속 일인 다이아를 먼저 한다
+  return next === 'NETHER_KIT' && s.night && !isStageDone('DIAMOND_TOOLS', s, m) ? 'DIAMOND_TOOLS' : next
 }
 
 /** 밤에 지하에서 계속할 수 있는 단계인가 (나무·사냥은 지상이 필요) */
 export function worksUnderground(stage: Stage, s: Snapshot): boolean {
-  if (stage === 'SMELT_AND_GEAR' || stage === 'DIAMOND_TOOLS' || stage === 'DIAMOND_ARMOR' || stage === 'SURVIVE_NIGHT' || stage === 'CLEAR') return true
+  if (stage === 'SMELT_AND_GEAR' || stage === 'DIAMOND_TOOLS' || stage === 'DIAMOND_ARMOR' || stage === 'OBSIDIAN' || stage === 'ENTER_NETHER' || stage === 'SURVIVE_NIGHT' || stage === 'CLEAR') return true
+  if (stage === 'NETHER_KIT') return bestTool(s, 'pickaxe') >= STONE_TIER
   return (stage === 'GET_IRON' || stage === 'STONE_TOOLS') && (bestTool(s, 'pickaxe') >= 0 || woodUnits(s) >= 8)
 }
 

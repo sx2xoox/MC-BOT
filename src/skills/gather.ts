@@ -142,7 +142,7 @@ export async function huntOre(ctx: Ctx, names: string[], done: () => boolean, de
   })
 }
 
-async function approachOre(ctx: Ctx, ore: Vec3, undergroundOnly: boolean): Promise<boolean> {
+export async function approachOre(ctx: Ctx, ore: Vec3, undergroundOnly: boolean): Promise<boolean> {
   const { bot } = ctx
   if (inReach(ctx, ore)) return true
   // 방금 몹에게 밀린 곳이면 동굴로 걸어 나가지 않고 벽을 뚫고 간다

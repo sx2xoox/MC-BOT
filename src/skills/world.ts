@@ -39,6 +39,7 @@ const skyCache = new WeakMap<Bot, { at: number; pos: string; open: boolean }>()
  * 나무 그늘은 지상, 입구를 막은 굴은 지하로 정확히 구분된다.
  */
 export function reachesSky(bot: Bot): boolean {
+  if (!inOverworld(bot)) return false
   const start = feet(bot).offset(0, 1, 0)
   const cached = skyCache.get(bot)
   if (cached && cached.pos === start.toString() && Date.now() - cached.at < 500) return cached.open
@@ -68,9 +69,13 @@ function columnOpen(_bot: Bot, p: Vec3, passes: (p: Vec3) => boolean): boolean {
   return true
 }
 
+/** 버전에 따라 'minecraft:the_nether'처럼 오기도 한다 */
+export const dimensionOf = (bot: Bot) => String(bot.game?.dimension ?? 'overworld').replace('minecraft:', '')
+const inOverworld = (bot: Bot) => dimensionOf(bot) === 'overworld'
+
 /** 해 질 무렵(몹 스폰 직전)부터 새벽까지. 침대는 12542틱부터 사용 가능. */
-export const isNight = (bot: Bot) => bot.time.timeOfDay >= 12300 && bot.time.timeOfDay < 23400
-export const canSleepNow = (bot: Bot) => bot.time.timeOfDay >= 12542 && bot.time.timeOfDay < 23400
+export const isNight = (bot: Bot) => inOverworld(bot) && bot.time.timeOfDay >= 12300 && bot.time.timeOfDay < 23400
+export const canSleepNow = (bot: Bot) => inOverworld(bot) && bot.time.timeOfDay >= 12542 && bot.time.timeOfDay < 23400
 
 /** 두 점 사이를 막는 단단한 블록이 없는가 */
 export function clearLine(bot: Bot, from: Vec3, to: Vec3): boolean {
