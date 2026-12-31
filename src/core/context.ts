@@ -30,6 +30,8 @@ export class Memory implements PlanMemory {
   /** 몹에게 밀렸던 장소. 한동안 근처 광석을 노리지 않는다. */
   dangerZones: { pos: Vec3; until: number }[] = []
   deferred = new Map<Stage, number>()
+  /** 지나가며 본 물. 양동이를 채울 때 처음부터 다시 찾지 않는다 */
+  waters: Vec3[] = []
   exploreHeading = Math.random() * Math.PI * 2
   mineHeading = Math.floor(Math.random() * 4)
   /** 이번 실행에서 이미 달성한 구간 기록 */
@@ -49,6 +51,7 @@ export class Memory implements PlanMemory {
   onDimensionChange() {
     this.stations = []
     this.dangerZones = []
+    this.waters = []
     this.blacklist.clear()
     this.waterPoured = false
   }
@@ -60,6 +63,14 @@ export class Memory implements PlanMemory {
     this.deferred.clear()
   }
   ban(pos: Vec3 | string, ms = 180_000) { this.blacklist.set(pos.toString(), Date.now() + ms) }
+  noteWater(pos: Vec3) {
+    if (!this.waters.some((w) => w.distanceTo(pos) < 24)) this.waters = [...this.waters.slice(-15), pos.clone()]
+  }
+  /** from에서 가로로 가장 가까운, 아직 가 볼 만한 물 */
+  knownWater(from: Vec3): Vec3 | null {
+    const flat = (w: Vec3) => Math.hypot(w.x - from.x, w.z - from.z)
+    return this.waters.filter((w) => !this.banned(w)).sort((a, b) => flat(a) - flat(b))[0] ?? null
+  }
   banned(pos: Vec3 | string) { return (this.blacklist.get(pos.toString()) ?? 0) > Date.now() }
   markDanger(pos: Vec3) {
     this.dangerZones = [...this.dangerZones.filter((z) => z.until > Date.now()), { pos: pos.clone(), until: Date.now() + 5 * 60_000 }]

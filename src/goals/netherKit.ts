@@ -1,13 +1,14 @@
+import type { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { dig, findStationSpot, pickup, placeAt } from '../skills/blocks.ts'
 import { fillBucket, findWater } from '../skills/bucket.ts'
 import { craft, reclaimStations } from '../skills/craft.ts'
 import { approachOre, findBlocks } from '../skills/gather.ts'
 import { count } from '../skills/inventory.ts'
-import { explore } from '../skills/move.ts'
+import { explore, goals, goTo } from '../skills/move.ts'
 import { smelt } from '../skills/smelt.ts'
-import { tunnelAlong } from '../skills/tunnel.ts'
-import { feet, exposed, at, isNight, reachesSky } from '../skills/world.ts'
+import { tunnelAlong, tunnelTo } from '../skills/tunnel.ts'
+import { DIRS, feet, exposed, at, isNight, reachesSky } from '../skills/world.ts'
 import { ensureSurface } from './surface.ts'
 
 /** 네더 준비물: 부싯돌과 부시, 물 양동이 */
@@ -19,7 +20,7 @@ export async function netherKit(ctx: Ctx) {
     await craft(ctx, 'flint_and_steel')
     await reclaimStations(ctx)
   }
-  if (!count(bot, 'water_bucket')) await seek(ctx, '물', () => !!findWater(ctx), () => fillBucket(ctx))
+  if (!count(bot, 'water_bucket')) await seek(ctx, '물', () => !!findWater(ctx), () => fillBucket(ctx), () => goToKnownWater(ctx))
 }
 
 /** 자갈 하나를 놓고 캐기를 되풀이한다. 캘 때마다 10% 확률로 부싯돌이 나온다. */
@@ -44,15 +45,40 @@ async function getFlint(ctx: Ctx) {
   }
 }
 
+const RECALL_RANGE = 160
+
+/** 전에 본 물이 있으면 그리로 간다. 밤에는 땅속으로, 낮에는 올라가서 걸어간다. 갈 곳이 없으면 false. */
+async function goToKnownWater(ctx: Ctx): Promise<boolean> {
+  const { bot, memory } = ctx
+  const flat = (w: Vec3) => Math.hypot(w.x - bot.entity.position.x, w.z - bot.entity.position.z)
+  const water = memory.knownWater(bot.entity.position)
+  if (!water || flat(water) > RECALL_RANGE) return false
+  ctx.log.event('water', { pos: water }, `전에 본 물로 이동 @ ${water} (${Math.round(flat(water))}칸)`)
+  const seen = () => !!findWater(ctx)
+  const d = water.minus(bot.entity.position)
+  memory.mineHeading = DIRS.reduce((best, v, i) => (v.dot(d) > DIRS[best].dot(d) ? i : best), 0)
+  if (!isNight(bot)) await attempt(ensureSurface(ctx, seen))
+  if (isNight(bot)) await attempt(tunnelTo(ctx, water, 3, { maxSteps: 220, onStep: seen }))
+  else for (let leg = 0; leg < 10 && !seen() && flat(water) > 6; leg++) {
+    const p = bot.entity.position
+    const k = Math.min(1, 32 / flat(water))
+    if (!(await attempt(goTo(ctx, new goals.GoalNearXZ(p.x + (water.x - p.x) * k, p.z + (water.z - p.z) * k, 4), 40_000)))) break
+  }
+  // 한 번 가 봤으면 성패와 관계없이 같은 곳으로 되돌아가지 않는다
+  memory.ban(water, 10 * 60_000)
+  return seen()
+}
+
 /** 물과 자갈은 얕은 땅속에 많다. 지상은 아니어서 밤에도 안전하다. */
 const NIGHT_SEARCH_Y = 35
 
 /** 얻을 때까지 지상을 돌아다닌다. 땅속에서 올라가는 도중에 보이면 거기서 멈추고, 밤에는 땅속만 뒤진다. */
-async function seek(ctx: Ctx, what: string, visible: () => boolean, take: () => Promise<boolean>) {
+async function seek(ctx: Ctx, what: string, visible: () => boolean, take: () => Promise<boolean>, recall: () => Promise<boolean> = async () => false) {
   for (let i = 0; i < 10; i++) {
     let found = false
     await attempt((async () => { found = await take() })())
     if (found) return
+    if (await recall()) continue
     if (isNight(ctx.bot)) await tunnelAlong(ctx, 24, () => (feet(ctx.bot).y < NIGHT_SEARCH_Y ? 1 : 0), visible)
     else if (!reachesSky(ctx.bot)) await ensureSurface(ctx, visible)
     else await explore(ctx)

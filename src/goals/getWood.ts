@@ -22,10 +22,20 @@ export async function getWood(ctx: Ctx) {
   const logs = Object.keys(bot.registry.blocksByName).filter(isLog)
   while (logCount(snapshot(bot)) < target) {
     // 높은 곳의 원목은 발판이 필요해 경로 계산만 낭비하므로, 땅에서 손이 닿는 것만 캔다
-    const log = findBlocks(ctx, logs, 64, (p) => !ctx.memory.dangerous(p) && heightAboveGround(ctx, p) <= 5)[0]
+    const log = findBlocks(ctx, logs, 64, (p) => !ctx.memory.dangerous(p) && heightAboveGround(ctx, p) <= 5 && grownOutside(ctx, p))[0]
     if (log) await attempt(collect(ctx, log))
     else await explore(ctx)
   }
+}
+
+/** 위로 원목·잎·빈칸만 있는 진짜 나무인가. 폐광 기둥도 원목이라 맨손으로 동굴에 들어가게 된다. */
+function grownOutside(ctx: Ctx, p: Vec3): boolean {
+  for (let h = 1; h <= 40; h++) {
+    const b = at(ctx.bot, p.offset(0, h, 0))
+    if (!b) return true // 월드 꼭대기
+    if (!isPassable(b) && !isLog(b.name) && !b.name.endsWith('_leaves')) return false
+  }
+  return true
 }
 
 /** 원목 아래로 원목·잎·공기를 지나 땅까지의 칸 수 */

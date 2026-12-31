@@ -1,8 +1,9 @@
 import type { Vec3 } from 'vec3'
-import { SkillFailed, type Ctx } from '../core/context.ts'
+import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { dig, placeFiller, safeToOpen } from './blocks.ts'
+import { fillerCount } from './inventory.ts'
 import { stepTo } from './move.ts'
-import { DIRS, HARMFUL, at, feet, isLiquid, isPassable, isSolid } from './world.ts'
+import { DIRS, FACES, HARMFUL, at, feet, isLava, isLiquid, isPassable, isSolid, touchesLava } from './world.ts'
 
 /** 발 위치에서 수평 1칸 + 수직 dy(-1·0·1)로 나아갈 때 비워야 할 칸과 바닥 */
 export function stepPlan(from: Vec3, dir: Vec3, dy: -1 | 0 | 1) {
@@ -36,6 +37,34 @@ export async function tunnelStep(ctx: Ctx, dir: Vec3, dy: -1 | 0 | 1): Promise<b
   }
 }
 
+/**
+ * 물가에서는 벽이 전부 물에 닿아 있어 팔 곳이 없다. 다음 칸과 그 둘레의 물을 잡석으로 메운 뒤 파고 나간다.
+ * 용암이 가까운 쪽은 건드리지 않는다.
+ */
+export async function pushThroughWater(ctx: Ctx, headings: Vec3[], dys: (-1 | 0 | 1)[]): Promise<boolean> {
+  const { bot } = ctx
+  const from = feet(bot)
+  const body = [from, from.offset(0, 1, 0)]
+  const mine = (c: Vec3) => body.some((b) => b.equals(c))
+  for (const dy of dys) for (const dir of headings) {
+    const { to, clear, floor } = stepPlan(from, dir, dy)
+    const cells = [...clear, ...clear.flatMap((c) => FACES.map((f) => c.plus(f)))].filter((c) => !mine(c))
+    if (cells.some((c) => !at(bot, c) || isLava(at(bot, c)) || touchesLava(bot, c))) continue
+    const wet = cells.filter((c, i) => isLiquid(at(bot, c)) && cells.findIndex((o) => o.equals(c)) === i)
+    if (wet.length > 10 || wet.length + 3 > fillerCount(bot)) continue
+    for (const c of wet) await attempt(placeFiller(ctx, c))
+    if (!isSolid(at(bot, floor))) await attempt(placeFiller(ctx, floor))
+    if (!isSolid(at(bot, floor)) || HARMFUL.has(at(bot, floor)!.name)) continue
+    if (cells.some((c) => isLiquid(at(bot, c)))) continue // 다 메우지 못했다
+    let moved = true
+    for (const c of clear) moved = moved && await attempt(dig(ctx, c))
+    if (!moved || !(await attempt(stepTo(ctx, to)))) continue
+    for (const b of body) if (!clear.some((c) => c.equals(b))) await attempt(placeFiller(ctx, b)) // 따라 들어오는 물을 끊는다
+    return true
+  }
+  return false
+}
+
 export interface TunnelOptions {
   maxSteps?: number
   /** 한 칸 전진할 때마다 호출. true면 그만 판다. */
@@ -66,6 +95,7 @@ export async function tunnelTo(ctx: Ctx, pos: Vec3, range = 2, opts: TunnelOptio
     for (const dir of dirs) {
       if (await tunnelStep(ctx, dir, dy) || (dy !== 0 && await tunnelStep(ctx, dir, 0))) { lastDir = dir; moved = true; break }
     }
+    if (!moved) moved = await pushThroughWater(ctx, dirs, dy ? [dy, 0] : [0, 1])
     if (!moved && ++blocked >= 2) throw new SkillFailed('굴착 경로가 막힘(용암·물·공허)')
     if (opts.onStep && await opts.onStep()) return
   }
@@ -92,6 +122,7 @@ export async function tunnelAlong(ctx: Ctx, steps: number, dyFor: () => -1 | 0 |
     }
     // 원하는 높이로 못 가면(물·용암 옆) 오르내려서라도 빠져나간다
     const ok = await advance(dy ? [dy, 0] : [0]) || await advance(dy ? [-dy as -1 | 1] : [1, -1])
+      || await pushThroughWater(ctx, [0, 1, 3, 2].map((t) => DIRS[(memory.mineHeading + t) % 4]), [1, 0])
     if (!ok) throw new SkillFailed('사방이 막혀 굴착 불가')
     if (await onStep()) return
   }

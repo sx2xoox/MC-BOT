@@ -7,6 +7,7 @@ import { Engine } from './core/engine.ts'
 import { fixCollisions } from './core/physicsFix.ts'
 import { createGoalRunner } from './core/goalRunner.ts'
 import { createInterrupts } from './interrupts/index.ts'
+import { findWater } from './skills/bucket.ts'
 import { attachChat, statusLines } from './ops/chat.ts'
 import type { RunLogger } from './ops/logger.ts'
 import { attachTracker } from './ops/tracker.ts'
@@ -60,6 +61,8 @@ export function startSession(config: Config, log: RunLogger, memory: Memory, sta
     attachChat(ctx, engine, stop)
     log.event('spawn', { version: bot.version, pos: bot.entity.position.floored() }, `접속 완료 (${bot.version}) @ ${bot.entity.position.floored()}`)
     const heartbeat = setInterval(() => {
+      const water = findWater(ctx)
+      if (water && bot.health > 0) memory.noteWater(water)
       const items = snapshot(bot).items
       const [now, have] = statusLines(ctx, engine!)
       log.event('status', { hp: bot.health, food: bot.food, pos: bot.entity.position.floored(), task: engine!.currentName, items }, `${now} | ${have}`)
