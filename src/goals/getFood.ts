@@ -5,28 +5,37 @@ import { count, dropJunk, snapshot } from '../skills/inventory.ts'
 import { findPrey, hunt } from '../skills/hunt.ts'
 import { explore } from '../skills/move.ts'
 import { ensureFuel, plankFuel, smelt } from '../skills/smelt.ts'
+import { tunnelAlong } from '../skills/tunnel.ts'
+import { reachesSky } from '../skills/world.ts'
 import { ensureSurface } from './surface.ts'
 
 const rawTypes = (ctx: Ctx) => Object.keys(COOKABLE).filter((n) => count(ctx.bot, n) > 0)
 const rawCount = (ctx: Ctx) => count(ctx.bot, (n) => n in COOKABLE)
 const MAX_EXPLORE = 10
+const MAX_TRAPPED = 4
 
 /** 사냥 → 목탄/석탄으로 굽기. 동물이 없으면 이 단계를 잠시 미루고 다음 단계로 넘어간다. */
 export async function getFood(ctx: Ctx) {
   const { bot, memory, log } = ctx
   const missing = () => FOOD_TARGET - cookedCount(snapshot(bot)) - rawCount(ctx)
   if (missing() > 0) await ensureSurface(ctx)
-  for (let explored = 0; missing() > 0;) {
+  for (let explored = 0, trapped = 0; missing() > 0;) {
     const prey = findPrey(ctx)
     await dropJunk(ctx) // 가방이 차 있으면 잡아도 고기를 줍지 못한다
     if (prey) { await attempt(hunt(ctx, prey)); continue }
-    if (explored++ >= MAX_EXPLORE) {
+    if (explored >= MAX_EXPLORE || trapped >= MAX_TRAPPED) {
       if (rawCount(ctx) > 0) break // 모은 만큼이라도 굽는다
-      memory.deferred.set('GET_FOOD', Date.now() + 10 * 60_000)
-      log.event('defer', { stage: 'GET_FOOD' }, '주변에 동물이 없어 식량 단계를 10분 미룸')
+      const minutes = trapped >= MAX_TRAPPED || bot.health <= 10 ? 2 : 10
+      memory.deferred.set('GET_FOOD', Date.now() + minutes * 60_000)
+      log.event('defer', { stage: 'GET_FOOD' }, `주변에 동물이 없어 식량 단계를 ${minutes}분 미룸`)
       return
     }
+    const from = bot.entity.position.clone()
     await explore(ctx)
+    if (bot.entity.position.distanceTo(from) > 12) { explored++; continue }
+    // 구덩이나 물가에 갇혀 걸어 나갈 길이 없는 것이지 동물이 없는 것이 아니다. 파서 빠져나온다
+    trapped++
+    await attempt(tunnelAlong(ctx, 16, () => 1, () => !!findPrey(ctx) && reachesSky(bot)))
   }
 
   // 연료: 석탄 → 원목으로 만든 목탄 → 판자

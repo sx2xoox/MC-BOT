@@ -1,6 +1,7 @@
 import type { Vec3 } from 'vec3'
 import { GOALS } from '../goals/index.ts'
 import { dropJunk, equipBestGear, snapshot } from '../skills/inventory.ts'
+import { canHeal } from '../skills/combat.ts'
 import { reclaimStations } from '../skills/craft.ts'
 import { distance, explore } from '../skills/move.ts'
 import { findBlocks } from '../skills/gather.ts'
@@ -53,6 +54,9 @@ export function createGoalRunner(): EngineHooks {
 
   function currentStage(ctx: Ctx): Stage {
     const s = snapshot(ctx.bot)
+    // 다쳤는데 먹을 것이 없으면 저절로 낫지 않는다. 미뤄 둔 사냥을 앞당긴다
+    const until = ctx.memory.deferred.get('GET_FOOD') ?? 0
+    if (ctx.bot.health <= 10 && !canHeal(ctx.bot) && until > Date.now() + 2 * 60_000) ctx.memory.deferred.delete('GET_FOOD')
     const stage = nextStage(s, ctx.memory, ctx.memory.deferredStages())
     // 미뤄 둔 단계가 남았는데 클리어로 치지 않는다
     return stage === 'CLEAR' ? nextStage(s, ctx.memory) : stage
