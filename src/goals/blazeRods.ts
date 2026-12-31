@@ -194,8 +194,10 @@ const FILLER_WANT = 90
 /** 벽돌은 보이는데 스포너가 아직 안 보인다. 안 가 본 쪽 벽돌로 다가가며 청크를 더 읽는다. */
 async function searchFortress(ctx: Ctx, bricks: Vec3[]) {
   const { bot, memory, log } = ctx
-  const fresh = bricks.filter((p) => memory.explored.every((q) => Math.hypot(q.x - p.x, q.z - p.z) > 40))
-  const target = fresh[0]
+  const fresh = (p: Vec3) => memory.explored.every((q) => Math.hypot(q.x - p.x, q.z - p.z) > 40)
+  // 가까운 데를 다 봤어도 요새는 200칸 넘게 뻗는다. 멀리 이어진 데까지 보고 나서 포기한다
+  if (!bricks.some(fresh)) bricks = findBlocks(ctx, ['nether_bricks'], SIGHT, undefined, 30_000)
+  const target = bricks.find(fresh)
   if (!target) {
     for (const p of bricks) memory.ban(p, 30 * 60_000)
     log.event('fortress', { pos: feet(bot) }, '이 요새에는 스포너가 없음, 다른 곳을 찾음')
