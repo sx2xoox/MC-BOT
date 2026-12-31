@@ -7,7 +7,7 @@ import { count } from '../skills/inventory.ts'
 import { explore } from '../skills/move.ts'
 import { smelt } from '../skills/smelt.ts'
 import { tunnelAlong } from '../skills/tunnel.ts'
-import { exposed, at, isNight, reachesSky } from '../skills/world.ts'
+import { feet, exposed, at, isNight, reachesSky } from '../skills/world.ts'
 import { ensureSurface } from './surface.ts'
 
 /** 네더 준비물: 부싯돌과 부시, 물 양동이 */
@@ -44,13 +44,16 @@ async function getFlint(ctx: Ctx) {
   }
 }
 
+/** 물과 자갈은 얕은 땅속에 많다. 지상은 아니어서 밤에도 안전하다. */
+const NIGHT_SEARCH_Y = 35
+
 /** 얻을 때까지 지상을 돌아다닌다. 땅속에서 올라가는 도중에 보이면 거기서 멈추고, 밤에는 땅속만 뒤진다. */
 async function seek(ctx: Ctx, what: string, visible: () => boolean, take: () => Promise<boolean>) {
   for (let i = 0; i < 10; i++) {
     let found = false
     await attempt((async () => { found = await take() })())
     if (found) return
-    if (isNight(ctx.bot)) await tunnelAlong(ctx, 24, () => 0, visible)
+    if (isNight(ctx.bot)) await tunnelAlong(ctx, 24, () => (feet(ctx.bot).y < NIGHT_SEARCH_Y ? 1 : 0), visible)
     else if (!reachesSky(ctx.bot)) await ensureSurface(ctx, visible)
     else await explore(ctx)
   }

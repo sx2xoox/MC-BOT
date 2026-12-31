@@ -7,7 +7,7 @@ import { diamondDepth, findBlocks } from '../skills/gather.ts'
 import { count, dropJunk } from '../skills/inventory.ts'
 import { goals, goTo, nearestStandable, swimTo } from '../skills/move.ts'
 import { tunnelAlong, tunnelTo } from '../skills/tunnel.ts'
-import { DIRS, FACES, HARMFUL, at, feet, isAir, isLava, isLiquid, isPassable, isSolid } from '../skills/world.ts'
+import { DIRS, FACES, HARMFUL, at, feet, isAir, isLava, isLiquid, isPassable, isSolid, touchesLava } from '../skills/world.ts'
 
 /** 이보다 작은 용암 웅덩이는 한 번 부어도 흑요석이 모자란다 */
 const MIN_POOL = 8
@@ -55,6 +55,7 @@ async function mineObsidian(ctx: Ctx, p: Vec3) {
   if (dry) await swimTo(ctx, dry)
   if (!inReach(ctx, p)) await attempt(goTo(ctx, new goals.GoalNear(p.x, p.y, p.z, 2), 10_000, 'combat'))
   if (!inReach(ctx, p)) throw new SkillFailed('흑요석에 손이 닿지 않음')
+  bot.clearControlStates() // 길찾기가 물에서 누르던 점프가 남아 있으면 계속 떠 있게 된다
   // 물살에 떠 있는 채로 캐기 시작하면 공중 채굴로 계산돼 5배 느리다
   for (let i = 0; i < 40 && !bot.entity.onGround; i++) await ctx.sleep(50)
   await dig(ctx, p)
@@ -62,9 +63,25 @@ async function mineObsidian(ctx: Ctx, p: Vec3) {
   await attempt(placeFiller(ctx, p))
   await ctx.sleep(300)
   // 떨어진 흑요석은 물살을 타고 떠내려가므로 넓게 찾는다
+  await openCeiling(ctx)
   await pickup(ctx, 9, (n) => n === 'obsidian', 5000, 'combat')
   const have = count(bot, 'obsidian')
   ctx.log.event('obsidian', { have }, `흑요석 ${have}/${PORTAL_OBSIDIAN}`)
+}
+
+/** 흑요석이 천장이 한 칸인 틈으로 떠내려가면 들어갈 수 없으므로, 거기까지 가는 길의 머리 높이를 튼다. */
+async function openCeiling(ctx: Ctx) {
+  const { bot } = ctx
+  const drop = Object.values(bot.entities).find((e) => e.name === 'item' && e.getDroppedItem()?.name === 'obsidian' && e.position.distanceTo(bot.entity.position) < 6)
+  if (!drop) return
+  const from = feet(bot).offset(0.5, 0, 0.5)
+  const way = drop.position.minus(from)
+  way.y = 0
+  const steps = Math.ceil(way.norm() * 2)
+  for (let i = 0; i <= steps; i++) {
+    const p = from.plus(way.scaled(i / Math.max(1, steps))).floored().offset(0, 1, 0)
+    if (isSolid(at(bot, p)) && !touchesLava(bot, p) && inReach(ctx, p)) await attempt(dig(ctx, p))
+  }
 }
 
 interface Bank { stand: Vec3; pour: Vec3 }
