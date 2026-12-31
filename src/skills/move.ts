@@ -1,5 +1,6 @@
 import type { Bot } from 'mineflayer'
 import pathfinderPkg from 'mineflayer-pathfinder'
+import type { Block } from 'prismarine-block'
 import type { Entity } from 'prismarine-entity'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
@@ -8,6 +9,20 @@ import { DIRS, HARMFUL, at, dimensionOf, feet, isAir, isLava, isLiquid, isPassab
 
 const { goals, Movements } = pathfinderPkg
 export { goals }
+
+const MAX_BUILD_DROP = 4
+
+/**
+ * 블록을 놓으며 from → to로 가도 되는가. 길찾기는 높이를 따지지 않아, 두면 양을 쫓아 허공에 50칸 탑을 쌓다 떨어져 죽는다.
+ * 위로 쌓을 때는 네 방향 모두, 다리를 놓을 때는 건너갈 칸 아래가 떨어져도 되는 높이여야 한다. 좁은 구덩이에서는 벽이 있어 얼마든 쌓을 수 있다.
+ */
+export function safeToBuild(block: (p: Vec3) => Block | null, from: Vec3, to: Vec3): boolean {
+  const shallow = (p: Vec3) => {
+    for (let d = 0; d <= MAX_BUILD_DROP; d++) { const b = block(p.offset(0, -d, 0)); if (isSolid(b) || b?.name === 'water') return true }
+    return false
+  }
+  return to.x === from.x && to.z === from.z ? DIRS.every((d) => shallow(from.plus(d))) : shallow(to.offset(0, -1, 0))
+}
 
 export function createMovements(bot: Bot) {
   const ids = (names: Iterable<string>) => [...names].map((n) => bot.registry.blocksByName[n]?.id).filter((id) => id !== undefined)
@@ -28,8 +43,9 @@ export function createMovements(bot: Bot) {
     // pathfinder는 onGround일 때만 블록을 캐서, 물속에서 캐는 경로를 받으면 멈춘 채 가라앉는다
     const neighbors = m.getNeighbors.bind(m)
     m.getNeighbors = (node) => {
-      const moves = neighbors(node)
-      return isLiquid(at(bot, new Vec3(node.x, node.y, node.z))) ? moves.filter((n) => !n.toBreak.length && !n.toPlace.length) : moves
+      const from = new Vec3(node.x, node.y, node.z)
+      const moves = neighbors(node).filter((n) => !n.toPlace.length || safeToBuild((p) => at(bot, p), from, new Vec3(n.x, n.y, n.z)))
+      return isLiquid(at(bot, from)) ? moves.filter((n) => !n.toBreak.length && !n.toPlace.length) : moves
     }
     return m
   }

@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { Vec3 } from 'vec3'
+import { safeToBuild } from '../src/skills/move.ts'
+
+/** y<64는 땅, 그 위는 허공. solid로 추가 블록을 놓는다 */
+const world = (solid: (p: Vec3) => boolean = () => false) => (p: Vec3) => {
+  const hard = p.y < 64 || solid(p)
+  return { name: hard ? 'stone' : 'air', boundingBox: hard ? 'block' : 'empty' } as never
+}
+const up = (y: number) => [new Vec3(0, y, 0), new Vec3(0, y + 1, 0)] as const
+
+test('탑은 떨어져도 되는 높이까지만 쌓는다', () => {
+  assert.equal(safeToBuild(world(), ...up(64)), true)
+  assert.equal(safeToBuild(world(), ...up(67)), true)
+  assert.equal(safeToBuild(world(), ...up(70)), false)
+  // 이미 쌓은 탑 위에서 다시 계산해도 마찬가지다
+  assert.equal(safeToBuild(world((p) => p.x === 0 && p.z === 0 && p.y < 70), ...up(70)), false)
+})
+test('벽으로 둘러싸인 구덩이에서는 계속 쌓아 나온다', () => {
+  assert.equal(safeToBuild(world((p) => p.y < 90 && (p.x !== 0 || p.z !== 0)), ...up(80)), true)
+})
+test('깊은 낭떠러지 위로는 다리를 놓지 않는다', () => {
+  assert.equal(safeToBuild(world(), new Vec3(0, 80, 0), new Vec3(1, 80, 0)), false)
+  assert.equal(safeToBuild(world(), new Vec3(0, 66, 0), new Vec3(1, 66, 0)), true)
+})
