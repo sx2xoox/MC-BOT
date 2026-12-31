@@ -19,6 +19,10 @@ export async function getObsidian(ctx: Ctx) {
   try { await work(ctx) } finally { setLavaside(ctx.bot, false) }
 }
 
+const MAX_PER_BLOCK_MS = 40_000
+/** 흑요석 칸마다 처음 캐러 간 시각 */
+const firstTry = new Map<string, number>()
+
 async function work(ctx: Ctx) {
   const { bot, memory } = ctx
   const enough = () => count(bot, 'obsidian') + memory.obsidianPlaced >= PORTAL_OBSIDIAN
@@ -27,6 +31,10 @@ async function work(ctx: Ctx) {
     if (!count(bot, (n) => n === 'diamond_pickaxe' || n === 'netherite_pickaxe')) throw new SkillFailed('다이아 곡괭이 없음')
     const block = nextObsidian(ctx)
     if (block) {
+      // 물에서 나가기가 자꾸 끼어들면 실패로도 세지지 않아 같은 칸만 되풀이한다
+      const key = String(block)
+      if (!firstTry.has(key)) firstTry.set(key, Date.now())
+      if (Date.now() - firstTry.get(key)! > MAX_PER_BLOCK_MS) { firstTry.delete(key); memory.ban(block, 600_000); continue }
       if (!(await attempt(mineObsidian(ctx, block)))) { memory.ban(block, 60_000); misses++ }
       if (misses >= 8) throw new SkillFailed('흑요석에 접근하지 못함')
       continue
