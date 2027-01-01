@@ -1,19 +1,26 @@
+import { Vec3 } from 'vec3'
 import { attempt, type Ctx } from '../core/context.ts'
 import { EXIT_OBSIDIAN } from '../core/planner.ts'
 import { toolTier, DIAMOND_TIER } from '../core/items.ts'
-import { dig, inReach, pickup } from '../skills/blocks.ts'
+import { dig, inReach, pickup, placeFiller } from '../skills/blocks.ts'
 import { findBlocks } from '../skills/gather.ts'
-import { count } from '../skills/inventory.ts'
+import { count, fillerCount } from '../skills/inventory.ts'
 import { goNear } from '../skills/move.ts'
-import { feet } from '../skills/world.ts'
+import { at, badDrop, feet, isSolid } from '../skills/world.ts'
 
 const FRAME_RANGE = 8
+/** 가까운 것부터 반지름 r 안의 칸 */
+const ring = (r: number) => Array.from({ length: (2 * r + 1) ** 2 }, (_, i) => new Vec3((i % (2 * r + 1)) - r, 0, Math.floor(i / (2 * r + 1)) - r)).sort((a, b) => a.norm() - b.norm())
 
 /** 네더에 도착하자마자 나온 포탈의 틀을 캐 간다. 요새 위로 나가는 포탈과 드래곤 앞의 벽에 쓴다. */
 export async function salvage(ctx: Ctx) {
   const { bot, memory, log } = ctx
   const have = () => count(bot, 'obsidian')
   const pick = () => bot.inventory.items().some((i) => toolTier(i.name, 'pickaxe') >= DIAMOND_TIER)
+  // 허공에 뜬 포탈이면 둘레부터 메운다. 캔 흑요석이 용암으로 떨어지고, 마지막 발판까지 캐면 봇도 떨어진다
+  const base = feet(bot)
+  const gaps = ring(2).map((d) => base.plus(d).offset(0, -1, 0)).filter((p) => !isSolid(at(bot, p)) && badDrop(bot, p, 6))
+  if (gaps.length > 2) for (const p of gaps) if (fillerCount(bot) > 16) await attempt(placeFiller(ctx, p))
   for (let fails = 0; have() < EXIT_OBSIDIAN && fails < 4 && pick();) {
     const under = feet(bot).offset(0, -1, 0)
     // 위에서부터 캐야 밑의 것을 딛고 닿는다. 발밑은 맨 나중에

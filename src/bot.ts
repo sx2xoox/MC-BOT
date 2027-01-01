@@ -13,7 +13,7 @@ import type { RunLogger } from './ops/logger.ts'
 import { attachTracker } from './ops/tracker.ts'
 import { fixPickaxeBlocks } from './skills/blocks.ts'
 import { setRoute, snapshot } from './skills/inventory.ts'
-import { attachWaterLanding } from './skills/landing.ts'
+import { attachBlockLanding, attachWaterLanding } from './skills/landing.ts'
 import { attachAssailants } from './skills/combat.ts'
 import { attachEdgeGuard, attachPathWatchdog, createMovements } from './skills/move.ts'
 
@@ -75,7 +75,8 @@ export function startSession(config: Config, log: RunLogger, memory: Memory, sta
     const stopEdgeGuard = attachEdgeGuard(bot)
     const stopAssailants = attachAssailants(bot)
     const stopLanding = attachWaterLanding(bot, (fell) => log.event('landing', { fell, pos: bot.entity.position.floored() }, `${Math.round(fell)}칸 낙하를 물로 받음`))
-    await engine.run().finally(() => { clearInterval(heartbeat); stopWatchdog(); stopEdgeGuard(); stopAssailants(); stopLanding() })
+    const stopCatch = attachBlockLanding(bot, (fell) => log.event('landing', { fell, pos: bot.entity.position.floored() }, `${Math.round(fell)}칸 떨어지다 블록을 놓아 받음`))
+    await engine.run().finally(() => { clearInterval(heartbeat); stopWatchdog(); stopEdgeGuard(); stopAssailants(); stopLanding(); stopCatch() })
   }
   bot.once('spawn', () => {
     play().catch((err: Error) => {

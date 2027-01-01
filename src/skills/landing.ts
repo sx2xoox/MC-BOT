@@ -1,7 +1,8 @@
 import type { Bot } from 'mineflayer'
 import { Vec3 } from 'vec3'
+import { FILLER_BLOCKS } from '../core/items.ts'
 import { swapToHand } from './clicks.ts'
-import { at, dimensionOf, feet, isLiquid, isSolid } from './world.ts'
+import { at, dimensionOf, feet, isLava, isLiquid, isSolid } from './world.ts'
 
 /** 이보다 덜 떨어지면 그냥 맞는다 */
 const MIN_FALL = 6
@@ -85,6 +86,71 @@ export function attachWaterLanding(bot: Bot, note: (fell: number) => void): () =
     if (gone || (!inside && slotOf('bucket') < 0) || ++poured.tries > 8) { poured = null; peak = bot.entity.position.y; return }
     if (slotOf('bucket') < 0) { swapToHand(bot, inside!.slot); return }
     use('bucket', poured.cell.offset(0.5, 0.5, 0.5))
+  }
+  bot.on('physicsTick', tick)
+  return () => { bot.removeListener('physicsTick', tick) }
+}
+
+const SPAN = 3, PLACE_REACH = 4.8
+const SIDES = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)]
+/** 단단한 벽에서 cell까지 같은 높이로 이어 놓을 칸들. 앞의 것부터 놓는다. 벽이 SPAN칸 안에 없으면 undefined */
+export function bridgeTo(solid: (p: Vec3) => boolean, free: (p: Vec3) => boolean, cell: Vec3): { on: Vec3; cell: Vec3 }[] | undefined {
+  let edge = [{ cell, rest: [] as Vec3[] }]
+  const seen = new Set([String(cell)])
+  for (let n = 1; n <= SPAN && edge.length; n++) {
+    for (const { cell: c, rest } of edge) {
+      const on = [...SIDES, new Vec3(0, -1, 0)].map((d) => c.plus(d)).find(solid)
+      if (on) { let last = on; return [c, ...rest].map((q) => { const step = { on: last, cell: q }; last = q; return step }) }
+    }
+    edge = edge.flatMap(({ cell: c, rest }) => SIDES.map((d) => ({ cell: c.plus(d), rest: [c, ...rest] })))
+      .filter(({ cell: c }) => free(c) && !seen.has(String(c)) && !!seen.add(String(c)))
+  }
+}
+
+/** 이만큼 남기지 못할 낙하면 막는다 */
+const SPARE_HP = 4
+/**
+ * 물이 없거나 물을 못 쓰는 네더에서 용암이나 까마득한 바닥으로 떨어지면, 곁의 벽에 블록을 이어 붙여 발밑을 받친다.
+ * 벼랑 가에서 맞아 밀려나면 걸음을 조심해도 소용이 없다.
+ */
+export function attachBlockLanding(bot: Bot, note: (fell: number) => void): () => void {
+  let peak = -Infinity, swapped = 0, placedAt = 0
+  const isFiller = (name?: string) => FILLER_BLOCKS.includes(name ?? '') && name !== 'soul_sand'
+  const tick = () => {
+    const e = bot.entity
+    if (!e) return
+    if (e.onGround || isLiquid(at(bot, feet(bot)))) { peak = e.position.y; return }
+    peak = Math.max(peak, e.position.y)
+    if (e.velocity.y > -0.35 || Date.now() - placedAt < 150) return
+    const nether = dimensionOf(bot) === 'the_nether'
+    if (!nether && bot.inventory.items().some((i) => i.name === 'water_bucket')) return
+    const land = predictLanding((p) => isSolid(at(bot, p)) || isLava(at(bot, p)) || at(bot, p)?.name === 'water', e.position, e.velocity, 120)
+    const floor = land && at(bot, land.spot)
+    if (floor?.name === 'water' || (floor && !isLava(floor) && peak - land!.spot.y - 1 - 3 < bot.health - SPARE_HP)) return
+    catching.set(bot, Date.now())
+    const slot = bot.inventory.slots.slice(HOTBAR, HOTBAR + 9).findIndex((i) => isFiller(i?.name))
+    if (slot < 0) {
+      const inside = bot.inventory.items().find((i) => isFiller(i.name))
+      if (inside && Date.now() - swapped > 300) { swapped = Date.now(); swapToHand(bot, inside.slot) }
+      return
+    }
+    const next = e.position.plus(e.velocity)
+    const cell = new Vec3(Math.floor(next.x), Math.floor(Math.min(next.y, e.position.y)) - 1, Math.floor(next.z))
+    const steps = bridgeTo((p) => isSolid(at(bot, p)), (p) => !!at(bot, p) && !isSolid(at(bot, p)), cell)
+    const eye = e.position.offset(0, EYE, 0)
+    if (!steps || steps.some((s) => s.cell.offset(0.5, 0.5, 0.5).distanceTo(eye) > PLACE_REACH)) return
+    const name = bot.inventory.slots[HOTBAR + slot]!.name
+    placedAt = Date.now()
+    bot.setQuickBarSlot(slot)
+    // 이번 틱의 위치가 서버에 간 다음에 놓는다. 답을 기다리면 그사이 지나쳐 떨어지므로 놓인 것으로 치고 그 위에 선다
+    setImmediate(() => {
+      const raw = bot as unknown as { _genericPlace(b: unknown, face: Vec3, o: object): Promise<unknown>; _updateBlockState(p: Vec3, state: number): void }
+      for (const { on, cell: c } of steps) {
+        void raw._genericPlace({ position: on }, c.minus(on), { forceLook: 'ignore' }).catch(() => {})
+        raw._updateBlockState(c, bot.registry.blocksByName[name].defaultState!)
+      }
+      note(peak - cell.y - 1)
+    })
   }
   bot.on('physicsTick', tick)
   return () => { bot.removeListener('physicsTick', tick) }

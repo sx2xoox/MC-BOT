@@ -11,7 +11,7 @@ import { count, equipWeapon, fillerCount, hasShield, snapshot } from '../skills/
 import { centerOn, goals, goTo, nearestStandable, stepTo } from '../skills/move.ts'
 import { stockBlades, stockPicks } from '../skills/picks.ts'
 import { routeTo } from '../skills/route.ts'
-import { DIRS, at, clearLine, feet, isEnclosed, isLava, isPassable, isSolid } from '../skills/world.ts'
+import { badDrop, DIRS, at, clearLine, feet, isEnclosed, isLava, isPassable, isSolid } from '../skills/world.ts'
 import { ROUTE_RANGE, SIGHT, stockUp, travel } from './blazeRods.ts'
 
 const FLOOR = 'warped_nylium'
@@ -83,6 +83,8 @@ const clear = (bot: Bot, spot: Vec3) => level(bot, spot) && !steps(bot, spot).le
 const open = (bot: Bot, spot: Vec3) => [-5, 0, 5].flatMap((x) => [-5, 0, 5].map((z) => [1, 0, -1, -2, -3, -4].some((y) => isSolid(at(bot, spot.offset(x, y, z)))))).filter(Boolean).length >= 7
 /** 맞으면 몇 칸씩 밀려나므로 그 안에 용암이 있으면 쓰지 않는다 */
 const lavaNear = (bot: Bot, spot: Vec3) => [-4, -2, 0, 2, 4].some((x) => [-4, -2, 0, 2, 4].some((z) => [1, 0, -1, -2, -3, -4].some((y) => isLava(at(bot, spot.offset(x, y, z))))))
+/** 밀려나면 떨어져 죽을 벼랑이 곁에 있는가 */
+const cliffNear = (bot: Bot, spot: Vec3) => [-4, -2, 0, 2, 4].some((x) => [-4, -2, 0, 2, 4].some((z) => badDrop(bot, spot.offset(x, 0, z), 12)))
 /** 이만큼까지는 자리를 옮기느니 치운다 */
 const MAX_STEPS = 14
 
@@ -105,7 +107,7 @@ async function pickSpot(ctx: Ctx, floor: Vec3[]): Promise<Vec3 | undefined> {
   for (const [i, { spot, secs }] of spots.slice(0, 1200).entries()) {
     if (i % 10 === 9) { ctx.progress(); await ctx.sleep(1) }
     const ledges = steps(bot, spot).length // 자리를 잡고 나서 캐낸다
-    if (ledges > 8 || !level(bot, spot) || !open(bot, spot) || lavaNear(bot, spot)) continue
+    if (ledges > 8 || !level(bot, spot) || !open(bot, spot) || lavaNear(bot, spot) || cliffNear(bot, spot)) continue
     const eye = spot.offset(0.5, HEIGHT + 1.62, 0.5)
     // 지금은 안 보여도 같은 층에 있으면 곧 걸어 나오곤 한다
     const count = men.reduce((n, e) => n + (e.position.distanceTo(eye) > STARE_RANGE ? 0 : clearLine(bot, eye, face(e)) ? 1 : flat(e.position, spot) < 28 && Math.abs(e.position.y - spot.y) < 8 ? 0.3 : 0), 0.1)
