@@ -26,6 +26,10 @@ const flat = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z)
 export async function pearls(ctx: Ctx) {
   const { bot, memory, log } = ctx
   if (isEnclosed(bot)) await jab(ctx)
+  // 싸우다 튕겨 나가 못 주운 진주부터 챙긴다
+  const calm = !Object.values(bot.entities).some((e) => enraged(e) && e.position.distanceTo(bot.entity.position) < 24)
+  const left = calm && !aloft(bot) && Object.values(bot.entities).find((e) => e.name === 'item' && !memory.banned(`drop${e.id}`) && e.position.distanceTo(bot.entity.position) < 24 && isPearl(e.getDroppedItem()?.name ?? ''))
+  if (left && !(await attempt(pickup(ctx, 24, isPearl, 8000)))) memory.ban(`drop${left.id}`, 60_000)
   // 길에서 화나게 했으면 숨기를 되풀이하지 말고 그 자리에 발판을 쌓아 잡는다
   if (!aloft(bot) && canPerch(ctx) && Object.values(bot.entities).some((e) => enraged(e) && e.position.distanceTo(bot.entity.position) < 16)) {
     memory.hide = feet(bot)
@@ -179,6 +183,7 @@ const STARE_RANGE = 48
 const STARE_MS = 400
 /** 보이는 엔더맨이 이만큼 없으면 자리를 옮긴다 */
 const EMPTY_MS = 7000
+const MAX_CALLED = 3
 const USED_RADIUS = 14
 const USED_MS = 2 * 60_000
 const CALM_HP = 14
@@ -244,7 +249,9 @@ async function lure(ctx: Ctx, cell: Vec3) {
       const target = men.filter((e) => !enraged(e) && e.position.distanceTo(eye) < STARE_RANGE && clearLine(bot, eye, face(e)))
         .sort((a, b) => a.position.distanceTo(eye) - b.position.distanceTo(eye))[0]
       if (target || angry) lastSeen = Date.now()
-      if (target && !angry && Date.now() > (stared.get(target.id) ?? 0)) {
+      // 불러 놓은 놈이 오는 동안에도 몸이 성하면 몇 마리까지는 더 부른다. 발판 위에서는 밑에 온 놈이 닿지 못한다
+      const called = men.filter((e) => enraged(e) && e.position.distanceTo(bot.entity.position) < 24).length
+      if (target && (!angry || (!drop && called < MAX_CALLED && bot.health >= 17)) && Date.now() > (stared.get(target.id) ?? 0)) {
         stared.set(target.id, Date.now() + 3000)
         for (const t = Date.now() + STARE_MS; Date.now() < t && target.isValid;) { await bot.lookAt(face(target), true); await ctx.sleep(50) }
       }

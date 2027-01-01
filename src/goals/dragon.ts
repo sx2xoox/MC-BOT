@@ -5,7 +5,7 @@ import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { shootCrystal, shootable } from './crystals.ts'
 import { isBed } from '../core/items.ts'
 import { dig, placeAt, placeFiller } from '../skills/blocks.ts'
-import { setBracing, setLuring, swingMs } from '../skills/combat.ts'
+import { enraged, setBracing, setLuring, swingMs } from '../skills/combat.ts'
 import { escapeSmoke, smokeNear } from '../skills/smoke.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { findBlocks } from '../skills/gather.ts'
@@ -175,8 +175,9 @@ async function ramp(ctx: Ctx, { stand, dir }: Post) {
 const ALIGNED = 0.9, STRAIGHT = 0.4
 /** 이보다 크게 등지고 앉으면 끌고 온다. 한 번에 머리보다 LEAD만큼 앞선 데에 선다 */
 const TURNED = 1.1, LEAD = 1.3, LURE_RADIUS = 10
-const MIN_BEDS = 1, UNSEEN_MS = 1700
+const MIN_BEDS = 1, UNSEEN_MS = 1800
 const EAST = new Vec3(1, 0, 0)
+let rejoined = 0
 
 async function fight(ctx: Ctx, y: number) {
   const { bot, log } = ctx
@@ -219,11 +220,13 @@ async function fight(ctx: Ctx, y: number) {
   try {
   for (const end = Date.now() + 90_000; Date.now() < end;) {
     ctx.check(); ctx.progress()
-    setLuring(3000) // 화난 엔더맨을 상대하러 나서면 드래곤에게 당한다
     const d = dragonOf(ctx)
     if (ctx.memory.dragonDead) return
     if (!d) { await ctx.sleep(200); continue }
     const phase = phaseOf(d), hp = healthOf(d), sitting = SITTING.has(phase)
+    // 침대를 터뜨릴 기회에는 화난 엔더맨을 모른 척한다. 그 밖에 코앞까지 오면 물을 부어 막게 놓아둔다(적 대응)
+    const pest = !(phase === ROAR || (phase === SCAN && full)) && bot.nearestEntity((e) => e.name === 'enderman' && enraged(e) && e.position.distanceTo(bot.entity.position) < 5)
+    setLuring(pest ? 0 : 3000)
     if (process.env.DEBUG_BOT && (sitting || phase === LANDING) && Date.now() - traced > 500) { traced = Date.now(); console.debug(`  · ${phase} 방향 ${d.yaw.toFixed(2)} 몸 ${d.position} 봇 ${bot.entity.position} 자리 ${post.dir} ${ready(bot, post)}`) }
     if (phase !== lastPhase) {
       log.event('dragon', { phase, hp, yaw: d.yaw, pos: d.position }, `드래곤 상태 ${phase} 체력 ${Math.round(hp)} 방향 ${d.yaw.toFixed(2)} 깎은 양 ${dealt}`)
@@ -275,10 +278,14 @@ async function fight(ctx: Ctx, y: number) {
       // 드래곤은 머리와 가까운 봇일수록 빨리 돌아본다(거리 제곱에 반비례). 불을 뿜는 동안 머리 옆으로 가서 조금씩 동쪽으로 끌고 온다
       const rest = Math.atan2(Math.sin(yawOf(post.dir) - d.yaw), Math.cos(yawOf(post.dir) - d.yaw))
       const lure = d.yaw + Math.sign(rest) * Math.min(Math.abs(rest), LEAD)
-      // 둘러보는데도 1.5초 넘게 포효하지 않으면 이쪽을 보지 못한 것이다. 그대로 두면 5초 뒤 그냥 날아가 버린다
-      if (phase === SCAN && Date.now() - phaseAt > UNSEEN_MS) {
-        const close = waitAt(post.dir, y).minus(post.dir.scaled(WAIT_RADIUS - 2 - LURE_RADIUS))
-        if (!smoky(close)) { await near(close, 1); await ctx.sleep(50); continue }
+      // 서버는 드래곤이 봇을 처음 볼 때의 시야 판정을 지우지 않고 계속 쓴다. 그때 가려져 있었으면 싸움 내내 보지 못하고
+      // 앉았다가 그냥 날아간다. 다시 접속하면 새 개체가 되어 판정도 새로 하고, 남은 3초 안에 알아본다
+      if (phase === SCAN && phaseAt && Date.now() - phaseAt > UNSEEN_MS && flat(bot, d.position) < 18 && Date.now() - rejoined > 15_000) {
+        rejoined = Date.now()
+        log.event('dragon', { unseen: true }, '드래곤이 봇을 알아보지 못해 다시 접속함')
+        bot.quit('rejoin')
+        await ctx.sleep(3000)
+        return
       }
       const beside = new Vec3(0.5 + Math.sin(lure) * LURE_RADIUS, y, 0.5 + Math.cos(lure) * LURE_RADIUS)
       if (noticedBy === d.id && off > TURNED && !smoky(beside)) {

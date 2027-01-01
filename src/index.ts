@@ -28,10 +28,10 @@ while (!stopping) {
   const { reason, spawned } = await session.done
   log.event('disconnect', { reason }, reason)
   if (stopping || reason === '채팅 명령') break
-  if (spawned) backoff = 2000
+  if (spawned) backoff = reason === 'rejoin' ? 300 : 2000
   console.log(`${backoff / 1000}초 후 재접속…`)
   await new Promise((r) => setTimeout(r, backoff))
-  backoff = Math.min(backoff * 2, 60_000)
+  backoff = Math.min(Math.max(1000, backoff) * 2, 60_000)
 }
 log.event('run_end', { ...stats }, JSON.stringify(stats))
 process.exit(0)
