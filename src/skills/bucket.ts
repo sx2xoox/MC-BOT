@@ -36,9 +36,24 @@ export function findLavaPool(ctx: Ctx): Vec3 | undefined {
   return surface.find((p) => surface.filter((q) => q.y === p.y && q.distanceTo(p) <= 4).length >= 12)
 }
 
+/** 용암에 부어 둔 물을 도로 뜬다. 부은 칸과 그 뒤의 선 자리를 알고 있으니 찾아다닐 것이 없다 */
+export async function rescoop(ctx: Ctx): Promise<boolean> {
+  const { bot, memory } = ctx
+  const { floodPour: pour, floodStand: stand } = memory
+  if (!pour || !stand || !count(bot, 'bucket') || !isSource(ctx, pour, 'water') || stand.distanceTo(bot.entity.position) > 24) return false
+  for (const mode of ['combat', 'travel'] as const) {
+    if (count(bot, 'water_bucket')) break
+    if (!feet(bot).equals(stand)) await attempt(goTo(ctx, new goals.GoalBlock(stand.x, stand.y, stand.z), 8000, mode))
+    if (inReach(ctx, pour)) await attempt(useBucket(ctx, 'bucket', center(pour), () => count(bot, 'water_bucket') > 0))
+  }
+  if (count(bot, 'water_bucket')) memory.floodPour = null
+  return count(bot, 'water_bucket') > 0
+}
+
 /** 가까운 물을 떠 온다. 보이는 물이 없으면 false. */
 export async function fillBucket(ctx: Ctx): Promise<boolean> {
   const { bot } = ctx
+  if (await rescoop(ctx)) return true
   const water = findWater(ctx)
   if (!water) return false
   try {

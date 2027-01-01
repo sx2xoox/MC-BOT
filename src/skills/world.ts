@@ -90,3 +90,15 @@ export function clearLine(bot: Bot, from: Vec3, to: Vec3): boolean {
   }
   return true
 }
+
+/** p 칸이 비었을 때 거기로 발을 디디면 크게 다치는가. 석순 위로 떨어지면 여섯 칸에도 18을 잃는다 */
+export function badDrop(bot: Bot, p: Vec3, limit = 3): boolean {
+  for (let d = 0; d <= 16; d++) {
+    const b = at(bot, p.offset(0, -d, 0))
+    if (!b || isLava(b)) return true
+    if (b.name === 'pointed_dripstone') return d > 1
+    if (b.name === 'water') return false
+    if (isSolid(b)) return d > limit
+  }
+  return true
+}

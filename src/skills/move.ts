@@ -40,6 +40,16 @@ function abyss(bot: Bot, p: Vec3): boolean {
   return true
 }
 
+/** 밑에 석순이 솟은 낭떠러지인가 */
+function spiked(bot: Bot, p: Vec3): boolean {
+  for (let d = 1; d <= 16; d++) {
+    const b = at(bot, p.offset(0, -d, 0))
+    if (b?.name === 'pointed_dripstone') return d > 1
+    if (!b || isSolid(b) || isLiquid(b)) return false
+  }
+  return false
+}
+
 export function createMovements(bot: Bot) {
   const ids = (names: Iterable<string>) => [...names].map((n) => bot.registry.blocksByName[n]?.id).filter((id) => id !== undefined)
   const make = (lavasideCost: number) => {
@@ -60,6 +70,9 @@ export function createMovements(bot: Bot) {
     })
     // 네더의 벼랑 밑은 대개 용암 바다다. 한 번 헛디디면 끝이므로 둘러 갈 수 있으면 가장자리를 밟지 않는다
     m.exclusionAreasStep.push((b) => b.position && dimensionOf(bot) === 'the_nether' && DIRS.some((d) => abyss(bot, b.position.plus(d))) ? EDGE_COST : 0)
+    m.exclusionAreasStep.push((b) => b.position && DIRS.some((d) => isPassable(at(bot, b.position.plus(d))) && spiked(bot, b.position.plus(d))) ? EDGE_COST * 2 : 0)
+    const landing = (m as unknown as { getLandingBlock: (n: Vec3, d: Vec3) => { position: Vec3 } | null }).getLandingBlock.bind(m)
+    ;(m as unknown as { getLandingBlock: typeof landing }).getLandingBlock = (n, d) => { const to = landing(n, d); return to && at(bot, to.position.offset(0, -1, 0))?.name === 'pointed_dripstone' ? null : to }
     // pathfinder는 onGround일 때만 블록을 캐서, 물속에서 캐는 경로를 받으면 멈춘 채 가라앉는다
     const neighbors = m.getNeighbors.bind(m)
     m.getNeighbors = (node) => {

@@ -200,6 +200,7 @@ async function flood(ctx: Ctx, { stand, pour }: Bank) {
   // 붓는 순간 물 양동이가 없어지므로, 준비물 단계로 되돌아가지 않게 먼저 표시한다
   memory.waterPoured = true
   memory.floodStand = stand
+  memory.floodPour = pour
   await pourWater(ctx, pour)
   ctx.log.event('obsidian', { pos: pour }, '용암에 물을 부음')
   ctx.progress()

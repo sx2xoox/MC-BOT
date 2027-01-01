@@ -73,6 +73,8 @@ export class Memory implements PlanMemory {
   waterPoured = false
   /** 물을 부은 뒤 서 있던 마른 자리 */
   floodStand: Vec3 | null = null
+  /** 용암에 부은 물의 원천이 있는 칸 */
+  floodPour: Vec3 | null = null
 
   /** 좌표에 묶인 기억은 다른 차원에서 의미가 없다 */
   onDimensionChange() {
