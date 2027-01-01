@@ -7,7 +7,7 @@ import { craft, ensureSticks, reclaimStations, uninterrupted } from '../skills/c
 import { findPrey, hunt } from '../skills/hunt.ts'
 import { mend } from '../skills/clicks.ts'
 import { count, dropJunk, hasBow, snapshot } from '../skills/inventory.ts'
-import { explore } from '../skills/move.ts'
+import { explore, leaveIsle } from '../skills/move.ts'
 import { stockPicks } from '../skills/picks.ts'
 import { isNight } from '../skills/world.ts'
 import { getFlint } from './netherKit.ts'
@@ -55,6 +55,7 @@ export async function bow(ctx: Ctx) {
   // 밤에는 자갈을 찾아 굴을 파느니 나와 있는 스켈레톤을 잡는 편이 빠르다
   if (hasBow(bot) && have('flint') < batches() && (have('gravel') || !isNight(bot)) && await attempt(getFlint(ctx, batches()))) return
   await ensureSurface(ctx)
+  if (await leaveIsle(ctx)) return
   if (!(await attempt(explore(ctx)))) throw new SkillFailed('활 재료를 찾지 못함')
 }
 

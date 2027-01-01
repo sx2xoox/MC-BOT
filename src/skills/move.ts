@@ -309,6 +309,48 @@ export async function explore(ctx: Ctx, legs = 1, toWater = false) {
   }
 }
 
+/** 몹도 양도 생기지 않는 버섯 섬의 땅인가 */
+const barren = (b: Block | null) => b?.name === 'mycelium'
+const surfaceAt = (bot: Bot, x: number, z: number) => {
+  for (let y = Math.floor(bot.entity.position.y) + 40; y > 40; y--) { const b = at(bot, new Vec3(x, y, z)); if (b && !isAir(b) && !/mushroom|_leaves$|_log$|stem$/.test(b.name)) return b }
+  return null
+}
+
+/**
+ * 버섯 섬에서는 거미도 스켈레톤도 양도 나오지 않는데, 평소 탐색은 물을 꺼려 섬만 맴돈다. 한 방향을 정해 다른 뭍에 닿을 때까지 건넌다.
+ * 버섯 섬이 아니면 아무것도 하지 않고 false.
+ */
+export async function leaveIsle(ctx: Ctx): Promise<boolean> {
+  const { bot, memory, log } = ctx
+  const here = () => surfaceAt(bot, Math.floor(bot.entity.position.x), Math.floor(bot.entity.position.z))
+  if (!barren(here())) return false
+  const pos = bot.entity.position
+  /** 다른 뭍이 보이면 거기까지의 거리, 안 보이면 섬을 벗어나는 거리에 벌점 */
+  const cost = (h: number) => {
+    let isle = 0
+    for (let d = 8; d <= 160; d += 8) {
+      const b = surfaceAt(bot, Math.floor(pos.x + Math.cos(h) * d), Math.floor(pos.z + Math.sin(h) * d))
+      if (!b) break
+      if (barren(b)) isle = d
+      else if (isSolid(b) && d - isle > 8) return d
+    }
+    return 200 + isle
+  }
+  const heading = Array.from({ length: 16 }, (_, k) => (k * Math.PI) / 8).sort((a, b) => cost(a) - cost(b))[0]
+  log.event('isle', { pos: feet(bot), heading }, '버섯 섬에는 몹이 없어 다른 뭍으로 건너감')
+  for (let leg = 0, idle = 0; leg < 24 && idle < 3; leg++) {
+    await ctx.sleep(50)
+    const from = bot.entity.position.clone()
+    const afloat = isWet(at(bot, feet(bot)))
+    if (!afloat && !barren(here()) && isSolid(here())) break
+    if (afloat) await attempt(crossWater(ctx, heading))
+    else await attempt(goTo(ctx, new goals.GoalNearXZ(from.x + Math.cos(heading) * 24, from.z + Math.sin(heading) * 24, 4), 20_000))
+    idle = from.distanceTo(bot.entity.position) < 4 ? idle + 1 : 0
+  }
+  memory.exploreHeading = heading
+  return true
+}
+
 /** 해초와 켈프도 물에 잠겨 있다 */
 const isWet = (b: Block | null) => isLiquid(b) || /^(kelp|kelp_plant|seagrass|tall_seagrass|bubble_column)$/.test(b?.name ?? '')
 /** 머리 위가 바다인가. 바다 밑에서 파고 올라오면 물과 바닥 사이에 갇혀 길찾기로는 나가지 못한다 */

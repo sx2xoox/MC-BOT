@@ -5,7 +5,7 @@ import { pickup } from '../skills/blocks.ts'
 import { craft, reclaimStations } from '../skills/craft.ts'
 import { hunt } from '../skills/hunt.ts'
 import { count, dropJunk, equip, find, snapshot } from '../skills/inventory.ts'
-import { distance, explore, goNear } from '../skills/move.ts'
+import { distance, explore, goNear, leaveIsle } from '../skills/move.ts'
 import { smelt } from '../skills/smelt.ts'
 import { ensureSurface } from './surface.ts'
 
@@ -23,7 +23,7 @@ export async function beds(ctx: Ctx) {
   for (let explored = 0; !enough() && explored < MAX_EXPLORE;) {
     await dropJunk(ctx)
     const sheep = findSheep(ctx)
-    if (!sheep) { await explore(ctx); explored++; continue }
+    if (!sheep) { if (!(await leaveIsle(ctx))) await explore(ctx); explored++; continue }
     if (!(await attempt(find(bot, 'shears') ? shear(ctx, sheep) : hunt(ctx, sheep)))) memory.ban(`prey${sheep.id}`, 120_000)
   }
   for (const color of COLORS) while (wool(ctx, color) >= 3) if (!(await attempt(craft(ctx, `${color}_bed`)))) break
