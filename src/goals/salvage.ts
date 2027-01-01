@@ -17,6 +17,10 @@ export async function salvage(ctx: Ctx, want = EXIT_OBSIDIAN) {
   const { bot, memory, log } = ctx
   const have = () => count(bot, 'obsidian')
   const pick = () => bot.inventory.items().some((i) => toolTier(i.name, 'pickaxe') >= DIAMOND_TIER)
+  // 적과 싸우다 자리를 떴으면 돌아온다. 캐 놓은 흑요석을 두고 가면 네더에서 나갈 수 없다
+  const from = memory.salvageFrom
+  if (from && from.distanceTo(bot.entity.position) < 96) { if (from.distanceTo(bot.entity.position) > 3) await attempt(goNear(ctx, from, 2, 20_000)) }
+  else { memory.salvageFrom = feet(bot); memory.salvageTries = 0 }
   // 허공에 뜬 포탈이면 둘레부터 메운다. 캔 흑요석이 용암으로 떨어지고, 마지막 발판까지 캐면 봇도 떨어진다
   const base = feet(bot)
   const gaps = ring(2).map((d) => base.plus(d).offset(0, -1, 0)).filter((p) => !isSolid(at(bot, p)) && badDrop(bot, p, 6))
@@ -31,7 +35,10 @@ export async function salvage(ctx: Ctx, want = EXIT_OBSIDIAN) {
     ctx.progress()
     if (!findBlocks(ctx, ['obsidian'], FRAME_RANGE, (p) => inReach(ctx, p), 1).length || have() + 4 >= want) await attempt(pickup(ctx, FRAME_RANGE, (n) => n === 'obsidian', 8000))
   }
-  await attempt(pickup(ctx, FRAME_RANGE, (n) => n === 'obsidian', 8000))
+  await attempt(pickup(ctx, FRAME_RANGE * 2, (n) => n === 'obsidian', 8000))
   log.event('salvage', { have: have() }, `도착한 포탈에서 흑요석 ${have()}개를 챙김`)
+  memory.salvageTries++
+  if (have() < want && memory.salvageTries < 3 && pick()) return
   memory.salvage = false
+  memory.salvageFrom = undefined
 }
