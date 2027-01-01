@@ -2,10 +2,11 @@ import type { Interrupt } from '../core/engine.ts'
 import { nextStage, worksUnderground } from '../core/planner.ts'
 import { attempt, type Ctx } from '../core/context.ts'
 import { armorPieces } from '../skills/combat.ts'
-import { hasShield, snapshot } from '../skills/inventory.ts'
+import { isBed } from '../core/items.ts'
+import { find, hasShield, snapshot } from '../skills/inventory.ts'
 import { bunker, canUseBed, sinkDown, sleepInBed, waitInside } from '../skills/shelter.ts'
 import { explore } from '../skills/move.ts'
-import { isEnclosed, isNight, reachesSky } from '../skills/world.ts'
+import { canSleepNow, isEnclosed, isNight, reachesSky } from '../skills/world.ts'
 
 /** 지금 단계가 굴 안에서도 계속할 수 있는 일인가 */
 const canKeepDigging = ({ bot, memory }: Ctx) => {
@@ -20,6 +21,9 @@ const outside = ({ bot }: Ctx) => reachesSky(bot) && !isEnclosed(bot) && bot.ent
 
 /** 거미와 스켈레톤은 밤에 나오고, 네더를 나온 뒤로는 밤을 새우며 기다리지 않는다. 덤비는 적만 상대하며 계속 간다 */
 const trekking = ({ bot, memory }: Ctx) => ['STRONGHOLD', 'BOW', 'BEDS'].includes(nextStage(snapshot(bot), memory, memory.deferredStages()))
+
+/** 그래도 엔드에 가져갈 침대가 있으면 10초 들여 자고 낮에 가는 편이 낫다. 적이 가까워 못 자면 조금 더 가서 다시 해 본다 */
+const canNap = (ctx: Ctx) => trekking(ctx) && outside(ctx) && canSleepNow(ctx.bot) && !!find(ctx.bot, isBed) && !ctx.bot.entity.isInWater && !ctx.memory.banned('nap')
 
 let exposures: number[] = []
 let outingUntil = 0
@@ -36,9 +40,10 @@ const geared = ({ bot }: Ctx) => armorPieces(bot) >= 1 && hasShield(bot) && bot.
 export const night: Interrupt = {
   name: '야간 대피',
   priority: 40,
-  should: (ctx) => isNight(ctx.bot) && !trekking(ctx) && ((outside(ctx) && !outing(ctx)) || !canKeepDigging(ctx)),
+  should: (ctx) => canNap(ctx) || (isNight(ctx.bot) && !trekking(ctx) && ((outside(ctx) && !outing(ctx)) || !canKeepDigging(ctx))),
   async run(ctx) {
     const { bot } = ctx
+    if (trekking(ctx)) { ctx.memory.ban('nap', 30_000); await sleepInBed(ctx); return }
     const hid = outside(ctx) && !isEnclosed(bot)
     if (reachesSky(bot)) {
       if (canUseBed(ctx) && await sleepInBed(ctx)) return

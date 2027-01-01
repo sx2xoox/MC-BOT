@@ -55,12 +55,12 @@ export const takeAll = (bot: Bot, window: Window, slot: number) => click(bot, wi
 
 /**
  * 웅크린 채로는 작업대도 화로도 열리지 않고, 손에 든 블록을 놓으려 든다.
- * 봇은 일어섰다고 여기는데 서버에는 웅크린 것으로 남아 있을 때가 있어, 열기 전에 일어섰다고 다시 알린다.
+ * 웅크리고 적을 때리면 서버는 그 공격 패킷을 보고 웅크린 것으로 적어 두는데, 1.21.3~1.21.5에서는 라이브러리가 일어섰다는 것을
+ * 서버가 듣지 않는 패킷으로 알려 영영 풀리지 않는다. 그래서 열기 전에 옛 방식으로 직접 알린다.
  */
 export function standUp(bot: Bot) {
-  if (process.env.DEBUG_BOT && bot.getControlState('sneak')) console.debug('  · 웅크린 채 창을 열려 함')
   bot.setControlState('sneak', false)
-  if (!bot.supportFeature('newPlayerInputPacket')) bot._client.write('entity_action', { entityId: bot.entity.id, actionId: 'stop_sneaking', jumpBoost: 0 })
+  if (!bot.registry.version['>=']('1.21.6')) bot._client.write('entity_action', { entityId: bot.entity.id, actionId: 'stop_sneaking', jumpBoost: 0 })
 }
 
 /** 레시피대로 제작 칸을 채우고 결과를 꺼낸다. table이 없으면 인벤토리의 2x2 칸을 쓴다. */
