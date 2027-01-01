@@ -1,11 +1,12 @@
 import type { Entity } from 'prismarine-entity'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { ARROWS } from '../core/planner.ts'
+import { COOKABLE } from '../core/items.ts'
+import { ARROWS, cookedCount } from '../core/planner.ts'
 import { pickup } from '../skills/blocks.ts'
 import { craft, ensureSticks, reclaimStations, uninterrupted } from '../skills/craft.ts'
-import { hunt } from '../skills/hunt.ts'
+import { findPrey, hunt } from '../skills/hunt.ts'
 import { mend } from '../skills/clicks.ts'
-import { count, dropJunk, hasBow } from '../skills/inventory.ts'
+import { count, dropJunk, hasBow, snapshot } from '../skills/inventory.ts'
 import { explore } from '../skills/move.ts'
 import { stockPicks } from '../skills/picks.ts'
 import { isNight } from '../skills/world.ts'
@@ -39,6 +40,10 @@ export async function bow(ctx: Ctx) {
   await reclaimStations(ctx)
   if (armed()) { memory.bowSince = undefined; return }
 
+  // 먹을 것이 떨어진 채 밤새 거미를 찾아다니면 굶는다
+  const meals = count(bot, (n) => n in COOKABLE) + cookedCount(snapshot(bot))
+  const meal = meals < 4 ? findPrey(ctx, 48) : undefined
+  if (meal) { if (!(await attempt(hunt(ctx, meal)))) memory.ban(`prey${meal.id}`, 120_000); return }
   const wanted = [
     ...(!hasBow(bot) ? ['spider'] : []),
     ...(batches() ? ['skeleton', 'stray', 'bogged'] : []),
