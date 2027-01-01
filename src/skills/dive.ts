@@ -5,7 +5,7 @@ import { DIRS, at, feet, isLiquid, isSolid } from './world.ts'
 
 /** 바다 밑 땅속으로 들어가는 구멍. floor는 바닥 위의 물 칸이다 */
 const RANGE = 40, DEEP = 3, DEEPER = 4, SEA = 62
-const DIVE_MS = 150_000
+const DIVE_MS = 150_000, STUCK_MS = 6000
 /** 숨(20이 가득, 1초에 1.3씩 준다)이 이만큼 남으면 떠오른다 */
 const TIRED = 8
 /** 웅크리고 가라앉는 빠르기(틱당) */
@@ -40,14 +40,17 @@ let started: Vec3 | undefined
 export async function diveIn(ctx: Ctx, goal: Vec3): Promise<boolean> {
   const { bot, memory, log } = ctx
   // 파다 만 구멍이 있으면 이어서 판다
-  const floor = started && Math.hypot(started.x - goal.x, started.z - goal.z) < RANGE * 1.5 && !memory.banned(`dive${started}`) ? started : pickFloor(ctx, goal)
+  // 이미 물 찬 구덩이에 들어와 있으면 그 자리에서 한 칸만 더 파고 막는다
+  const here = feet(bot)
+  const pit = water(ctx, here) && DIRS.every((d) => isSolid(at(bot, here.plus(d)))) && [1, 2].every((d) => isSolid(at(bot, here.offset(0, -d, 0))))
+  const floor = pit ? here.offset(0, DEEP - 1, 0) : started && Math.hypot(started.x - goal.x, started.z - goal.z) < RANGE * 1.5 && !memory.banned(`dive${started}`) ? started : pickFloor(ctx, goal)
   if (!floor) return false
   started = floor
   log.event('dive', { pos: floor }, `바다 밑 땅속으로 잠수 @ ${floor} (깊이 ${SEA - floor.y + 1})`)
   const air = () => bot.oxygenLevel ?? 20
   const headWet = () => isLiquid(at(bot, bot.entity.position.offset(0, 1.62, 0).floored()))
   const breath = setInterval(() => { if (air() <= TIRED && headWet()) bot.stopDigging() }, 100)
-  let inside = false, rising = air() < 19, traced = 0
+  let inside = false, rising = air() < 19, traced = 0, nearest = Infinity, nearAt = Date.now()
   try {
     for (const end = Date.now() + DIVE_MS; Date.now() < end;) {
       ctx.check(); ctx.progress()
@@ -57,6 +60,9 @@ export async function diveIn(ctx: Ctx, goal: Vec3): Promise<boolean> {
       if (air() <= TIRED && headWet()) rising = true
       if (process.env.DEBUG_BOT && Date.now() - traced > 2000) { traced = Date.now(); console.debug(`  · 잠수 ${pos} 숨 ${air()} 떠오름 ${rising} 땅 ${bot.entity.onGround}`) }
       if (rising && !headWet() && air() >= 19) rising = false
+      if (rising || off < nearest - 0.3) { nearest = Math.min(nearest, off); nearAt = Date.now() }
+      // 얕은 물에서는 턱에 걸려 더 못 간다. 다른 자리를 고른다
+      if (off > 0.3 && Date.now() - nearAt > STUCK_MS) break
       const steer = off > 0.15
       if (steer) await bot.look(Math.atan2(-dx, -dz), 0, true)
       bot.setControlState('forward', steer)

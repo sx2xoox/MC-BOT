@@ -157,7 +157,12 @@ async function cast(ctx: Ctx): Promise<Ray> {
   const from = eye.position.clone()
   let last = from
   for (let t = 0; t < 120 && bot.entities[eye.id]; t++) { last = eye.position.clone(); ctx.progress(); if (flat(from, last) > 9) break; await ctx.sleep(25) }
-  if (flat(from, last) < 2) throw new SkillFailed('눈이 나아가지 않음')
+  if (flat(from, last) < 2) {
+    // 눈은 벽을 지나가므로, 옆으로 가지 않았다면 바로 밑이 요새다
+    memory.stronghold = new Vec3(Math.floor(last.x), 32, Math.floor(last.z))
+    first = null
+    throw new SkillFailed('눈이 나아가지 않음: 바로 밑이 요새')
+  }
   if (process.env.DEBUG_BOT) console.debug(`  · 눈 ${from} → ${last}`)
   // 다섯에 넷은 깨지지 않고 떨어진다. 진주 하나 더 구하는 데 1분이 걸리므로 줍고 간다
   const direction = { x: from.x, z: from.z, dx: last.x - from.x, dz: last.z - from.z }
