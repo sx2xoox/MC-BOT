@@ -4,7 +4,7 @@ import { PORTAL_OBSIDIAN } from '../core/planner.ts'
 import { dig, inReach, pickup, placeFiller, safeToOpen } from '../skills/blocks.ts'
 import { fillBucket, isSource, pourWater } from '../skills/bucket.ts'
 import { diamondDepth, findBlocks, SCULK_RADIUS, steerFromSculk } from '../skills/gather.ts'
-import { count, dropJunk } from '../skills/inventory.ts'
+import { count, dropJunk, equipToolFor } from '../skills/inventory.ts'
 import { goals, goTo, holdPosition, nearestStandable, setLavaside, swimTo } from '../skills/move.ts'
 import { tunnelAlong, tunnelTo } from '../skills/tunnel.ts'
 import { DIRS, FACES, HARMFUL, at, feet, isAir, isLava, isLiquid, isPassable, isSolid, touchesLava } from '../skills/world.ts'
@@ -20,6 +20,7 @@ export async function getObsidian(ctx: Ctx) {
 }
 
 const MAX_PER_BLOCK_MS = 40_000
+const SLOWEST_DIG_MS = 20_000
 /** 흑요석 칸마다 처음 캐러 간 시각 */
 const firstTry = new Map<string, number>()
 
@@ -37,6 +38,8 @@ async function work(ctx: Ctx) {
       if (Date.now() - firstTry.get(key)! > MAX_PER_BLOCK_MS) { firstTry.delete(key); memory.ban(block, 600_000); continue }
       if (!(await attempt(mineObsidian(ctx, block)))) { memory.ban(block, 60_000); misses++ }
       if (misses >= 8) throw new SkillFailed('흑요석에 접근하지 못함')
+      // 물이 깊게 고여 자꾸 잠기면 물을 걷고 다른 물가에서 다시 붓는다
+      if (misses === 4) { misses++; await attempt(fillBucket(ctx)); await ctx.sleep(4000) }
       continue
     }
     memory.waterPoured = false
@@ -96,6 +99,9 @@ async function mineObsidian(ctx: Ctx, p: Vec3) {
   const release = holdPosition(bot)
   try {
     for (let i = 0; i < 40 && !bot.entity.onGround; i++) await ctx.sleep(50)
+    const block = at(bot, p)
+    // 머리까지 잠기면 한 칸에 1분, 떠 있기까지 하면 4분이 걸린다
+    if (block && submerged()) { await equipToolFor(ctx, block); if (bot.digTime(block) > SLOWEST_DIG_MS) throw new SkillFailed('물에 잠겨 캘 수 없음') }
     await dig(ctx, p)
   } finally { release() }
   await ctx.sleep(100)

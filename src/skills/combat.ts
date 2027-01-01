@@ -9,7 +9,7 @@ import { bestWeapon, equipWeapon, fillerCount, hasShield } from './inventory.ts'
 import { atCell, inDen, regain } from './den.ts'
 import { fleeFrom, goals } from './move.ts'
 import { inRock, tunnelAlong, tunnelStep } from './tunnel.ts'
-import { DIRS, at, clearLine, feet, HARMFUL, isEnclosed, isLiquid, isSolid, openings } from './world.ts'
+import { dimensionOf, DIRS, at, clearLine, feet, HARMFUL, isEnclosed, isLiquid, isSolid, openings } from './world.ts'
 
 /** 이름 → 위협으로 보는 거리. 중립 몹(엔더맨·좀비 피글린 등)은 일부러 뺐다. */
 const HOSTILE: Record<string, number> = {
@@ -298,7 +298,9 @@ async function retreat(ctx: Ctx, foe: Entity) {
   // 엔더맨은 순간이동하므로 달아나 봐야 등만 맞는다. 붙어 있으면 때려 밀어내고 그 틈에 막는다
   const blink = foe.name === 'enderman'
   const rushed = !blink && gaps.length > 3 && melee.some((e) => dist(bot, e) < 1.5 + gaps.length * 0.7)
-  const sealable = !occupied && !rushed && (foe.name !== 'creeper' || dist(bot, foe) > 5)
+  // 드래곤의 연기는 벽을 지나 들어오므로, 분수 둘레에서 갇히면 그대로 죽는다
+  const smoky = dimensionOf(bot) === 'the_end' && Math.hypot(bot.entity.position.x, bot.entity.position.z) < 28
+  const sealable = !smoky && !occupied && !rushed && (foe.name !== 'creeper' || dist(bot, foe) > 5)
   if (sealable && fillerCount(bot) >= gaps.length && await sealSelf(ctx)) {
     ctx.log.event('shelter', { emergency: true, health: Math.round(bot.health) }, `긴급 밀폐 (체력 ${Math.round(bot.health)})`)
     // 막자마자 다시 나가면 밖에서 기다리던 무리에게 또 맞는다. 저절로 낫는 동안은 안에서 버틴다

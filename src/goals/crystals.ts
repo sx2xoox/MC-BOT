@@ -67,7 +67,36 @@ const DIVE = 24
 /** 내려앉아 있는 상태 번호. 그때는 몸이 움직이지 않는다 */
 const PERCHED = new Set([5, 6, 7])
 const dragonOf = (bot: Bot) => Object.values(bot.entities).find((e) => e.name === 'ender_dragon' && e.isValid)
-export const diving = (bot: Bot) => { const d = dragonOf(bot); return !!d && !PERCHED.has(Number((d.metadata as unknown[])?.[16])) && hasShield(bot) && d.position.y - bot.entity.position.y < 12 && d.position.distanceTo(bot.entity.position) < DIVE }
+const diving = (bot: Bot) => { const d = dragonOf(bot); return !!d && !PERCHED.has(Number((d.metadata as unknown[])?.[16])) && hasShield(bot) && d.position.y - bot.entity.position.y < 12 && d.position.distanceTo(bot.entity.position) < DIVE }
+/**
+ * 수정이 깨지면 드래곤은 불을 쏘러 곧장 날아와 그대로 몸을 스친다. 날개에 치이면 방패를 들어도 수십 칸을 날아가 떨어져 죽는다.
+ * 낮게 이쪽으로 머리를 두고 오는 중인가
+ */
+const CHARGE = 45
+const charging = (bot: Bot) => {
+  const d = dragonOf(bot)
+  if (!d || PERCHED.has(Number((d.metadata as unknown[])?.[16]))) return false
+  const p = bot.entity.position, dx = p.x - d.position.x, dz = p.z - d.position.z, far = Math.hypot(dx, dz)
+  return far > 6 && far < CHARGE && d.position.y - p.y < 16 && (Math.sin(d.yaw) * dx + Math.cos(d.yaw) * dz) / far > 0.8
+}
+/** 드래곤은 빨리 꺾지 못하므로, 오는 길과 직각으로 내달려 비켜선다. 이미 코앞이면 방패를 든다. */
+async function evade(ctx: Ctx) {
+  const { bot } = ctx
+  for (let t = 0; t < 8 && charging(bot); t++) {
+    ctx.progress()
+    const d = dragonOf(bot)!, p = bot.entity.position
+    const way = Math.atan2(p.z - d.position.z, p.x - d.position.x)
+    const open = [1.4, -1.4].map((a) => p.offset(Math.cos(way + a) * 14, 0, Math.sin(way + a) * 14))
+      .filter((to) => !smokeNear(bot, to) && Math.hypot(to.x, to.z) > 14 && groundY(bot, Math.floor(to.x), Math.floor(to.z)) !== undefined)
+      .sort((a, b) => Math.hypot(b.x, b.z) - Math.hypot(a.x, a.z))
+    let moved = 0
+    for (const to of open) if ((moved = await runStraight(ctx, to, 1500, 2, () => !charging(bot))) > 2) break
+    if (moved <= 2) break
+  }
+  if (diving(bot)) await shieldUp(ctx)
+}
+export const menaced = (bot: Bot) => charging(bot) || diving(bot)
+
 /** 드래곤이 지나갈 때까지 그쪽으로 방패를 든다. 활시위는 손에 든 칸을 바꿔야 쏘지 않고 풀린다. */
 async function shieldUp(ctx: Ctx) {
   const { bot } = ctx
@@ -145,8 +174,8 @@ async function openCage(ctx: Ctx, c: Vec3) {
   setLuring(60_000)
   if (!climbing) {
     if (bot.food < 18 && pickFood(bot)) await attempt(eat(ctx, 20)) // 오르다 배고파 멈추지 않게
-    await runStraight(ctx, base.offset(0.5, 0, 0.5), 15_000, 2, () => diving(bot))
-    if (diving(bot)) return shieldUp(ctx)
+    await runStraight(ctx, base.offset(0.5, 0, 0.5), 15_000, 2, () => menaced(bot))
+    if (menaced(bot)) return evade(ctx)
     await goTo(ctx, new goals.GoalBlock(base.x, y, base.z), 20_000)
   }
   log.event('crystal', { pos: c, cage: true }, `창살을 뜯으러 올라감 @ ${base} (${top - y}칸)`)
@@ -172,6 +201,7 @@ export async function shootCrystal(ctx: Ctx) {
     if (bot.food < 20) await attempt(eat(ctx, 20))
     for (let t = 0; t < 60 && bot.health < SAFE_HP && !smokeNear(bot, bot.entity.position); t++) { ctx.progress(); await ctx.sleep(100) }
   }
+  if (menaced(bot)) return evade(ctx)
   const shot = pick(ctx, alive)
   if (!shot) {
     const caged = alive.filter((e) => cageSide(bot, e.position) && !memory.banned(`cage${key(e)}`))
@@ -187,8 +217,8 @@ export async function shootCrystal(ctx: Ctx) {
   const c = crystal.position.clone()
   const off = () => Math.hypot(bot.entity.position.x - spot.x, bot.entity.position.z - spot.z)
   if (off() > 1.5) {
-    const moved = await runStraight(ctx, spot, 12_000, 1, () => diving(bot))
-    if (diving(bot)) return shieldUp(ctx)
+    const moved = await runStraight(ctx, spot, 12_000, 1, () => menaced(bot))
+    if (menaced(bot)) return evade(ctx)
     if (moved < 1 || off() > 3) await attempt(goTo(ctx, new goals.GoalNearXZ(spot.x, spot.z, 1), 15_000))
   }
   for (let miss = 0; miss < MAX_MISSES; miss++) {
@@ -198,7 +228,7 @@ export async function shootCrystal(ctx: Ctx) {
     await equip(ctx, bow)
     bot.activateItem()
     try {
-      for (const end = Date.now() + 1100; Date.now() < end;) { ctx.check(); ctx.progress(); await ctx.sleep(50); if (smokeNear(bot, bot.entity.position)) return; if (diving(bot)) { await shieldUp(ctx); return } }
+      for (const end = Date.now() + 1100; Date.now() < end;) { ctx.check(); ctx.progress(); await ctx.sleep(50); if (smokeNear(bot, bot.entity.position)) return; if (menaced(bot)) { await evade(ctx); return } }
       const eye = bot.entity.position.offset(0, EYE - 0.1, 0), target = aimAt(c)
       const pitch = aimPitch(Math.hypot(target.x - eye.x, target.z - eye.z), target.y - eye.y)
       if (pitch === undefined) break
