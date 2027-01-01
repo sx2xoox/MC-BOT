@@ -12,7 +12,7 @@ import { ensureSurface } from './surface.ts'
 export async function getWood(ctx: Ctx, atLeast = 0) {
   const { bot } = ctx
   // 인벤토리 동기화가 잠깐 어긋나 나무가 없어 보였던 경우, 다시 보이는 즉시 하던 단계로 돌아간다
-  const need = Math.max(atLeast, woodNeeded(snapshot(bot)), beforeNether(snapshot(bot), ctx.memory) ? NETHER_WOOD : 0)
+  const need = Math.max(atLeast, woodNeeded(snapshot(bot)), beforeNether(snapshot(bot), ctx.memory) && woodUnits(snapshot(bot)) < NETHER_WOOD ? NETHER_WOOD : 0)
   const enough = () => woodUnits(snapshot(bot)) >= need
   if (!enough()) await ensureSurface(ctx, enough)
   if (enough()) return

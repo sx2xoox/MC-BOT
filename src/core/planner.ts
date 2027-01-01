@@ -53,6 +53,8 @@ export const FOOD_TARGET = 6
 const NETHER_FOOD = 8
 /** 요새를 여러 곳 뒤지면 돌 곡괭이를 스무 개까지도 쓴다. 막대기가 없으면 맨손으로 파게 된다 */
 export const NETHER_WOOD = 16
+/** 이만큼은 있으면 나무만 구하러 땅속에서 올라가지 않는다. 오가는 데 몇 분이 든다 */
+const NETHER_WOOD_MIN = 10
 const NETHER_FOOD_TARGET = 14
 /** 스피드런은 용암 호수 옆에서 곧장 네더로 가므로, 식량을 구하러 다시 올라오지 않게 처음부터 넉넉히 챙긴다 */
 export const foodTarget = (s: Snapshot) => (s.route === 'speedrun' ? NETHER_FOOD_TARGET : FOOD_TARGET)
@@ -192,7 +194,7 @@ export const beforeNether = (s: Snapshot, m: PlanMemory) => s.route === 'speedru
 
 export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
   switch (stage) {
-    case 'GET_WOOD': return woodUnits(s) >= woodNeeded(s) && !(beforeNether(s, m) && !s.night && woodUnits(s) < NETHER_WOOD)
+    case 'GET_WOOD': return woodUnits(s) >= woodNeeded(s) && !(beforeNether(s, m) && !s.night && woodUnits(s) < NETHER_WOOD_MIN)
     case 'STONE_TOOLS':
       return bestTool(s, 'pickaxe') >= STONE_TIER && bestTool(s, 'sword') >= STONE_TIER &&
         bestTool(s, 'axe') >= STONE_TIER && has(s, 'furnace') && has(s, 'crafting_table')
