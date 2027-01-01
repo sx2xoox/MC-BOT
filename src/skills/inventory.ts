@@ -2,8 +2,8 @@ import type { Item } from 'prismarine-item'
 import type { Block } from 'prismarine-block'
 import type { Bot } from 'mineflayer'
 import { attempt, type Ctx } from '../core/context.ts'
-import { ARMOR_PIECES, armorTier, FILLER_BLOCKS, isUseful, JUNK_KEEP, toolTier } from '../core/items.ts'
-import type { Route, Snapshot } from '../core/planner.ts'
+import { ARMOR_PIECES, armorTier, COOKABLE, COOKED, FILLER_BLOCKS, isUseful, JUNK_KEEP, toolTier } from '../core/items.ts'
+import { BEDS, type Route, type Snapshot } from '../core/planner.ts'
 import { dimensionOf, isNight } from './world.ts'
 
 const ARMOR_SLOT = { helmet: ['head', 5], chestplate: ['torso', 6], leggings: ['legs', 7], boots: ['feet', 8] } as const
@@ -97,6 +97,19 @@ function outclassed(bot: Bot): Item[] {
   })
 }
 
+/** 쓸 수는 있지만 더 나은 것이 충분해서 없어도 되는 것 */
+function surplus(bot: Bot): Item[] {
+  const items = bot.inventory.items()
+  const beds = items.filter((i) => i.name.endsWith('_bed')).length
+  const cooked = count(bot, (n) => COOKED.includes(n))
+  const betterSword = items.some((i) => /^(iron|diamond)_sword$/.test(i.name))
+  return items.filter((i) =>
+    (i.name === 'stone_sword' && betterSword) ||
+    (i.name.endsWith('_wool') && beds >= BEDS) ||
+    (i.name in COOKABLE && cooked >= ENOUGH_COOKED))
+}
+const ENOUGH_COOKED = 6
+
 /** 빈 칸이 부족하면 잡동사니를 버린다. */
 const FILLER_STACKS = 4
 export async function dropJunk(ctx: Ctx, minFree = 4) {
@@ -115,6 +128,11 @@ export async function dropJunk(ctx: Ctx, minFree = 4) {
     if (bot.inventory.emptySlotCount() >= minFree + 4) return
   }
   // 그래도 모자라면 쌓을 블록을 작은 묶음부터 버린다
+  // 쓸모는 있지만 이미 넉넉한 것을 먼저 버린다
+  for (const item of surplus(bot)) {
+    if (bot.inventory.emptySlotCount() >= minFree) return
+    await attempt(ctx.guard(bot.tossStack(item), 5000, `${item.name} 버리기`))
+  }
   const fillers = bot.inventory.items().filter((i) => FILLER_BLOCKS.includes(i.name)).sort((a, b) => a.count - b.count)
   for (const item of fillers.slice(0, -FILLER_STACKS)) {
     if (bot.inventory.emptySlotCount() >= minFree) return
