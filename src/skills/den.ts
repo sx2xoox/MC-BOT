@@ -78,7 +78,8 @@ export function findDen(ctx: Ctx, spawner: Vec3): Den | null {
 }
 
 const BUILD_REACH = 5
-const MAX_SLACK = 2
+/** 적이 비키지 않는 칸은 시도가 쌓일수록 더 봐준다 (3번째부터 2칸, 6번째부터 4칸, 9번째부터 6칸) */
+export const allowedSlack = (tries: number) => Math.min(6, Math.floor(tries / 3) * 2)
 /** 바닥 속 자리까지 가서 몸을 막고, 그 안에서 방의 뚫린 칸을 메운다. */
 export async function buildDen(ctx: Ctx, den: Den) {
   const { bot, log } = ctx
@@ -101,7 +102,8 @@ export async function buildDen(ctx: Ctx, den: Den) {
     }
   }
   const left = denGaps(bot, den)
-  if (left.length && left.length <= MAX_SLACK && (den.tries = (den.tries ?? 0) + 1) >= 3) {
+  if (left.length) den.tries = (den.tries ?? 0) + 1
+  if (left.length && left.length <= allowedSlack(den.tries ?? 0)) {
     den.slack = left.length
     log.event('den', { pos: den.cell, left: left.length }, `적이 버티고 선 ${left.length}칸은 열어 둔 채 시작`)
     return
