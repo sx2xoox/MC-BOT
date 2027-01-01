@@ -4,7 +4,7 @@ import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx, type Memory } from '../core/context.ts'
 import { nextStage, PEARLS, pearlCount } from '../core/planner.ts'
 import { dig, pickup, placeAt, placeFiller, safeToOpen } from '../skills/blocks.ts'
-import { attacked, enraged, setLuring, swingMs } from '../skills/combat.ts'
+import { attacked, enraged, jab, setLuring, swingMs } from '../skills/combat.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { count, equipWeapon, fillerCount, hasShield, snapshot } from '../skills/inventory.ts'
@@ -25,6 +25,7 @@ const flat = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z)
  */
 export async function pearls(ctx: Ctx) {
   const { bot, memory, log } = ctx
+  if (isEnclosed(bot)) await jab(ctx)
   // 길에서 화나게 했으면 숨기를 되풀이하지 말고 그 자리에 발판을 쌓아 잡는다
   if (!aloft(bot) && canPerch(ctx) && Object.values(bot.entities).some((e) => enraged(e) && e.position.distanceTo(bot.entity.position) < 16)) {
     memory.hide = feet(bot)
@@ -52,8 +53,7 @@ let arrived = false
 const aloft = (bot: Bot) => !!top?.equals(feet(bot))
 /** 지금 이 자리에 발판을 쌓아 싸울 수 있는가 */
 export const canPerch = ({ bot, memory }: Ctx) => nextStage(snapshot(bot), memory) === 'PEARLS' && bot.health >= 9 && fillerCount(bot) >= 14 && underSky(bot)
-/** 숨어 있는 중이면 머리 위 한 칸은 제가 덮은 지붕이다 */
-const underSky = (bot: Bot) => (isEnclosed(bot) ? [3, 4, 5, 6] : [2, 3, 4, 5, 6]).every((y) => isPassable(at(bot, feet(bot).offset(0, y, 0))))
+const underSky = (bot: Bot) => [2, 3, 4, 5, 6].every((y) => isPassable(at(bot, feet(bot).offset(0, y, 0))))
 async function settle(ctx: Ctx, spot: Vec3) {
   const { bot, memory } = ctx
   if (!arrived || flat(spot, bot.entity.position) > 16) {
@@ -134,7 +134,7 @@ const RIM = [...DIRS, ...DIRS.map((d, i) => d.plus(DIRS[(i + 1) % 4]))]
 async function climb(ctx: Ctx) {
   const { bot } = ctx
   const old = top
-  if (old && !isEnclosed(bot) && flat(old, feet(bot)) < 12 && isSolid(at(bot, old.offset(0, -1, 0)))) {
+  if (old && flat(old, feet(bot)) < 12 && isSolid(at(bot, old.offset(0, -1, 0)))) {
     const hole = DIRS.map((d) => old.plus(d)).find((p) => !isSolid(at(bot, p.offset(0, -1, 0))) && !isSolid(at(bot, p.offset(0, -2, 0))))
     const foot = hole?.offset(0, -HEIGHT, 0)
     if (foot && (feet(bot).equals(foot) || await attempt(goTo(ctx, new goals.GoalBlock(foot.x, foot.y, foot.z), 6000, 'combat')))) {

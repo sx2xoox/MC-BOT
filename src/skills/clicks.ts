@@ -33,6 +33,11 @@ function emptyCursor({ registry }: Bot) {
   return registry.supportFeature('itemsWithComponents') ? { itemCount: 0 } : { present: false }
 }
 
+/** 가방 안쪽 칸을 손에 든 빠른 칸과 바꾼다. 떨어지는 중처럼 기다릴 틈이 없을 때 쓴다 */
+export function swapToHand(bot: Bot, slot: number) {
+  bot._client.write('window_click', { windowId: 0, stateId: -1, slot, mouseButton: bot.quickBarSlot, mode: 2, changedSlots: [], cursorItem: emptyCursor(bot) })
+}
+
 /** 인벤토리의 type 아이템을 dests 각 칸에 하나씩 넣는다. */
 export async function deal(bot: Bot, window: Window, type: number, dests: number[]) {
   const left = [...dests]

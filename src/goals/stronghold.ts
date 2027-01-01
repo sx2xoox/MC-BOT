@@ -13,6 +13,7 @@ import { smelt } from '../skills/smelt.ts'
 import { dig, pickup } from '../skills/blocks.ts'
 import { stockPicks } from '../skills/picks.ts'
 import { count, dropJunk, equip, equipToolFor, find, snapshot } from '../skills/inventory.ts'
+import { fillBucket, findWater } from '../skills/bucket.ts'
 import { goals, goTo, nearestStandable } from '../skills/move.ts'
 import { routeTo } from '../skills/route.ts'
 import { runStraight } from '../skills/run.ts'
@@ -34,6 +35,11 @@ export async function stronghold(ctx: Ctx) {
   await dropJunk(ctx)
   await stockPicks(ctx)
   await forage(ctx)
+  // 드래곤에게 튕겨 떨어질 때 받아 줄 물이다. 엔드에는 물이 없으니 가는 길에 떠 간다
+  if (count(bot, 'bucket') && !count(bot, 'water_bucket') && !memory.banned('refill') && findWater(ctx)) {
+    memory.ban('refill', 60_000)
+    await attempt(fillBucket(ctx))
+  }
   const frames = findBlocks(ctx, ['end_portal_frame'], SIGHT, undefined, 12)
   if (frames.length) return openPortal(ctx, frames)
   if (!memory.stronghold) memory.stronghold = await triangulate(ctx)

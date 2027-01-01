@@ -1,3 +1,4 @@
+import { predictLanding } from '../src/skills/landing.ts'
 import { createRequire } from 'node:module'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -158,4 +159,14 @@ test('굽는 재료를 화로에 고르게 나눈다', () => {
   for (const [kind, n] of [17, 8, 2].entries()) assert.equal(jobs.filter((j) => j.kind === kind).reduce((a, j) => a + j.amount, 0), n)
   assert.ok(Math.max(...jobs.map((j) => j.amount)) <= 6)
   assert.deepEqual(allot([0, 3], 6), [{ kind: 1, amount: 3 }])
+})
+
+test('떨어질 자리: 옆으로 날아가며 떨어져도 닿을 블록과 틱을 맞힌다', () => {
+  const ground = (p: Vec3) => p.y === 59
+  const straight = predictLanding(ground, new Vec3(0.5, 73, 0.5), new Vec3(0, 0, 0))!
+  assert.deepEqual([straight.spot.x, straight.spot.y, straight.spot.z], [0, 59, 0])
+  assert.ok(straight.ticks > 15 && straight.ticks < 25)
+  const flung = predictLanding(ground, new Vec3(0.5, 73, 0.5), new Vec3(1, 0, 0))!
+  assert.ok(flung.spot.x > 6 && flung.spot.x < 12)
+  assert.equal(predictLanding(() => false, new Vec3(0, 73, 0), new Vec3(0, 0, 0), 40), undefined)
 })

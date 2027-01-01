@@ -4,7 +4,7 @@ import type { Vec3 } from 'vec3'
 import { attempt, type Ctx } from '../core/context.ts'
 import { toolTier } from '../core/items.ts'
 import { pickFood } from './eat.ts'
-import { sealSelf } from './blocks.ts'
+import { dig, safeToOpen, sealSelf } from './blocks.ts'
 import { bestWeapon, equipWeapon, fillerCount, hasShield } from './inventory.ts'
 import { atCell, inDen, regain } from './den.ts'
 import { fleeFrom, goals } from './move.ts'
@@ -304,6 +304,7 @@ async function retreat(ctx: Ctx, foe: Entity) {
   if (sealable && fillerCount(bot) >= gaps.length && await sealSelf(ctx)) {
     ctx.log.event('shelter', { emergency: true, health: Math.round(bot.health) }, `긴급 밀폐 (체력 ${Math.round(bot.health)})`)
     // 막자마자 다시 나가면 밖에서 기다리던 무리에게 또 맞는다. 저절로 낫는 동안은 안에서 버틴다
+    if (blink) await attempt(jab(ctx))
     const crowd = () => Object.values(bot.entities).some((e) => isHostile(e) && e.isValid && dist(bot, e) < 8)
     for (const end = Date.now() + 15_000; Date.now() < end && ((bot.health < 18 && canHeal(bot)) || blink) && isEnclosed(bot) && crowd();) {
       ctx.progress()
@@ -330,6 +331,40 @@ async function retreat(ctx: Ctx, foe: Entity) {
     attacked.set(foe.id, Date.now())
   }
   await ctx.sleep(blink ? 150 : swingMs(bot))
+}
+
+const JAB_MS = 40_000, ARM = 2.9
+/**
+ * 숨은 채로 발 높이 벽 한 칸만 열고, 밖에 붙어 선 화난 엔더맨의 다리를 친다.
+ * 엔더맨은 눈높이(2.55칸)에서 이쪽 눈이 보여야 때리므로, 머리 쪽 벽과 지붕이 남아 있으면 맞지 않는다.
+ */
+export async function jab(ctx: Ctx) {
+  const { bot } = ctx
+  const cell = feet(bot)
+  const men = () => Object.values(bot.entities).filter((e) => e.isValid && enraged(e) && dist(bot, e) < 5)
+  const gap = (e: Entity) => {
+    const eye = bot.entity.position.offset(0, 1.62, 0)
+    return Math.hypot(Math.max(0, Math.abs(e.position.x - eye.x) - 0.3), Math.max(0, Math.abs(e.position.z - eye.z) - 0.3),
+      Math.max(0, e.position.y - eye.y, eye.y - e.position.y - 2.9))
+  }
+  const walls = DIRS.map((d) => cell.plus(d))
+  const covered = () => [...walls.map((p) => p.offset(0, 1, 0)), cell.offset(0, 2, 0)].every((p) => isSolid(at(bot, p)))
+  let last = 0
+  for (const end = Date.now() + JAB_MS; Date.now() < end && men().length && covered() && feet(bot).equals(cell);) {
+    ctx.check(); ctx.progress()
+    const foe = men().filter((e) => gap(e) <= ARM).sort((a, b) => gap(a) - gap(b))[0]
+    if (!foe) { await ctx.sleep(100); continue }
+    const way = foe.position.minus(bot.entity.position)
+    if (walls.every((p) => isSolid(at(bot, p)))) {
+      const slit = walls.filter((p) => safeToOpen(ctx, p)).sort((a, b) => b.minus(cell).dot(way) - a.minus(cell).dot(way))[0]
+      if (!slit) return
+      await dig(ctx, slit)
+      continue
+    }
+    await bot.lookAt(foe.position.offset(0, 0.3, 0), true)
+    if (Date.now() - last >= swingMs(bot)) { await equipWeapon(ctx); bot.attack(foe); last = Date.now(); attacked.set(foe.id, last) }
+    await ctx.sleep(50)
+  }
 }
 
 export const canHeal = (bot: Bot) => bot.food >= 18 || (bot.food < 20 && !!pickFood(bot))

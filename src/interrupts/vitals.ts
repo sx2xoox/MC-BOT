@@ -46,13 +46,10 @@ export const threat: Interrupt = {
   should: ({ bot, memory }) => { const list = threats(bot); return list.length > 0 && !menaced(bot) && !smokeNear(bot, bot.entity.position) && !holding(bot, memory.den, list) },
   async run(ctx) {
     // 진주를 모으는 중이면 화난 엔더맨은 피할 것이 아니라 잡을 것이다. 단계로 돌아가 그 자리에 발판을 쌓게 한다
-    if (threats(ctx.bot).every((e) => e.name === 'enderman' && (e.position.distanceTo(ctx.bot.entity.position) > 8 || (isEnclosed(ctx.bot) && ctx.bot.health >= REARM_HP))) && canPerch(ctx)) { setLuring(5000); return }
+    if (threats(ctx.bot).every((e) => e.name === 'enderman' && e.position.distanceTo(ctx.bot.entity.position) > 8) && canPerch(ctx)) { setLuring(5000); return }
     await defend(ctx, (foes) => holding(ctx.bot, ctx.memory.den, foes))
   },
 }
-
-/** 숨어서 이만큼 나았으면, 밖에 버티고 선 엔더맨을 기다리지 말고 기둥을 쌓아 올라가 잡는다 */
-const REARM_HP = 17
 
 /** 요새로 다가가는 동안에도 멀리서 불덩이가 날아온다. 맞으면 5에 화상 4가 더해지므로 멈춰서 막고 간다. */
 export const volley: Interrupt = {

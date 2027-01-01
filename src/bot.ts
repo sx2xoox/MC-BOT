@@ -13,6 +13,7 @@ import type { RunLogger } from './ops/logger.ts'
 import { attachTracker } from './ops/tracker.ts'
 import { fixPickaxeBlocks } from './skills/blocks.ts'
 import { setRoute, snapshot } from './skills/inventory.ts'
+import { attachWaterLanding } from './skills/landing.ts'
 import { attachEdgeGuard, attachPathWatchdog, createMovements } from './skills/move.ts'
 
 fixCollisions()
@@ -71,7 +72,8 @@ export function startSession(config: Config, log: RunLogger, memory: Memory, sta
     }, 30_000)
     const stopWatchdog = attachPathWatchdog(bot)
     const stopEdgeGuard = attachEdgeGuard(bot)
-    await engine.run().finally(() => { clearInterval(heartbeat); stopWatchdog(); stopEdgeGuard() })
+    const stopLanding = attachWaterLanding(bot, (fell) => log.event('landing', { fell, pos: bot.entity.position.floored() }, `${Math.round(fell)}칸 낙하를 물로 받음`))
+    await engine.run().finally(() => { clearInterval(heartbeat); stopWatchdog(); stopEdgeGuard(); stopLanding() })
   }
   bot.once('spawn', () => {
     play().catch((err: Error) => {
