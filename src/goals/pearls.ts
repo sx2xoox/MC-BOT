@@ -99,12 +99,15 @@ async function pickSpot(ctx: Ctx, floor: Vec3[]): Promise<Vec3 | undefined> {
   const me = bot.entity.position
   memory.usedHides = memory.usedHides.filter((q) => memory.banned(`hide${q}`))
   const men = Object.values(bot.entities).filter((e) => e.name === 'enderman' && e.isValid)
-  const spots = floor.filter((_, i) => i % 3 === 0).map((p) => p.offset(0, 1, 0))
+  // 가까운 바닥 4000칸은 둘레 서른 칸도 안 된다. 수십 마리가 모인 데가 80칸 밖에 있어도 모르고 빈자리만 맴돌게 되므로, 엔더맨이 서 있는 둘레도 본다
+  const crowd = men.flatMap((e) => [-4, 0, 4].flatMap((x) => [-4, 0, 4].flatMap((z) => [1, 0, -1, -2, -3].map((y) => e.position.floored().offset(x, y, z)).find((p) => at(bot, p)?.name === FLOOR) ?? [])))
+  const spots = [...new Map([...floor.filter((_, i) => i % 3 === 0), ...crowd].map((p) => [String(p), p.offset(0, 1, 0)])).values()]
     .filter((p) => !memory.banned(p) && !memory.usedHides.some((q) => q.distanceTo(p) < USED_RADIUS) && [0, 1, 2, 3, 4, 5].every((y) => isPassable(at(bot, p.offset(0, y, 0)))))
     .map((spot) => ({ spot, secs: SETUP_S + flat(spot, me) / 3 + Math.abs(spot.y - me.y) * 1.2 + (flat(spot, me) > ROUTE_RANGE ? FAR_S : 0) }))
     .sort((a, b) => a.secs - b.secs)
   let best: Vec3 | undefined, bestRate = 0
-  for (const [i, { spot, secs }] of spots.slice(0, 1200).entries()) {
+  const far = new Set(crowd.map((p) => String(p.offset(0, 1, 0))))
+  for (const [i, { spot, secs }] of [...spots.slice(0, 1200), ...spots.slice(1200).filter((o) => far.has(String(o.spot)))].entries()) {
     if (i % 10 === 9) { ctx.progress(); await ctx.sleep(1) }
     const ledges = steps(bot, spot).length // 자리를 잡고 나서 캐낸다
     if (ledges > 8 || !level(bot, spot) || !open(bot, spot) || lavaNear(bot, spot)) continue
