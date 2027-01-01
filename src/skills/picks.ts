@@ -5,6 +5,7 @@ import { craft, reclaimStations } from './craft.ts'
 import { count, dropJunk, find, snapshot, usesLeft, WORN_OUT } from './inventory.ts'
 import { collect, findBlocks } from './gather.ts'
 import { smelt } from './smelt.ts'
+import { tunnelTo } from './tunnel.ts'
 import { dimensionOf, openings } from './world.ts'
 
 /** 바위를 헤쳐 갈 곡괭이가 남아 있는가. 네더에서는 아껴 둘 데가 없으니 철·다이아 곡괭이도 친다 */
@@ -59,6 +60,11 @@ let picksRetryAt = 0
 async function lastResort(ctx: Ctx) {
   const { bot } = ctx
   picksRetryAt = Date.now() + 30_000
+  // 나무까지 떨어졌으면 맨손으로 남은 길을 다 파는 것보다 숲에 들렀다 가는 편이 훨씬 빠르다
+  if (dimensionOf(bot) === 'the_nether' && woodUnits(snapshot(bot)) < 9) {
+    const stem = findBlocks(ctx, ['warped_stem', 'crimson_stem'], 80, undefined, 2000)[0]
+    if (stem && await attempt(tunnelTo(ctx, stem, 2, { maxSteps: 120 }))) { stemsRetryAt = 0; await stockStems(ctx) }
+  }
   if (!find(bot, 'wooden_pickaxe')) { await attempt(craft(ctx, 'wooden_pickaxe')); await reclaimStations(ctx) }
   if (!find(bot, 'wooden_pickaxe')) return
   for (let i = 0; i < 6 && stoneCount(snapshot(bot)) < 6; i++) {
