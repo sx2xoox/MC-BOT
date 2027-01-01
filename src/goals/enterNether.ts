@@ -1,10 +1,8 @@
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { dig, placeAt, placeFiller, safeToOpen } from '../skills/blocks.ts'
-import { findBlocks } from '../skills/gather.ts'
 import { equip, find } from '../skills/inventory.ts'
-import { goals, goTo, nearestStandable, stepTo } from '../skills/move.ts'
-import { bunker } from '../skills/shelter.ts'
+import { goals, goTo, stepTo } from '../skills/move.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
 import { DIRS, at, dimensionOf, feet, isLava, isPassable, isSolid, touchesLava } from '../skills/world.ts'
 
@@ -28,13 +26,10 @@ export function framePlan(site: Site): { pos: Vec3; obsidian: boolean }[] {
   ]
 }
 
-/** 포탈을 짓고 불을 붙여 네더로 들어간 뒤, 입구 옆에 몸을 숨긴다. */
+/** 포탈을 짓고 불을 붙여 네더로 들어간다. */
 export async function enterNether(ctx: Ctx) {
   await usePortal(ctx, 'the_nether')
-  const { bot } = ctx
-  const away = nearestStandable(bot, 6, (p) => findBlocks(ctx, ['nether_portal'], 8).every((q) => q.distanceTo(p) > 1.5))
-  if (away) await attempt(goTo(ctx, new goals.GoalBlock(away.x, away.y, away.z), 10_000))
-  await attempt(bunker(ctx))
+  ctx.memory.salvage = true
 }
 
 /** 네더에서 나가는 포탈을 지상의 포탈과 헷갈리지 않게, 짓던 자리를 차원이 바뀌면 잊는다. */

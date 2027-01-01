@@ -6,6 +6,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import type { Recipe } from 'prismarine-recipe'
 import { Vec3 } from 'vec3'
+import { postFor } from '../src/goals/dragon.ts'
 import { framePlan } from '../src/goals/enterNether.ts'
 import { loadConfig } from '../src/config.ts'
 import { formatMs, RunLogger } from '../src/ops/logger.ts'
@@ -134,4 +135,12 @@ test('벽에 붙은 좌표의 소수 오차 때문에 벽을 뚫고 들어가지
   assert.equal(Math.abs(wall.computeOffsetZ(player, -0.2)), 0)
   assert.equal(wall.computeOffsetY(player, -0.5), -0.5) // 붙어 있을 뿐인 벽을 바닥으로 보지도 않는다
   assert.equal(wall.computeOffsetZ(player, 0.2), 0.2)
+})
+
+test('앉은 드래곤의 방향에서 머리 밑 자리를 셈한다', () => {
+  // 실측: 몸 (0.9, 61.5, 0.1), 방향 π/2일 때 머리가 동쪽 (7.4, 0.1)에 왔다
+  const { stand, dir } = postFor(new Vec3(0.9, 61.5, 0.1), Math.PI / 2, 59)
+  assert.deepEqual([stand.x, stand.y, stand.z, dir.x, dir.z], [10, 59, 0, 1, 0])
+  // 서버의 회전각 59도(마인플레이어 2.11)는 북동쪽(+x, -z)을 본다
+  assert.equal(postFor(new Vec3(0, 61, 0), 2.11, 59).stand.z, -4)
 })

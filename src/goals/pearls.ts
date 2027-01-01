@@ -2,12 +2,12 @@ import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx, type Memory } from '../core/context.ts'
-import { PEARLS, pearlCount } from '../core/planner.ts'
+import { nextStage, PEARLS, pearlCount } from '../core/planner.ts'
 import { dig, pickup, placeFiller, safeToOpen } from '../skills/blocks.ts'
 import { attacked, enraged, setLuring, swingMs } from '../skills/combat.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { findBlocks } from '../skills/gather.ts'
-import { equipWeapon, snapshot } from '../skills/inventory.ts'
+import { equipWeapon, fillerCount, hasShield, snapshot } from '../skills/inventory.ts'
 import { centerOn, goals, goTo, nearestStandable, stepTo } from '../skills/move.ts'
 import { stockPicks } from '../skills/picks.ts'
 import { routeTo } from '../skills/route.ts'
@@ -25,13 +25,12 @@ const flat = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z)
  */
 export async function pearls(ctx: Ctx) {
   const { bot, memory, log } = ctx
-  if (memory.hide) return settle(ctx, memory.hide)
-  // 길에서 화나게 했으면 숨기를 되풀이하지 말고 그 자리에서 잡는다
-  if (underSky(bot) && Object.values(bot.entities).some((e) => enraged(e) && e.position.distanceTo(bot.entity.position) < 16)) {
+  // 길에서 화나게 했으면 숨기를 되풀이하지 말고 그 자리에 발판을 쌓아 잡는다
+  if (!aloft(bot) && canPerch(ctx) && Object.values(bot.entities).some((e) => enraged(e) && e.position.distanceTo(bot.entity.position) < 16)) {
     memory.hide = feet(bot)
     arrived = true
-    return lure(ctx, memory.hide)
   }
+  if (memory.hide) return settle(ctx, memory.hide)
   await stockPicks(ctx)
   const floor = findBlocks(ctx, [FLOOR], SIGHT, undefined, 4000)
   if (!floor.length) {
@@ -49,13 +48,19 @@ export async function pearls(ctx: Ctx) {
   await settle(ctx, spot)
 }
 let arrived = false
+/** 발판 위에 서 있는가 */
+const aloft = (bot: Bot) => !!top?.equals(feet(bot))
+/** 지금 이 자리에 발판을 쌓아 싸울 수 있는가 */
+export const canPerch = ({ bot, memory }: Ctx) => nextStage(snapshot(bot), memory) === 'PEARLS' && bot.health >= 9 && fillerCount(bot) >= 14 && underSky(bot)
 const underSky = (bot: Bot) => [2, 3, 4, 5, 6].every((y) => isPassable(at(bot, feet(bot).offset(0, y, 0))))
 async function settle(ctx: Ctx, spot: Vec3) {
   const { bot, memory } = ctx
   if (!arrived || flat(spot, bot.entity.position) > 16) {
     // 뒤틀린 숲에는 가스트도 피글린도 나지 않는다. 숲 안에서는 통로를 두르지 않고 걷는 편이 몇 배 빠르다
     const inForest = findBlocks(ctx, [FLOOR], 6, undefined, 1).length > 0 && flat(spot, bot.entity.position) < 64
-    const walked = inForest && await attempt(goTo(ctx, new goals.GoalBlock(spot.x, spot.y, spot.z), 30_000))
+    // 화난 놈이 남았으면 높이 두 칸짜리 굴로 빠져나간다. 키가 커서 따라 들어오지 못한다
+    const chased = Object.values(bot.entities).some((e) => enraged(e) && e.position.distanceTo(bot.entity.position) < 32)
+    const walked = inForest && !chased && await attempt(goTo(ctx, new goals.GoalBlock(spot.x, spot.y, spot.z), 30_000))
     if (!walked && !(await attempt(routeTo(ctx, spot)))) { memory.ban(spot, 10 * 60_000); memory.hide = null; return }
     arrived = true
   }
@@ -68,11 +73,15 @@ const steps = (bot: Bot, spot: Vec3) => AROUND.flatMap((x) => AROUND.flatMap((z)
 /** 둘레 바닥이 꺼져 있으면 밑에 온 놈에게 검이 닿지 않는다 */
 const level = (bot: Bot, spot: Vec3) => [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((z) => spot.offset(x * 2, -1, z * 2))).filter((p) => isSolid(at(bot, p))).length >= 8
 const clear = (bot: Bot, spot: Vec3) => level(bot, spot) && !steps(bot, spot).length
+/** 엔더맨이 걸어올 만큼 바닥이 이어져 있는가 */
+const open = (bot: Bot, spot: Vec3) => [-5, 0, 5].flatMap((x) => [-5, 0, 5].map((z) => [1, 0, -1, -2, -3, -4].some((y) => isSolid(at(bot, spot.offset(x, y, z)))))).filter(Boolean).length >= 7
 /** 이만큼까지는 자리를 옮기느니 치운다 */
 const MAX_STEPS = 14
 
 /** 발판을 까는 데와 한 마리를 잡는 데 드는 시간(초) */
 const SETUP_S = 10, KILL_S = 12
+/** 이보다 먼 자리는 천장까지 올라가 질러가므로 1분이 더 든다 */
+const FAR_S = 60
 
 /** 가는 시간까지 쳐서 1초에 가장 많이 잡을 자리. 숲은 여러 층이라 가까이 있어도 바닥에 가려 안 보이곤 하므로, 발판 위에서 보일 수를 직접 센다. */
 async function pickSpot(ctx: Ctx, floor: Vec3[]): Promise<Vec3 | undefined> {
@@ -82,12 +91,12 @@ async function pickSpot(ctx: Ctx, floor: Vec3[]): Promise<Vec3 | undefined> {
   const men = Object.values(bot.entities).filter((e) => e.name === 'enderman' && e.isValid)
   const spots = floor.filter((_, i) => i % 3 === 0).map((p) => p.offset(0, 1, 0))
     .filter((p) => !memory.banned(p) && !memory.usedHides.some((q) => q.distanceTo(p) < USED_RADIUS) && [0, 1, 2, 3, 4, 5].every((y) => isPassable(at(bot, p.offset(0, y, 0)))))
-    .map((spot) => ({ spot, secs: SETUP_S + flat(spot, me) / 3 + Math.abs(spot.y - me.y) * 1.2 }))
+    .map((spot) => ({ spot, secs: SETUP_S + flat(spot, me) / 3 + Math.abs(spot.y - me.y) * 1.2 + (flat(spot, me) > ROUTE_RANGE ? FAR_S : 0) }))
     .sort((a, b) => a.secs - b.secs)
   let best: Vec3 | undefined, bestRate = 0
   for (const [i, { spot, secs }] of spots.slice(0, 1200).entries()) {
     if (i % 10 === 9) { ctx.progress(); await ctx.sleep(1) }
-    if (!clear(bot, spot)) continue
+    if (!clear(bot, spot) || !open(bot, spot)) continue
     const eye = spot.offset(0.5, HEIGHT + 1.62, 0.5)
     // 지금은 안 보여도 같은 층에 있으면 곧 걸어 나오곤 한다
     const count = men.reduce((n, e) => n + (e.position.distanceTo(eye) > STARE_RANGE ? 0 : clearLine(bot, eye, face(e)) ? 1 : flat(e.position, spot) < 28 && Math.abs(e.position.y - spot.y) < 8 ? 0.3 : 0), 0.1)
@@ -99,7 +108,7 @@ async function pickSpot(ctx: Ctx, floor: Vec3[]): Promise<Vec3 | undefined> {
 }
 
 /** 발밑에 블록을 쌓아 n칸 올라선다. */
-async function pillar(ctx: Ctx, top: number) {
+export async function pillar(ctx: Ctx, top: number) {
   const { bot } = ctx
   await centerOn(ctx, feet(bot))
   for (let tries = 0; feet(bot).y < top && tries < 8; tries++) {
@@ -167,6 +176,8 @@ const EMPTY_MS = 7000
 const USED_RADIUS = 14
 const USED_MS = 2 * 60_000
 const CALM_HP = 14
+/** 화나게 한 놈이 발판까지 오는 데 이보다 오래 걸리면 못 오는 것으로 친다 */
+const COMING_MS = 12_000
 /** 엔더맨은 돌아다니므로 떠난 자리도 얼마 뒤에는 다시 쓸 만하다 */
 const moveOn = (memory: Memory, cell: Vec3) => { memory.usedHides.push(cell); memory.ban(`hide${cell}`, USED_MS); memory.hide = null }
 const face = (e: Entity) => e.position.offset(0, 2.55, 0)
@@ -177,8 +188,10 @@ async function lure(ctx: Ctx, cell: Vec3) {
   const { bot, memory, log } = ctx
   const have = () => pearlCount(snapshot(bot))
   const leave = (why: string) => { log.event('forest', { pos: cell }, `${why} 자리를 옮김`); moveOn(memory, cell) }
+  let guarding = false
   let noted = 0, lastSwing = 0, lastSeen = Date.now()
   const stared = new Map<number, number>()
+  const angrySince = new Map<number, number>()
   const from = have()
   try {
     for (const end = Date.now() + 60_000; Date.now() < end && have() < PEARLS;) {
@@ -188,13 +201,19 @@ async function lure(ctx: Ctx, cell: Vec3) {
       const close = men.filter((e) => gap(bot, e) <= REACH).sort((a, b) => gap(bot, a) - gap(bot, b))[0]
       if (close) {
         lastSeen = Date.now()
+        // 발판 위로 순간이동해 온 놈은 이쪽도 때린다. 방패를 든 채 친다
+        const beside = enraged(close) && close.position.y > bot.entity.position.y - 1.5
+        if (beside !== guarding && (!beside || hasShield(bot))) { if (beside) bot.activateItem(true); else bot.deactivateItem(); guarding = beside }
         // 눈을 보며 때리면 순간이동으로 달아나므로 발치를 본다
         await bot.lookAt(close.position.offset(0, 0.3, 0), true)
         if (Date.now() - lastSwing >= swingMs(bot)) { await equipWeapon(ctx); bot.attack(close); lastSwing = Date.now(); attacked.set(close.id, lastSwing) }
         await ctx.sleep(50)
         continue
       }
-      const angry = men.some((e) => enraged(e) && e.position.distanceTo(bot.entity.position) < 24)
+      if (guarding) { bot.deactivateItem(); guarding = false }
+      // 구덩이에 빠져 오지 못하는 놈을 마냥 기다리지 않는다
+      for (const e of men) if (!enraged(e)) angrySince.delete(e.id); else if (!angrySince.has(e.id)) angrySince.set(e.id, Date.now())
+      const angry = men.some((e) => enraged(e) && e.position.distanceTo(bot.entity.position) < 24 && Date.now() - angrySince.get(e.id)! < COMING_MS)
       const drop = Object.values(bot.entities).find((e) => e.name === 'item' && !memory.banned(`drop${e.id}`) && e.position.distanceTo(bot.entity.position) < 7 && isPearl(e.getDroppedItem()?.name ?? ''))
       if (drop && !angry) {
         await descend(ctx, drop.position)
@@ -227,7 +246,7 @@ async function lure(ctx: Ctx, cell: Vec3) {
       await ctx.sleep(angry ? 50 : 200)
       if (Date.now() - lastSeen > EMPTY_MS) { leave(`보이는 엔더맨이 없어(둘레 ${men.length})`); return }
     }
-  } finally { if (!memory.hide) setLuring(0) } // 잠깐 끊긴 것이면 곧 돌아와 기둥에 다시 오른다
+  } finally { if (guarding) bot.deactivateItem(); if (!memory.hide) setLuring(0) } // 잠깐 끊긴 것이면 곧 돌아와 기둥에 다시 오른다
   if (have() === from) memory.dryLures = memory.dryLures + 1
   else memory.dryLures = 0
   if (memory.dryLures >= 2) { memory.dryLures = 0; moveOn(memory, cell) }

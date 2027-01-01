@@ -33,15 +33,19 @@ export interface PlanMemory {
   obsidianPlaced?: number
   /** 엔더의 눈을 던지거나 틀에 끼우기 시작했는가 */
   eyesUsed?: boolean
+  /** 방금 나온 포탈의 흑요석을 아직 캐지 않았는가 */
+  salvage?: boolean
+  /** 드래곤을 잡았는가 */
+  dragonDead?: boolean
   /** 흑요석을 만들려고 물을 부어 둔 상태인가 */
   waterPoured?: boolean
 }
 
-export type Stage = 'GET_WOOD' | 'STONE_TOOLS' | 'GET_FOOD' | 'GET_IRON' | 'SMELT_AND_GEAR' | 'NETHER_KIT' | 'DIAMOND_TOOLS' | 'DIAMOND_ARMOR' | 'OBSIDIAN' | 'ENTER_NETHER' | 'BLAZE_RODS' | 'PEARLS' | 'LEAVE_NETHER' | 'STRONGHOLD' | 'SURVIVE_NIGHT' | 'CLEAR'
+export type Stage = 'GET_WOOD' | 'STONE_TOOLS' | 'GET_FOOD' | 'GET_IRON' | 'SMELT_AND_GEAR' | 'NETHER_KIT' | 'DIAMOND_TOOLS' | 'DIAMOND_ARMOR' | 'OBSIDIAN' | 'ENTER_NETHER' | 'SALVAGE' | 'BLAZE_RODS' | 'PEARLS' | 'LEAVE_NETHER' | 'STRONGHOLD' | 'DRAGON' | 'SURVIVE_NIGHT' | 'CLEAR'
 /** 밤은 다이아를 캐며 땅속에서 넘기므로 SURVIVE_NIGHT은 대개 이미 끝나 있다. */
 export const STAGES: Record<Route, Stage[]> = {
   survival: ['GET_WOOD', 'STONE_TOOLS', 'GET_FOOD', 'GET_IRON', 'SMELT_AND_GEAR', 'DIAMOND_TOOLS', 'DIAMOND_ARMOR', 'SURVIVE_NIGHT', 'CLEAR'],
-  speedrun: ['GET_WOOD', 'STONE_TOOLS', 'GET_FOOD', 'GET_IRON', 'SMELT_AND_GEAR', 'NETHER_KIT', 'DIAMOND_TOOLS', 'OBSIDIAN', 'ENTER_NETHER', 'BLAZE_RODS', 'PEARLS', 'LEAVE_NETHER', 'STRONGHOLD', 'CLEAR'],
+  speedrun: ['GET_WOOD', 'STONE_TOOLS', 'GET_FOOD', 'GET_IRON', 'SMELT_AND_GEAR', 'NETHER_KIT', 'DIAMOND_TOOLS', 'OBSIDIAN', 'ENTER_NETHER', 'SALVAGE', 'BLAZE_RODS', 'PEARLS', 'LEAVE_NETHER', 'STRONGHOLD', 'DRAGON', 'CLEAR'],
 }
 
 export const FOOD_TARGET = 6
@@ -55,6 +59,8 @@ export const COAL_TARGET = 8
 export const START_LOGS = 12
 /** 모서리를 뺀 최소 네더 포탈 */
 export const PORTAL_OBSIDIAN = 10
+/** 네더에서 나가는 포탈 몫에 드래곤 앞에 세울 벽 네 칸 */
+export const EXIT_OBSIDIAN = PORTAL_OBSIDIAN + 4
 /** 막대 하나가 눈 두 개. 포탈 틀 12칸에 던져서 방향을 찾을 몫 두 개를 더한다 */
 export const BLAZE_RODS = 7
 /** 엔드 포탈 틀 12칸 몫에 던지다 깨질 하나 */
@@ -190,10 +196,12 @@ export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
     case 'DIAMOND_ARMOR': return missingDiamond(s).length === 0
     case 'OBSIDIAN': return obsidianReady(s, m)
     case 'ENTER_NETHER': return s.dimension === 'the_nether'
+    case 'SALVAGE': return !m.salvage || (s.items.obsidian ?? 0) >= EXIT_OBSIDIAN
     case 'BLAZE_RODS': return rodCount(s) >= BLAZE_RODS - 0.5
     case 'PEARLS': return pearlCount(s) >= PEARLS
     case 'LEAVE_NETHER': return s.dimension !== 'the_nether'
     case 'STRONGHOLD': return s.dimension === 'the_end'
+    case 'DRAGON': return !!m.dragonDead
     case 'SURVIVE_NIGHT': return m.nightsSurvived >= 1
     case 'CLEAR': return false
   }
@@ -201,8 +209,8 @@ export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
 
 export function nextStage(s: Snapshot, m: PlanMemory, deferred: ReadonlySet<Stage> = new Set()): Stage {
   // 네더에는 나무도 동물도 없으므로 지상 단계로 되돌아가지 않는다
-  if (s.dimension === 'the_nether') return s.route !== 'speedrun' ? 'CLEAR' : (['BLAZE_RODS', 'PEARLS', 'LEAVE_NETHER'] as const).find((st) => !isStageDone(st, s, m)) ?? 'CLEAR'
-  if (s.dimension === 'the_end') return 'CLEAR'
+  if (s.dimension === 'the_nether') return s.route !== 'speedrun' ? 'CLEAR' : (['SALVAGE', 'BLAZE_RODS', 'PEARLS', 'LEAVE_NETHER'] as const).find((st) => !isStageDone(st, s, m)) ?? 'CLEAR'
+  if (s.dimension === 'the_end') return m.dragonDead || s.route !== 'speedrun' ? 'CLEAR' : 'DRAGON'
   // 눈은 요새를 찾을 때에야 만든다. 봇을 껐다 켜도 눈이 있으면 이어서 간다
   // 막대와 진주를 다 모았으면 지상으로 돌아와도 포탈을 다시 짓지 않는다
   if (s.route === 'speedrun' && (m.eyesUsed || has(s, 'ender_eye') || (isStageDone('BLAZE_RODS', s, m) && isStageDone('PEARLS', s, m)))) return 'STRONGHOLD'

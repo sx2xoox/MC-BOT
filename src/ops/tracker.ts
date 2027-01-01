@@ -1,6 +1,6 @@
 import type { Bot } from 'mineflayer'
 import { bump, type Ctx } from '../core/context.ts'
-import { BLAZE_RODS, PEARLS, pearlCount, diamondToolsReady, gearComplete, gearWorn, missingDiamond, PORTAL_OBSIDIAN, type Snapshot } from '../core/planner.ts'
+import { BLAZE_RODS, PEARLS, pearlCount, rodCount, diamondToolsReady, gearComplete, gearWorn, missingDiamond, PORTAL_OBSIDIAN, type Snapshot } from '../core/planner.ts'
 import { attacked, isHostile } from '../skills/combat.ts'
 import type { Records } from './logger.ts'
 import { snapshot } from '../skills/inventory.ts'
@@ -31,6 +31,8 @@ export function attachTracker(ctx: Ctx, onDeath: (cause: string) => void) {
   const speedrun = ctx.config.route === 'speedrun'
   const GEAR_MILESTONES = speedrun ? SPEEDRUN_MILESTONES : SURVIVAL_MILESTONES
   memory.fromScratch ??= Object.keys(initial.items).length === 0
+  // 네더에 막 들어온 참에 껐다 켰으면 포탈 틀을 마저 캔다
+  if (speedrun && initial.dimension === 'the_nether' && !rodCount(initial)) memory.salvage = true
   for (const [key, , reached] of GEAR_MILESTONES) if (reached(initial)) memory.milestones.add(key)
   const achieve = (key: keyof Records, label: string) => {
     if (memory.milestones.has(key)) return
@@ -81,6 +83,13 @@ export function attachTracker(ctx: Ctx, onDeath: (cause: string) => void) {
       const cause = Math.abs(deathMessage.at - diedAt) < 3000 ? deathMessage.text : '원인 불명'
       log.event('death', { cause, pos, count: stats.deaths, lost: items }, `${cause} @ ${pos}`)
     }, 600)
+  })
+
+  // 9번 상태가 죽는 중이다. 체력이 1로 묶인 채 10초쯤 떠오르다 사라진다
+  bot.on('entityUpdate', (e) => {
+    if (e.name !== 'ender_dragon' || memory.dragonDead || Number((e.metadata as unknown[])?.[16]) !== 9) return
+    memory.dragonDead = true
+    achieve('dragonMs', '구간 10: 드래곤 처치')
   })
 
   let dimension = dimensionOf(bot)

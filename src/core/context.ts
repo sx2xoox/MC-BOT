@@ -63,6 +63,8 @@ export class Memory implements PlanMemory {
   obsidianPlaced = 0
   /** 엔더의 눈으로 알아낸 요새 시작 지점 */
   stronghold: Vec3 | null = null
+  dragonDead = false
+  salvage = false
   /** 눈을 던지거나 틀에 끼우기 시작했다. 그때부터는 진주가 줄어도 진주 단계로 돌아가지 않는다 */
   eyesUsed = false
   /** 용암 위에 부어 둔 물. 흑요석을 캐는 동안에는 도로 떠 오지 않는다 */
@@ -85,6 +87,7 @@ export class Memory implements PlanMemory {
     this.explored = []
     this.blacklist.clear()
     this.waterPoured = false
+    this.salvage = false
   }
   onDeath() {
     this.stronghold = null

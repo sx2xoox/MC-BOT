@@ -32,7 +32,10 @@ let luringUntil = 0
 export const setLuring = (ms: number) => { luringUntil = ms && Date.now() + ms }
 export const angryEnderman = (e: Entity) => Date.now() > luringUntil && enraged(e)
 export const enraged = (e: Entity) => e.name === 'enderman' && (e.metadata as unknown[])?.[17] === true
-const rangeOf = (e: Entity) => (hasTrident(e) ? 18 : angryEnderman(e) ? 16 : HOSTILE[e.name ?? ''] ?? 0)
+/** 포탈 방의 좀벌레는 하나하나 상대하면 끝이 없다. 한 번에 1밖에 못 깎으므로 체력이 넉넉하면 무시하고 할 일을 한다 */
+let brushingUntil = 0
+export const brushOff = (bot: Bot, ms = 3000) => { brushingUntil = bot.health > 11 ? Date.now() + ms : 0 }
+const rangeOf = (e: Entity) => (e.name === 'silverfish' && Date.now() < brushingUntil ? 0 : hasTrident(e) ? 18 : angryEnderman(e) ? 16 : HOSTILE[e.name ?? ''] ?? 0)
 export const isHostile = (e: Entity) => (e.name ?? '') in HOSTILE || angryEnderman(e)
 
 const eye = (bot: Bot) => bot.entity.position.offset(0, 1.62, 0)
@@ -179,7 +182,9 @@ export async function defend(ctx: Ctx, enough: (foes: Entity[]) => boolean = () 
 
       // 스포너 방의 바닥 속 자리에는 한꺼번에 덤비지 못하니 수를 따지지 않는다. 나을 길이 없으면 숨어 봐야 그대로다
       const inside = inDen(bot, ctx.memory.den)
-      const outmatched = AVOID.has(foe.name!) || (hasTrident(foe) && (d > 6 || bot.health < 14)) ||
+      // 엔더맨은 정면에서 방패로 다 막힌다. 달아나 숨으면 계속 쫓아오므로 둘까지는 맞선다
+      const duel = foe.name === 'enderman' && armed && hasShield(bot) && bot.health > 7 && list.filter((e) => e.name === 'enderman').length <= 2
+      const outmatched = (AVOID.has(foe.name!) && !duel) || (hasTrident(foe) && (d > 6 || bot.health < 14)) ||
         (foe.name === 'drowned' && bot.entity.isInWater && d > 3) || (inside ? bot.health <= lowHp(bot) && canHeal(bot) : bot.health <= lowHp(bot) || list.length > manageable(bot)) ||
         (!armed && (foe.name === 'creeper' || RANGED.has(foe.name!) || bot.health < 12))
       if (outmatched && !(armed && !AVOID.has(foe.name!) && Date.now() < corneredUntil)) {
@@ -202,10 +207,11 @@ export async function defend(ctx: Ctx, enough: (foes: Entity[]) => boolean = () 
       const standoff = Date.now() - Math.max(started, lastHit)
       if (standoff > STANDOFF_MS * 2.5 && d > 3) { ignored.set(foe.id, Date.now() + 30_000); continue }
 
-      const aim = foe.position.offset(0, (foe.height || 1.8) * 0.8, 0)
+      // 엔더맨의 눈을 보며 때리면 순간이동으로 달아난다
+      const aim = foe.position.offset(0, foe.name === 'enderman' ? 0.8 : (foe.height || 1.8) * 0.8, 0)
       const ready = Date.now() - lastHit >= swingMs(bot)
       if (d <= 3.4 && ready) {
-        stopChase(); shield(false)
+        stopChase(); shield(true) // 서버는 방패를 든 채 때려도 받아 준다. 내렸다 들면 그 틈에 맞는다
         await bot.lookAt(aim, true)
         bot.attack(foe)
         lastHit = lastSwing = Date.now()
@@ -215,7 +221,7 @@ export async function defend(ctx: Ctx, enough: (foes: Entity[]) => boolean = () 
         stopChase(); shield(d < 5)
         await bot.lookAt(aim, true)
         bot.setControlState('back', d < 4.2 && !ready && safeBehind(bot))
-      } else if (d > 3) {
+      } else if (d > 3 && foe.name !== 'enderman') {
         shield(false) // 방패를 들면 느려져 궁수에게 못 붙는다
         chase(foe)
       } else {

@@ -4,10 +4,12 @@ import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { locate, type Ray } from '../core/stronghold.ts'
 import { craftOnce } from '../skills/craft.ts'
+import { brushOff } from '../skills/combat.ts'
 import { findBlocks } from '../skills/gather.ts'
-import { count, equip, find } from '../skills/inventory.ts'
+import { count, equip, equipToolFor, find } from '../skills/inventory.ts'
 import { goals, goTo } from '../skills/move.ts'
 import { routeTo } from '../skills/route.ts'
+import { runStraight } from '../skills/run.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
 import { ensureSurface } from './surface.ts'
 import { DIRS, at, dimensionOf, feet } from '../skills/world.ts'
@@ -16,7 +18,8 @@ const SIGHT = 128
 const flat = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z)
 /** 두 번 던지는 사이에 옆으로 비키는 거리. 눈이 나는 방향은 아주 정확해서 이만큼이면 충분하다 */
 const SIDESTEP = 16
-const LEG = 48
+/** 곧장 달리다 막혔을 때 길을 셈해 넘어갈 거리 */
+const LEG = 14
 
 /** 눈을 만들어 요새를 찾고, 포탈 방까지 파고들어 틀을 채우고 엔드로 들어간다. */
 export async function stronghold(ctx: Ctx) {
@@ -84,15 +87,25 @@ async function throwEye(ctx: Ctx): Promise<Ray> {
 /** 지상을 걸어 target 위까지 간다. 막히면 비켜 가고, 그래도 안 되면 파고 간다. */
 async function trek(ctx: Ctx, target: Vec3) {
   const { bot } = ctx
+  const way = target.minus(bot.entity.position)
+  ctx.memory.mineHeading = DIRS.reduce((best, v, i) => (v.dot(way) > DIRS[best].dot(way) ? i : best), 0)
   await ensureSurface(ctx) // 나온 포탈이 깊은 동굴 속이면 길찾기가 동굴을 헤맨다
+  if (await runStraight(ctx, target) > 6) return
   const from = bot.entity.position.clone()
   const left = flat(target, from), ahead = Math.atan2(target.z - from.z, target.x - from.x)
   for (const turn of [0, 0.7, -0.7]) {
     const d = Math.min(LEG, left)
-    await attempt(goTo(ctx, new goals.GoalNearXZ(from.x + Math.cos(ahead + turn) * d, from.z + Math.sin(ahead + turn) * d, 4), 30_000))
+    await attempt(goTo(ctx, new goals.GoalNearXZ(from.x + Math.cos(ahead + turn) * d, from.z + Math.sin(ahead + turn) * d, 4), 12_000))
     if (flat(from, bot.entity.position) > Math.min(12, left / 2)) return
   }
   await tunnelTo(ctx, new Vec3(Math.round(from.x + Math.cos(ahead) * 24), Math.round(from.y), Math.round(from.z + Math.sin(ahead) * 24)), 3)
+}
+
+async function smash(ctx: Ctx, nest: Vec3) {
+  const { bot } = ctx
+  const block = at(bot, nest)!
+  await equipToolFor(ctx, block)
+  await ctx.guard(bot.dig(block, true), bot.digTime(block) + 3000, '스포너 부수기')
 }
 
 const filled = (b: Block | null) => String(b?.getProperties().eye) === 'true'
@@ -109,7 +122,15 @@ async function openPortal(ctx: Ctx, frames: Vec3[]) {
   const reach = (f: Vec3) => bot.entity.position.offset(0, 1.62, 0).distanceTo(f.offset(0.5, 0.8, 0.5)) < 4.3
   const empty = () => frames.filter((f) => !filled(at(bot, f))).sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position))
   if (!memory.eyesUsed || empty().length === 12) log.event('stronghold', { pos: mid, left: empty().length }, `엔드 포탈 방 발견 @ ${mid}`)
+  // 스포너를 그냥 두면 좀벌레가 끝없이 나온다
+  const nest = findBlocks(ctx, ['spawner'], 48, (p) => p.distanceTo(mid) < 12, 1)[0]
+  if (nest) {
+    brushOff(bot, 8000)
+    if (nest.distanceTo(bot.entity.position) > 4) await routeTo(ctx, nest.offset(0, 1, 0))
+    await attempt(smash(ctx, nest))
+  }
   for (let f = empty()[0], tries = 0; f && tries < 24; f = empty()[0], tries++) {
+    brushOff(bot, 8000)
     if (!reach(f)) await routeTo(ctx, outside(f))
     const eye = find(bot, 'ender_eye')
     if (!eye) throw new SkillFailed(`엔더의 눈이 ${empty().length}개 모자람`)

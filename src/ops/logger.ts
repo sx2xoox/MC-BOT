@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-export interface Records { fullIronMs?: number; stage1ClearMs?: number; diamondToolsMs?: number; speedrunGearMs?: number; netherKitMs?: number; diamondPickaxeMs?: number; obsidianMs?: number; netherMs?: number; blazeRodsMs?: number; pearlsMs?: number; returnMs?: number; endMs?: number; diamondSetMs?: number }
+export interface Records { fullIronMs?: number; stage1ClearMs?: number; diamondToolsMs?: number; speedrunGearMs?: number; netherKitMs?: number; diamondPickaxeMs?: number; obsidianMs?: number; netherMs?: number; blazeRodsMs?: number; pearlsMs?: number; returnMs?: number; endMs?: number; dragonMs?: number; diamondSetMs?: number }
 
 const pad = (n: number) => String(n).padStart(2, '0')
 export const formatMs = (ms: number) => {
