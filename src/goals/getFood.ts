@@ -20,12 +20,15 @@ export async function getFood(ctx: Ctx) {
   const target = foodTarget(snapshot(bot))
   const missing = () => target - cookedCount(snapshot(bot)) - rawCount(ctx)
   if (missing() > 0) await ensureSurface(ctx)
+  // 동물이 드문 데서 시작하면 찾아 헤매느라 몇 분을 쓴다. 기록을 잴 때는 조금만 찾아보고 철부터 캔다
+  const hurry = snapshot(bot).route === 'speedrun' && !gearComplete(snapshot(bot))
   for (let explored = 0, trapped = 0; missing() > 0;) {
     const prey = findPrey(ctx)
     await dropJunk(ctx) // 가방이 차 있으면 잡아도 고기를 줍지 못한다
     if (prey) { await attempt(hunt(ctx, prey)); continue }
-    if (explored >= MAX_EXPLORE || trapped >= MAX_TRAPPED) {
-      if (rawCount(ctx) > 0) break // 모은 만큼이라도 굽는다
+    if (explored >= (hurry ? 3 : MAX_EXPLORE) || trapped >= MAX_TRAPPED) {
+      if (hurry && rawCount(ctx) >= 3) { memory.foodSecured = true; return } // 모자란 것은 네더에 가기 전에 채운다
+      if (!hurry && rawCount(ctx) > 0) break // 모은 만큼이라도 굽는다
       const minutes = trapped >= MAX_TRAPPED || bot.health <= 10 ? 2 : bot.food <= 12 ? 5 : 10
       memory.deferred.set('GET_FOOD', Date.now() + minutes * 60_000)
       log.event('defer', { stage: 'GET_FOOD' }, `주변에 동물이 없어 식량 단계를 ${minutes}분 미룸`)

@@ -9,14 +9,14 @@ import { eat, pickFood } from '../skills/eat.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { count, equipWeapon, fillerCount, hasShield, snapshot } from '../skills/inventory.ts'
 import { centerOn, goals, goTo, nearestStandable, stepTo } from '../skills/move.ts'
-import { stockPicks } from '../skills/picks.ts'
+import { stockBlades, stockPicks } from '../skills/picks.ts'
 import { routeTo } from '../skills/route.ts'
 import { DIRS, at, clearLine, feet, isEnclosed, isLava, isPassable, isSolid } from '../skills/world.ts'
 import { ROUTE_RANGE, SIGHT, stockUp, travel } from './blazeRods.ts'
 
 const FLOOR = 'warped_nylium'
-/** 발판 하나에 11개, 주우러 내려갔다 올 때마다 3개 */
-const PILLAR_FILLER = 40
+/** 발판과 지붕에 22개, 주우러 내려갔다 올 때마다 3개 */
+const PILLAR_FILLER = 52
 const flat = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z)
 
 /**
@@ -69,11 +69,12 @@ async function settle(ctx: Ctx, spot: Vec3) {
     if (!walked && !(await attempt(routeTo(ctx, spot)))) { memory.ban(spot, 10 * 60_000); memory.hide = null; return }
     arrived = true
   }
+  await stockBlades(ctx) // 한 자리에서 오래 싸우다 닳기도 한다
   await lure(ctx, spot)
 }
 
-const AROUND = [-2, -1, 0, 1, 2]
-/** 옆에서 밟고 올라서면 기둥 위의 봇에게 팔이 닿는 블록들. 봇이 숨느라 쌓은 블록이나 먼저 쌓은 기둥도 그렇다 */
+const AROUND = [-1, 0, 1]
+/** 발판과 지붕을 지을 3x3 안을 막는 블록들. 그 바깥의 턱은 지붕 덕에 딛고 올라와도 팔이 닿지 않으니 상관없다 */
 const steps = (bot: Bot, spot: Vec3) => AROUND.flatMap((x) => AROUND.flatMap((z) => [1, 2, 3, 4, 5].map((y) => spot.offset(x, y, z)))).filter((p) => isSolid(at(bot, p)))
 /** 둘레 바닥이 꺼져 있으면 밑에 온 놈에게 검이 닿지 않는다 */
 const level = (bot: Bot, spot: Vec3) => [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((z) => spot.offset(x * 2, -1, z * 2))).filter((p) => isSolid(at(bot, p))).length >= 8
@@ -81,7 +82,7 @@ const clear = (bot: Bot, spot: Vec3) => level(bot, spot) && !steps(bot, spot).le
 /** 엔더맨이 걸어올 만큼 바닥이 이어져 있는가 */
 const open = (bot: Bot, spot: Vec3) => [-5, 0, 5].flatMap((x) => [-5, 0, 5].map((z) => [1, 0, -1, -2, -3, -4].some((y) => isSolid(at(bot, spot.offset(x, y, z)))))).filter(Boolean).length >= 7
 /** 맞으면 몇 칸씩 밀려나므로 그 안에 용암이 있으면 쓰지 않는다 */
-const lavaNear = (bot: Bot, spot: Vec3) => [-6, -4, -2, 0, 2, 4, 6].some((x) => [-6, -4, -2, 0, 2, 4, 6].some((z) => [1, 0, -1, -2, -3, -4].some((y) => isLava(at(bot, spot.offset(x, y, z))))))
+const lavaNear = (bot: Bot, spot: Vec3) => [-4, -2, 0, 2, 4].some((x) => [-4, -2, 0, 2, 4].some((z) => [1, 0, -1, -2, -3, -4].some((y) => isLava(at(bot, spot.offset(x, y, z))))))
 /** 이만큼까지는 자리를 옮기느니 치운다 */
 const MAX_STEPS = 14
 
@@ -103,11 +104,12 @@ async function pickSpot(ctx: Ctx, floor: Vec3[]): Promise<Vec3 | undefined> {
   let best: Vec3 | undefined, bestRate = 0
   for (const [i, { spot, secs }] of spots.slice(0, 1200).entries()) {
     if (i % 10 === 9) { ctx.progress(); await ctx.sleep(1) }
-    if (!clear(bot, spot) || !open(bot, spot) || lavaNear(bot, spot)) continue
+    const ledges = steps(bot, spot).length // 자리를 잡고 나서 캐낸다
+    if (ledges > 8 || !level(bot, spot) || !open(bot, spot) || lavaNear(bot, spot)) continue
     const eye = spot.offset(0.5, HEIGHT + 1.62, 0.5)
     // 지금은 안 보여도 같은 층에 있으면 곧 걸어 나오곤 한다
     const count = men.reduce((n, e) => n + (e.position.distanceTo(eye) > STARE_RANGE ? 0 : clearLine(bot, eye, face(e)) ? 1 : flat(e.position, spot) < 28 && Math.abs(e.position.y - spot.y) < 8 ? 0.3 : 0), 0.1)
-    const rate = count / (secs + count * KILL_S)
+    const rate = count / (secs + ledges * 1.5 + count * KILL_S)
     if (rate > bestRate) { best = spot; bestRate = rate }
   }
   if (process.env.DEBUG_BOT) console.debug(`  · 자리 ${best} 초당 ${bestRate.toFixed(3)}마리, 둘레 ${men.length}`)
@@ -142,6 +144,8 @@ const RIM = [...DIRS, ...DIRS.map((d, i) => d.plus(DIRS[(i + 1) % 4]))]
 async function climb(ctx: Ctx) {
   const { bot } = ctx
   const old = top
+  // 맞아서 테두리로 밀려났을 뿐이면 한 칸 걸어 돌아간다. 그 위에 또 쌓으면 밑에 온 놈에게 검이 닿지 않는다
+  if (old && feet(bot).y === old.y && flat(old, feet(bot)) < 2 && isSolid(at(bot, old.offset(0, -1, 0))) && await attempt(stepTo(ctx, old))) return rim(ctx)
   if (old && flat(old, feet(bot)) < 12 && isSolid(at(bot, old.offset(0, -1, 0)))) {
     const hole = DIRS.map((d) => old.plus(d)).find((p) => !isSolid(at(bot, p.offset(0, -1, 0))) && !isSolid(at(bot, p.offset(0, -2, 0))))
     const foot = hole?.offset(0, -HEIGHT, 0)
@@ -160,6 +164,11 @@ async function climb(ctx: Ctx) {
 async function rim(ctx: Ctx) {
   if (!top) return
   for (const d of RIM) await attempt(placeFiller(ctx, top.plus(d).offset(0, -1, 0)))
+  // 키가 2.9칸이라 두 칸 높이 지붕 밑에는 들어오지 못한다. 옆 턱을 딛고 오거나 순간이동해 와도 가운데까지 팔이 닿지 않는다
+  const post = top.plus(RIM[4])
+  for (const y of [0, 1, 2]) await attempt(placeFiller(ctx, post.offset(0, y, 0)))
+  const roof = [new Vec3(0, 0, 0), ...RIM].map((d) => top!.plus(d).offset(0, 2, 0)).sort((a, b) => a.distanceTo(post) - b.distanceTo(post))
+  for (const p of roof) if (!isSolid(at(ctx.bot, p))) await attempt(placeFiller(ctx, p))
 }
 /** 테두리 한 칸을 헐고 그리로 내려간다. 세 칸이라 다치지 않는다 */
 async function descend(ctx: Ctx, toward: Vec3) {
@@ -201,7 +210,7 @@ async function lure(ctx: Ctx, cell: Vec3) {
   const leave = (why: string) => { log.event('forest', { pos: cell }, `${why} 자리를 옮김`); moveOn(memory, cell) }
   let guarding = false
   let noted = 0, lastSwing = 0, lastSeen = Date.now()
-  const stared = new Map<number, number>()
+  const stared = new Map<number, number>(), hits = new Map<number, number>()
   const angrySince = new Map<number, number>()
   const from = have()
   try {
@@ -209,7 +218,7 @@ async function lure(ctx: Ctx, cell: Vec3) {
       ctx.check(); ctx.progress(); setLuring(2000)
       const men = Object.values(bot.entities).filter((e) => e.name === 'enderman' && e.isValid)
       if (process.env.DEBUG_BOT && Date.now() > noted + 700) { noted = Date.now(); console.debug(`  · HP ${bot.health.toFixed(0)} ${feet(bot)} ` + men.filter((e) => enraged(e) || e.position.distanceTo(bot.entity.position) < 6).map((e) => `${enraged(e) ? '화남' : ''}${e.position.minus(bot.entity.position).toArray().map((n) => n.toFixed(1))}`).join(' ')) }
-      const close = men.filter((e) => gap(bot, e) <= REACH).sort((a, b) => gap(bot, a) - gap(bot, b))[0]
+      const close = men.filter((e) => gap(bot, e) <= REACH).sort((a, b) => (hits.get(b.id) ?? 0) - (hits.get(a.id) ?? 0) || gap(bot, a) - gap(bot, b))[0] // 치던 놈부터 마저 잡는다
       if (close) {
         lastSeen = Date.now()
         // 발판 위로 순간이동해 온 놈은 이쪽도 때린다. 방패를 든 채 친다
@@ -217,14 +226,16 @@ async function lure(ctx: Ctx, cell: Vec3) {
         if (beside !== guarding && (!beside || hasShield(bot))) { if (beside) bot.activateItem(true); else bot.deactivateItem(); guarding = beside }
         // 눈을 보며 때리면 순간이동으로 달아나므로 발치를 본다
         await bot.lookAt(close.position.offset(0, 0.3, 0), true)
-        if (Date.now() - lastSwing >= swingMs(bot)) { await equipWeapon(ctx); bot.attack(close); lastSwing = Date.now(); attacked.set(close.id, lastSwing) }
+        if (Date.now() - lastSwing >= swingMs(bot)) { await equipWeapon(ctx); bot.attack(close); hits.set(close.id, (hits.get(close.id) ?? 0) + 1); lastSwing = Date.now(); attacked.set(close.id, lastSwing) }
         await ctx.sleep(50)
         continue
       }
       if (guarding) { bot.deactivateItem(); guarding = false }
       // 구덩이에 빠져 오지 못하는 놈을 마냥 기다리지 않는다
       for (const e of men) if (!enraged(e)) angrySince.delete(e.id); else if (!angrySince.has(e.id)) angrySince.set(e.id, Date.now())
-      const angry = men.some((e) => enraged(e) && e.position.distanceTo(bot.entity.position) < 24 && Date.now() - angrySince.get(e.id)! < COMING_MS)
+      // 발판 밑에 와 있는 놈은 아무리 오래 버텨도 곁에 있는 것이다. 그때 내려가면 둘러싸여 죽는다
+      const under = (e: Entity) => flat(e.position, bot.entity.position) < 9 && Math.abs(e.position.y - bot.entity.position.y) < 6
+      const angry = men.some((e) => enraged(e) && (under(e) || (e.position.distanceTo(bot.entity.position) < 24 && Date.now() - angrySince.get(e.id)! < COMING_MS)))
       const drop = Object.values(bot.entities).find((e) => e.name === 'item' && !memory.banned(`drop${e.id}`) && e.position.distanceTo(bot.entity.position) < 7 && isPearl(e.getDroppedItem()?.name ?? ''))
       if (drop && !angry) {
         await descend(ctx, drop.position)

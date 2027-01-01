@@ -15,7 +15,8 @@ const canKeepDigging = ({ bot, memory }: Ctx) => {
 
 /** 깊은 협곡 바닥은 하늘과 이어져 있어도 지상이 아니다. 거기서 숨어 봐야 밤새 시간만 버린다 */
 const DEEP_Y = 40
-const outside = ({ bot }: Ctx) => reachesSky(bot) && bot.entity.position.y > DEEP_Y
+// 잎은 하늘이 비치는 것으로 치므로, 잎까지 써서 사방을 막았으면 지상에 있는 것이 아니다
+const outside = ({ bot }: Ctx) => reachesSky(bot) && !isEnclosed(bot) && bot.entity.position.y > DEEP_Y
 
 /** 거미와 스켈레톤은 밤에 나오고, 네더를 나온 뒤로는 밤을 새우며 기다리지 않는다. 덤비는 적만 상대하며 계속 간다 */
 const trekking = ({ bot, memory }: Ctx) => ['STRONGHOLD', 'BOW', 'BEDS'].includes(nextStage(snapshot(bot), memory, memory.deferredStages()))
