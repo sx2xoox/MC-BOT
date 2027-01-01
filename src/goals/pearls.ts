@@ -107,11 +107,12 @@ async function pickSpot(ctx: Ctx, floor: Vec3[]): Promise<Vec3 | undefined> {
   for (const [i, { spot, secs }] of spots.slice(0, 1200).entries()) {
     if (i % 10 === 9) { ctx.progress(); await ctx.sleep(1) }
     const ledges = steps(bot, spot).length // 자리를 잡고 나서 캐낸다
-    if (ledges > 8 || !level(bot, spot) || !open(bot, spot) || lavaNear(bot, spot) || cliffNear(bot, spot)) continue
+    if (ledges > 8 || !level(bot, spot) || !open(bot, spot) || lavaNear(bot, spot)) continue
     const eye = spot.offset(0.5, HEIGHT + 1.62, 0.5)
     // 지금은 안 보여도 같은 층에 있으면 곧 걸어 나오곤 한다
     const count = men.reduce((n, e) => n + (e.position.distanceTo(eye) > STARE_RANGE ? 0 : clearLine(bot, eye, face(e)) ? 1 : flat(e.position, spot) < 28 && Math.abs(e.position.y - spot.y) < 8 ? 0.3 : 0), 0.1)
-    const rate = count / (secs + ledges * 1.5 + count * KILL_S)
+    // 벼랑 곁은 떨어질 수 있으니 다른 데가 세 배 멀 때나 쓴다
+    const rate = count / (secs + ledges * 1.5 + count * KILL_S) / (cliffNear(bot, spot) ? 3 : 1)
     if (rate > bestRate) { best = spot; bestRate = rate }
   }
   if (process.env.DEBUG_BOT) console.debug(`  · 자리 ${best} 초당 ${bestRate.toFixed(3)}마리, 둘레 ${men.length}`)
