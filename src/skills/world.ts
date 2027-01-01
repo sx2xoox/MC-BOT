@@ -10,7 +10,12 @@ const LIQUID = new Set(['water', 'lava', 'bubble_column', 'kelp', 'kelp_plant', 
 /** 밟거나 들어가면 다치는 블록 */
 export const HARMFUL = new Set(['lava', 'fire', 'soul_fire', 'magma_block', 'cactus', 'sweet_berry_bush', 'powder_snow', 'campfire', 'soul_campfire', 'wither_rose'])
 
-export const feet = (bot: Bot) => bot.entity.position.offset(0, 0.01, 0).floored()
+/** 소울 샌드·흙길·상자는 윗면이 한 칸보다 조금 낮다. 그 위에 서면 좌표만으로는 발이 블록 속에 있는 것이 된다 */
+const LOW_TOP = /^(soul_sand|mud|farmland|dirt_path|honey_block|chest|trapped_chest|ender_chest)$/
+export function feet(bot: Bot): Vec3 {
+  const p = bot.entity.position.offset(0, 0.01, 0), cell = p.floored()
+  return p.y - cell.y > 0.85 && LOW_TOP.test(bot.blockAt(cell, false)?.name ?? '') ? cell.offset(0, 1, 0) : cell
+}
 export const at = (bot: Bot, p: Vec3): Block | null => bot.blockAt(p, false)
 export const isAir = (b: Block | null) => !!b && AIR.has(b.name)
 export const isLava = (b: Block | null) => b?.name === 'lava'
