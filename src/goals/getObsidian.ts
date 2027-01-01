@@ -24,8 +24,19 @@ const SLOWEST_DIG_MS = 20_000
 /** 흑요석 칸마다 처음 캐러 간 시각 */
 const firstTry = new Map<string, number>()
 
+/** 물을 부어 둔 채 이 단계를 새로 시작한 시각들. 짧은 사이에 쌓이면 물에 떠서 나가기만 되풀이하는 것이다 */
+let restarts: number[] = []
+const RESTARTS = 5, RESTART_WINDOW = 60_000
+
 async function work(ctx: Ctx) {
   const { bot, memory } = ctx
+  if (memory.waterPoured) restarts = [...restarts.filter((t) => Date.now() - t < RESTART_WINDOW), Date.now()]
+  if (restarts.length >= RESTARTS) {
+    restarts = []
+    memory.divingUntil = Date.now() + 12_000 // 물을 뜨러 가는 동안은 끊기지 않게 한다
+    ctx.log.event('obsidian', {}, '물이 깊어 부은 물을 걷음')
+    try { if (await attempt(fillBucket(ctx))) await ctx.sleep(4000) } finally { memory.divingUntil = 0 }
+  }
   const enough = () => count(bot, 'obsidian') + memory.obsidianPlaced >= PORTAL_OBSIDIAN
   for (let misses = 0; !enough();) {
     await dropJunk(ctx) // 가방이 차 있으면 캔 흑요석을 줍지 못한다
