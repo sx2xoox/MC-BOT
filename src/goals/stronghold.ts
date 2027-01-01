@@ -60,7 +60,7 @@ export async function stronghold(ctx: Ctx) {
 }
 
 /** 엔드에서는 먹을 것이 나지 않는다. 가는 길에 보이는 동물을 잡고, 모자라면 찾아다녀서라도 채워 굽는다 */
-const END_FOOD = 8, LOW_FOOD = 4, PREY_RANGE = 24, NEARBY = 200
+const END_FOOD = 8, NEAR_FOOD = 6, LOW_FOOD = 4, PREY_RANGE = 24, NEARBY = 200
 const raw = (ctx: Ctx) => Object.keys(COOKABLE).filter((n) => count(ctx.bot, n) > 0)
 const meat = (ctx: Ctx) => cookedCount(snapshot(ctx.bot)) + count(ctx.bot, (n) => n in COOKABLE)
 async function forage(ctx: Ctx) {
@@ -68,7 +68,8 @@ async function forage(ctx: Ctx) {
   if (cookedCount(snapshot(bot)) >= END_FOOD || !reachesSky(bot) || bot.entity.position.y < 50) return
   const near = !!memory.stronghold && flat(memory.stronghold, bot.entity.position) < NEARBY
   // 굶은 채 내려가면 드래곤 앞에서 체력이 한 칸도 차지 않는다
-  const search = meat(ctx) < (near ? END_FOOD : LOW_FOOD) && !memory.banned('larder')
+  // 바다 위에서는 찾아다녀 봐야 짐승이 없다
+  const search = meat(ctx) < (near ? NEAR_FOOD : LOW_FOOD) && !memory.banned('larder') && !bot.entity.isInWater
   if (isNight(bot) && !search) return
   for (let walks = 0; meat(ctx) < END_FOOD;) {
     const prey = findPrey(ctx, search ? 64 : PREY_RANGE)

@@ -21,9 +21,10 @@ export async function beds(ctx: Ctx) {
   const { bot, memory, log } = ctx
   // 양이 드문 데서 여섯 개를 고집하면 20분도 쓴다. 네 번만 제대로 터져도 드래곤이 죽으므로 갈수록 적게 바란다
   const since = memory.bedsSince ??= Date.now()
+  const arrived = () => !!memory.stronghold && Math.hypot(memory.stronghold.x - bot.entity.position.x, memory.stronghold.z - bot.entity.position.z) < 150
   const enough = () => {
     const have = bedCount(snapshot(bot)), spent = Date.now() - since
-    return have >= BEDS || (spent > 4 * 60_000 && have >= 4) || (spent > 7 * 60_000 && have >= 3)
+    return have >= BEDS || (spent > 4 * 60_000 && have >= 4) || (spent > 7 * 60_000 && have >= 3) || (have >= 3 && arrived())
   }
   await shears(ctx)
   await ensureSurface(ctx)
