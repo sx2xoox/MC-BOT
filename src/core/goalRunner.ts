@@ -82,7 +82,7 @@ export function createGoalRunner(): EngineHooks {
         memory.den = null
         return dimensionOf(bot) === 'the_nether' && !isEnclosed(bot) ? { name: '몸 숨기기', run: bunker } : null
       }
-      if (loop.stuck(ctx) && !inDen(bot, memory.den)) return { name: '되풀이 탈출', run: leaveArea }
+      if (loop.stuck(ctx) && !inDen(bot, memory.den) && dimensionOf(bot) !== 'the_end') return { name: '되풀이 탈출', run: leaveArea }
       return { name: stage, run: async (c) => { await equipBestGear(c); await dropJunk(c); await GOALS[stage](c); failures = 0 } }
     },
 

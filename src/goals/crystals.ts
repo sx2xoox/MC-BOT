@@ -1,26 +1,30 @@
 import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
 import { Vec3 } from 'vec3'
-import { attempt, type Ctx } from '../core/context.ts'
+import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { setLuring } from '../skills/combat.ts'
 import { escapeSmoke, smokeNear } from '../skills/smoke.ts'
 import { eat, pickFood } from '../skills/eat.ts'
-import { count, equip, equipWeapon, find, hasShield } from '../skills/inventory.ts'
+import { dig } from '../skills/blocks.ts'
+import { count, equip, equipWeapon, fillerCount, find, hasShield } from '../skills/inventory.ts'
 import { goals, goTo } from '../skills/move.ts'
+import { pillar } from './pearls.ts'
 import { runStraight } from '../skills/run.ts'
-import { at, isPassable, isSolid } from '../skills/world.ts'
+import { DIRS, at, feet, isPassable, isSolid } from '../skills/world.ts'
 
 /**
  * 엔드 수정을 활로 터뜨린다. 수정은 드래곤을 1초에 2씩 낫게 하고, 많이 남아 있을수록 드래곤이 내려앉지 않는다.
- * 쇠창살에 싸인 두 개는 화살이 닿지 않아 남겨 둔다.
+ * 쇠창살에 싸인 두 개는 탑 옆에 기둥을 쌓고 올라가 창살을 뜯은 다음, 내려와서 그 구멍으로 쏜다.
  */
 const EYE = 1.62
 const SPEED = 3, DRAG = 0.99, GRAVITY = 0.05
 /** 수정의 몸통은 가로 2, 높이 2 */
 const HALF = 1, TALL = 2
 const MAX_MISSES = 5
+/** 드래곤이 내려앉고 날아오르는 가운데서는 쏘지 않는다 */
+const CENTER = 20
 /** 드래곤에게 한 번 받히고 연기를 한 번 맞아도 사는 체력 */
-const SAFE_HP = 14
+const SAFE_HP = 17
 
 /** 화살이 (수평 거리, 높이 차)의 과녁을 맞히는 가장 낮은 각도. 닿지 않으면 undefined */
 export function aimPitch(across: number, up: number): number | undefined {
@@ -59,9 +63,11 @@ function clearShot(bot: Bot, from: Vec3, crystal: Vec3, target: Vec3, pitch: num
 }
 
 /** 낮게 날아드는 드래곤에게 받히면 한 번에 9씩, 날개까지 세 번이면 죽는다 */
-const DIVE = 15
+const DIVE = 24
+/** 내려앉아 있는 상태 번호. 그때는 몸이 움직이지 않는다 */
+const PERCHED = new Set([5, 6, 7])
 const dragonOf = (bot: Bot) => Object.values(bot.entities).find((e) => e.name === 'ender_dragon' && e.isValid)
-export const diving = (bot: Bot) => { const d = dragonOf(bot); return !!d && hasShield(bot) && d.position.distanceTo(bot.entity.position) < DIVE }
+export const diving = (bot: Bot) => { const d = dragonOf(bot); return !!d && !PERCHED.has(Number((d.metadata as unknown[])?.[16])) && hasShield(bot) && d.position.y - bot.entity.position.y < 12 && d.position.distanceTo(bot.entity.position) < DIVE }
 /** 드래곤이 지나갈 때까지 그쪽으로 방패를 든다. 활시위는 손에 든 칸을 바꿔야 쏘지 않고 풀린다. */
 async function shieldUp(ctx: Ctx) {
   const { bot } = ctx
@@ -94,10 +100,10 @@ function pick(ctx: Ctx, crystals: Entity[]): Shot | undefined {
   const found: (Shot & { cost: number })[] = []
   for (const crystal of crystals) {
     const c = crystal.position
-    if (!smokeNear(bot, here) && solve(bot, here.offset(0, EYE, 0), c) !== undefined) found.push({ crystal, spot: here.clone(), cost: here.distanceTo(c) * 0.7 })
-    for (let a = 0; a < 16; a++) for (const r of [20, 28, 36, 44, 52, 60]) {
+    if (!smokeNear(bot, here) && Math.hypot(here.x, here.z) >= CENTER && solve(bot, here.offset(0, EYE, 0), c) !== undefined) found.push({ crystal, spot: here.clone(), cost: here.distanceTo(c) * 0.7 })
+    for (let a = 0; a < 16; a++) for (const r of [20, 28, 36, 44, 52, 60, 66, 72]) {
       const x = Math.floor(c.x + Math.cos(a * Math.PI / 8) * r), z = Math.floor(c.z + Math.sin(a * Math.PI / 8) * r)
-      if (Math.hypot(x, z) > 60 || Math.hypot(x, z) < 12) continue
+      if (Math.hypot(x, z) > 60 || Math.hypot(x, z) < CENTER) continue
       const cost = Math.hypot(x - here.x, z - here.z) + r * 0.7 + 8
       if (found.some((f) => f.cost < cost)) continue
       const y = groundY(bot, x, z)
@@ -114,6 +120,41 @@ const key = (c: Entity) => `crystal${c.position.floored()}`
 export const shootable = ({ bot, memory }: Ctx) => count(bot, 'bow') > 0 && count(bot, 'arrow') > 0 && !memory.banned('crystals')
   && Object.values(bot.entities).some((e) => e.name === 'end_crystal' && e.isValid && !memory.banned(key(e)))
 
+/** 창살은 수정을 가운데 둔 5x5의 테두리다 */
+const CAGE = 2
+/** 창살을 뜯을 면. 섬 안쪽에서 그 면을 똑바로 마주 보고 쏘게 된다. 창살이 없거나 이미 뜯었으면 undefined */
+function cageSide(bot: Bot, c: Vec3): Vec3 | undefined {
+  const inward = (d: Vec3) => -(d.x * c.x + d.z * c.z)
+  const side = [...DIRS].sort((a, b) => inward(b) - inward(a))[0]
+  return holes(c, side).some((p) => at(bot, p)?.name === 'iron_bars') ? side : undefined
+}
+/** 비스듬히 올라온 화살이 지나는 칸들 */
+const holes = (c: Vec3, side: Vec3) => [0, 1].map((up) => c.floored().plus(side.scaled(CAGE)).offset(0, up, 0))
+
+/** 수정을 직접 치면 폭발에 죽는다. 창살만 뜯고 내려온다. */
+async function openCage(ctx: Ctx, c: Vec3) {
+  const { bot, log } = ctx
+  const side = cageSide(bot, c)!
+  const base = c.floored().plus(side.scaled(CAGE + 1)), y = groundY(bot, base.x, base.z)
+  if (y === undefined) throw new SkillFailed('탑 옆에 설 데가 없음')
+  const top = Math.floor(c.y) - 3
+  if (fillerCount(bot) < top - y + 2) throw new SkillFailed('기둥을 쌓을 블록이 모자람')
+  setLuring(60_000)
+  await runStraight(ctx, base.offset(0.5, 0, 0.5), 15_000, 2, () => diving(bot))
+  if (diving(bot)) return shieldUp(ctx)
+  await goTo(ctx, new goals.GoalBlock(base.x, y, base.z), 20_000)
+  log.event('crystal', { pos: c, cage: true }, `창살을 뜯으러 올라감 @ ${base} (${top - y}칸)`)
+  await pillar(ctx, top)
+  for (const p of holes(c, side)) await dig(ctx, p)
+  // 발밑을 캐며 한 칸씩 내려온다
+  while (feet(bot).y > y) {
+    const under = feet(bot).offset(0, -1, 0)
+    await dig(ctx, under)
+    for (let t = 0; t < 20 && feet(bot).y > under.y; t++) await ctx.sleep(30)
+    ctx.progress()
+  }
+}
+
 export async function shootCrystal(ctx: Ctx) {
   const { bot, memory, log } = ctx
   const alive = Object.values(bot.entities).filter((e) => e.name === 'end_crystal' && e.isValid && !memory.banned(key(e)))
@@ -126,13 +167,23 @@ export async function shootCrystal(ctx: Ctx) {
     for (let t = 0; t < 60 && bot.health < SAFE_HP && !smokeNear(bot, bot.entity.position); t++) { ctx.progress(); await ctx.sleep(100) }
   }
   const shot = pick(ctx, alive)
-  if (!shot) { memory.ban('crystals', 120_000); log.event('crystal', { left: alive.length }, `쏠 수 있는 수정이 없음(${alive.length}개 남음)`); return }
+  if (!shot) {
+    const caged = alive.filter((e) => cageSide(bot, e.position) && !memory.banned(`cage${key(e)}`))
+      .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))[0]
+    if (caged) {
+      if (!(await attempt(openCage(ctx, caged.position)))) memory.ban(`cage${key(caged)}`, 90_000)
+      return
+    }
+    memory.ban('crystals', 15 * 60_000); log.event('crystal', { left: alive.length }, `쏠 수 있는 수정이 없음(${alive.length}개 남음)`)
+    return
+  }
   const { crystal, spot } = shot
   const c = crystal.position.clone()
   const off = () => Math.hypot(bot.entity.position.x - spot.x, bot.entity.position.z - spot.z)
-  setLuring(20_000) // 화난 엔더맨을 상대하느라 연기 속에 머물지 않게
   if (off() > 1.5) {
-    if (await runStraight(ctx, spot, 12_000, 1) < 1 || off() > 3) await attempt(goTo(ctx, new goals.GoalNearXZ(spot.x, spot.z, 1), 15_000))
+    const moved = await runStraight(ctx, spot, 12_000, 1, () => diving(bot))
+    if (diving(bot)) return shieldUp(ctx)
+    if (moved < 1 || off() > 3) await attempt(goTo(ctx, new goals.GoalNearXZ(spot.x, spot.z, 1), 15_000))
   }
   for (let miss = 0; miss < MAX_MISSES; miss++) {
     const bow = find(bot, 'bow')

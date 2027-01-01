@@ -48,7 +48,7 @@ function ahead(bot: Bot, dir: Vec3): 'go' | 'jump' | `막힘 ${string}` {
  * 길을 셈하지 않고 target 쪽으로 곧장 달리고 헤엄친다. 길찾기는 물에서 1초에 한 칸도 못 간다.
  * 벽·낭떠러지·용암은 옆으로 비켜 가고, 비킬 데가 없거나 제자리걸음이면 멈춘다. 나아간 거리를 돌려준다.
  */
-export async function runStraight(ctx: Ctx, target: Vec3, maxMs = 20_000, within = 3): Promise<number> {
+export async function runStraight(ctx: Ctx, target: Vec3, maxMs = 20_000, within = 3, stop?: () => boolean): Promise<number> {
   const { bot } = ctx
   const from = bot.entity.position.clone()
   const left = () => Math.hypot(target.x - bot.entity.position.x, target.z - bot.entity.position.z)
@@ -59,6 +59,7 @@ export async function runStraight(ctx: Ctx, target: Vec3, maxMs = 20_000, within
   try {
     for (const end = Date.now() + maxMs; Date.now() < end && left() > within;) {
       ctx.check()
+      if (stop?.()) { why = '그만'; break }
       const p = bot.entity.position
       const way = Math.atan2(target.z - p.z, target.x - p.x)
       const turns = [0, ...TURNS.map((t) => t * side), ...TURNS.map((t) => -t * side)]

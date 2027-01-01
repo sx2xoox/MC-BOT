@@ -112,7 +112,7 @@ async function pickSpot(ctx: Ctx, floor: Vec3[]): Promise<Vec3 | undefined> {
 export async function pillar(ctx: Ctx, top: number, last?: string) {
   const { bot } = ctx
   await centerOn(ctx, feet(bot))
-  for (let tries = 0; feet(bot).y < top && tries < 8; tries++) {
+  for (let tries = top - feet(bot).y + 5; feet(bot).y < top && tries > 0; tries--) {
     const cell = feet(bot)
     for (const y of [2, 3]) if (!isPassable(at(bot, cell.offset(0, y, 0)))) await dig(ctx, cell.offset(0, y, 0))
     bot.setControlState('jump', true)

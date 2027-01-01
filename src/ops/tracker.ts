@@ -85,9 +85,11 @@ export function attachTracker(ctx: Ctx, onDeath: (cause: string) => void) {
     }, 600)
   })
 
-  // 9번 상태가 죽는 중이다. 체력이 1로 묶인 채 10초쯤 떠오르다 사라진다
+  // 날다가 죽으면 체력이 1로 묶인 채 9번 상태가 되고, 앉은 채 죽으면 상태는 그대로인데 체력이 0이 된다
   bot.on('entityUpdate', (e) => {
-    if (e.name !== 'ender_dragon' || memory.dragonDead || Number((e.metadata as unknown[])?.[16]) !== 9) return
+    if (e.name !== 'ender_dragon' || memory.dragonDead) return
+    const meta = e.metadata as unknown[] | undefined
+    if (Number(meta?.[16]) !== 9 && Number(meta?.[9] ?? 1) > 0) return
     memory.dragonDead = true
     achieve('dragonMs', '구간 10: 드래곤 처치')
   })

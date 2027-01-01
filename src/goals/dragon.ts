@@ -22,9 +22,7 @@ const SITTING = new Set([5, 6, 7])
  * 앉은 동안 50 넘게 다치면 날아오른다. 그 직전까지 검으로 깎아 두고 침대는 마지막에 몰아 터뜨려야 한 번 앉았을 때 가장 많이 깎는다.
  * 수정이 남아 있으면 날아다니는 사이에 도로 다 낫는다.
  */
-const SIT_LIMIT = 50, SWORD_DAMAGE = 10.5
-/** 뛰어서 꼭대기를 지날 때까지 */
-const RISE_MS = 350
+const SIT_LIMIT = 50, SWORD_DAMAGE = 7
 /** 포효는 2초 이어진다. 불을 뿜기 전에 터뜨리기 시작한다 */
 const ROAR_MS = 1600
 const STRAFE = 1, LANDING = 3, BREATH = 5, SCAN = 6, ROAR = 7
@@ -109,6 +107,13 @@ export function postFor(dir: Vec3, y: number): Post {
 }
 /** 봇이 서는 칸 */
 const spotOf = ({ stand }: Post) => stand.offset(0, 1, 0)
+/** 머리 상자(반 칸)에서 한 칸 안에 몸(0.3)이 들면 부딪힌 것으로 쳐 한 번에 9씩 다친다 */
+const TOUCH = 2
+/** 드래곤이 앞으로 나와 앉았으면 자리 안에서 그만큼 물러선다. 물러설 데가 모자라면 undefined */
+function stance(post: Post, d: Entity): Vec3 | undefined {
+  const short = headOf(d).dot(post.dir) + TOUCH - post.stand.offset(0.5, 0, 0.5).dot(post.dir)
+  return short > 0.5 ? undefined : spotOf(post).plus(post.dir.scaled(Math.min(0.35, Math.max(0, short))))
+}
 /** 벽 두 칸. 폭발을 이만큼이 막는다 */
 const wallOf = ({ stand, dir }: Post) => [1, 2].map((up) => stand.minus(dir).offset(0, up, 0))
 /** 기다리는 데서 자리까지 턱 없이 달려오는 길 */
@@ -168,7 +173,8 @@ async function ramp(ctx: Ctx, { stand, dir }: Post) {
 
 /** 고개를 이만큼 안으로 돌려 앉으면 침대가 제대로 먹힌다. 처음부터 STRAIGHT 안이면 미리 다가가도 홱 돌지 않는다 */
 const ALIGNED = 0.9, STRAIGHT = 0.4
-const TURNED = 1.1
+/** 이보다 크게 등지고 앉으면 끌고 온다. 한 번에 머리보다 LEAD만큼 앞선 데에 선다 */
+const TURNED = 1.1, LEAD = 1.3, LURE_RADIUS = 10
 const MIN_BEDS = 1
 const EAST = new Vec3(1, 0, 0)
 
@@ -181,32 +187,36 @@ async function fight(ctx: Ctx, y: number) {
   let lastPhase = -1, lastSwing = 0, traced = 0, dealt = 0, flames = 0, full = false, weave = 1
   let guarding = false
   const guard = (on: boolean) => { if (on === guarding) return; if (on) bot.activateItem(true); else bot.deactivateItem(); guarding = on }
-  /** 뛰어올랐다 떨어지며 때리면 피해가 1.5배다 */
-  const swing = async (target: Entity, aim: Vec3): Promise<boolean> => {
-    const left = swingMs(bot) - (Date.now() - lastSwing)
-    if (!bot.entity.onGround || left > RISE_MS) return false
+  const swing = async (target: Entity, aim: Vec3) => {
+    if (Date.now() - lastSwing < swingMs(bot)) return
     await equipWeapon(ctx)
     await bot.lookAt(aim, true)
-    bot.setControlState('jump', true)
-    try { for (let t = 0; t < 14 && (bot.entity.onGround || bot.entity.velocity.y > -0.1); t++) await ctx.sleep(30) } finally { bot.setControlState('jump', false) }
     bot.attack(target)
     lastSwing = Date.now()
-    return true
   }
   const near = async (to: Vec3, within = 1.5) => {
     if (flat(bot, to) <= within) return
+    const here = bot.entity.position
+    if (!smoky(here) && [0.25, 0.5, 0.75, 1].some((t) => smoky(here.plus(to.minus(here).scaled(t))))) return // 연기를 가로질러 가지 않는다
     if (!(await circle(ctx, to)) || flat(bot, to) > within) if (await runStraight(ctx, to, 1500, within * 0.7) < 1) await attempt(goTo(ctx, new goals.GoalNearXZ(to.x, to.z, 1), 3000))
   }
 
   // 걷거나 블록을 놓는 사이에 바뀐 상태도 제때 알아야 불을 뿜기 전에 터뜨린다
-  let phaseAt = 0, seenPhase = -1
-  const watch = (e: Entity) => { if (e.name === 'ender_dragon' && phaseOf(e) !== seenPhase) { seenPhase = phaseOf(e); phaseAt = Date.now() } }
+  let phaseAt = 0, seenPhase = -1, seenHp = 0
+  const watch = (e: Entity) => {
+    if (e.name !== 'ender_dragon') return
+    const phase = phaseOf(e), hp = healthOf(e)
+    if (phase !== seenPhase) { seenPhase = phase; phaseAt = Date.now() }
+    if (SITTING.has(phase) && hp < seenHp) dealt += seenHp - hp
+    seenHp = hp
+  }
   bot.on('entityUpdate', watch)
   try {
   for (const end = Date.now() + 90_000; Date.now() < end;) {
     ctx.check(); ctx.progress()
     setLuring(3000) // 화난 엔더맨을 상대하러 나서면 드래곤에게 당한다
     const d = dragonOf(ctx)
+    if (ctx.memory.dragonDead) return
     if (!d) { await ctx.sleep(200); continue }
     const phase = phaseOf(d), hp = healthOf(d), sitting = SITTING.has(phase)
     if (process.env.DEBUG_BOT && (sitting || phase === LANDING) && Date.now() - traced > 500) { traced = Date.now(); console.debug(`  · ${phase} 방향 ${d.yaw.toFixed(2)} 몸 ${d.position} 봇 ${bot.entity.position} 자리 ${post.dir} ${ready(bot, post)}`) }
@@ -220,8 +230,7 @@ async function fight(ctx: Ctx, y: number) {
       if (phase === SCAN) full = noticedBy === d.id && between(d.yaw, yawOf(post.dir)) < STRAIGHT
       else if (phase !== ROAR) full = false
     }
-    // 수정이 남아 있으면 1초에 2씩 도로 낫는다. 나눠 때리면 한도만 축나므로 온전한 기회에 한꺼번에 깎는다
-    const healing = Object.values(bot.entities).some((e) => e.name === 'end_crystal' && e.isValid)
+    // 불을 뿜기 전까지 온전히 쓸 수 있는 기회에만 다가간다. 머리 가까이는 오래 있을수록 위험하다
     const last = flames >= 3
     const beds = count(bot, isBed)
 
@@ -255,24 +264,33 @@ async function fight(ctx: Ctx, y: number) {
     // 비스듬히 앉았을 때 머리 가까이 서 있으면 봇을 좇아 홱 돌아 버린다. 고개를 다 돌리고 포효할 때 다가간다
     const settled = phase === ROAR || (phase === SCAN && full)
     guard(false)
-    if (!settled || !built(bot, post) || off > ALIGNED || (healing && !full && !last && hp > SIT_LIMIT)) {
-      // 드래곤은 가까이 있는 봇일수록 빨리 돌아본다(거리 제곱에 반비례). 머리가 딴 데를 보는 동안은 자리에 붙어 있어도 안전하다
-      const beckon = noticedBy === d.id && off > TURNED && built(bot, post) && !smoky(post.stand)
-      if (beckon && !feet(bot).equals(spotOf(post))) await attempt(stepNear(ctx, post))
-      else if (!beckon) await near(waitAt(post.dir, y), 1)
+    if (phase === BREATH && smoky(bot.entity.position)) { await escapeSmoke(ctx); await ctx.sleep(50); continue }
+    // 무기를 바꿔 쥐면 힘이 다시 차야 하므로 미리 들고 기다린다
+    await equipWeapon(ctx)
+    if (!settled || !built(bot, post) || !stance(post, d) || off > ALIGNED || (!full && !last && hp > SIT_LIMIT)) {
+      // 네 번째 불이 끝나면 머리 위로 날아오르며 받는다. 방패를 들고 맞는다
+      if (phase === BREATH && flames >= 4 && hasShield(bot) && !smoky(bot.entity.position)) { guard(true); await bot.lookAt(d.position.offset(0, 1, 0), true); await ctx.sleep(50); continue }
+      // 드래곤은 머리와 가까운 봇일수록 빨리 돌아본다(거리 제곱에 반비례). 불을 뿜는 동안 머리 옆으로 가서 조금씩 동쪽으로 끌고 온다
+      const rest = Math.atan2(Math.sin(yawOf(post.dir) - d.yaw), Math.cos(yawOf(post.dir) - d.yaw))
+      const lure = d.yaw + Math.sign(rest) * Math.min(Math.abs(rest), LEAD)
+      const beside = new Vec3(0.5 + Math.sin(lure) * LURE_RADIUS, y, 0.5 + Math.cos(lure) * LURE_RADIUS)
+      if (noticedBy === d.id && off > TURNED && !smoky(beside)) {
+        if (Math.abs(rest) > LEAD || !built(bot, post)) await near(beside)
+        else if (!feet(bot).equals(spotOf(post))) await attempt(stepNear(ctx, post, d))
+      } else await near(waitAt(post.dir, y), 1)
       await bot.look(bot.entity.yaw, -1.2, true)
       await ctx.sleep(50)
       continue
     }
     if (!ready(bot, post)) {
-      if (!(await attempt(stepNear(ctx, post)))) { await ctx.sleep(50); continue }
+      if (!(await attempt(stepNear(ctx, post, d)))) { await ctx.sleep(50); continue }
       if (!built(bot, post)) await attempt(raise(ctx, post))
     }
     const spent = dealt + SWORD_DAMAGE > SIT_LIMIT
-    const now = spent || (phase === ROAR && Date.now() - phaseAt > ROAR_MS && (healing || last))
+    const now = spent || (phase === ROAR && Date.now() - phaseAt > ROAR_MS)
     if (now && beds >= MIN_BEDS && ready(bot, post)) { await burst(ctx, post); continue }
     // 머리가 아닌 데를 때리면 피해가 4분의 1이다. 서버는 머리에 드래곤 바로 다음 번호를 준다
-    if ((!spent || hp <= SIT_LIMIT) && await swing({ ...d, id: d.id + 1, position: d.position } as Entity, post.stand.minus(post.dir.scaled(3)).offset(0.5, 2, 0.5))) dealt += SWORD_DAMAGE
+    if (!spent || hp <= SIT_LIMIT) await swing({ ...d, id: d.id + 1, position: d.position } as Entity, post.stand.minus(post.dir.scaled(3)).offset(0.5, 2, 0.5))
     await ctx.sleep(50)
   }
   } finally { bot.off('entityUpdate', watch); guard(false) }
@@ -293,11 +311,27 @@ async function circle(ctx: Ctx, to: Vec3): Promise<boolean> {
   return false
 }
 
-/** 닦아 둔 길을 따라 자리까지 곧장 달려가 선다 */
-async function stepNear(ctx: Ctx, post: Post) {
-  const cell = spotOf(post)
-  if (flat(ctx.bot, cell.offset(0.5, 0, 0.5)) > 1.8) await runStraight(ctx, cell.offset(0.5, 0, 0.5).plus(post.dir.scaled(0.5)), 2000, 1)
-  await stepTo(ctx, cell, 0.25)
+/** 닦아 둔 길을 따라 자리까지 곧장 달려가 선다. 길이 한 칸 폭이라 비켜 가면 머리 옆으로 떨어진다. */
+async function stepNear(ctx: Ctx, post: Post, d: Entity) {
+  const { bot } = ctx
+  const cell = stance(post, d) ?? spotOf(post), to = cell.offset(0.5, 0, 0.5)
+  const aside = () => Math.abs((bot.entity.position.x - to.x) * post.dir.z) + Math.abs((bot.entity.position.z - to.z) * post.dir.x)
+  if (flat(bot, to) > 1.2) {
+    const mouth = to.plus(post.dir.scaled(3.5))
+    if (aside() > 0.4 && await runStraight(ctx, mouth, 1500, 0.35) < 1 && aside() > 0.6) throw new SkillFailed('길 입구에 서지 못함')
+    try {
+      for (const end = Date.now() + 2000; Date.now() < end && flat(bot, to) > 0.7;) {
+        ctx.check()
+        const p = bot.entity.position
+        await bot.look(Math.atan2(p.x - to.x, p.z - to.z), 0, true)
+        bot.setControlState('forward', true)
+        bot.setControlState('sprint', true)
+        bot.setControlState('jump', cell.y > p.y + 0.6)
+        await ctx.sleep(30)
+      }
+    } finally { bot.clearControlStates() }
+  }
+  await stepTo(ctx, cell, 0.1)
 }
 
 /** 침대를 놓고 터뜨리기를 되풀이한다. 첫 발에 드래곤이 날아오르기 시작하므로 쉬지 않고 이어야 한다. */
@@ -307,12 +341,13 @@ async function burst(ctx: Ctx, { stand, dir }: Post) {
   const yaw = Math.atan2(dir.x, dir.z)
   for (const up of [1, 2]) for (const back of [1, 2]) { const p = column.minus(dir.scaled(back)).offset(0, up, 0); if (!isPassable(at(bot, p))) await attempt(dig(ctx, p)) }
   for (let t = 0; t < 12 && !bot.entity.onGround; t++) await ctx.sleep(50)
-  await attempt(centerOn(ctx, stand.offset(0, 1, 0)))
+  const sat = dragonOf(ctx)
+  await attempt(centerOn(ctx, (sat && stance({ stand, dir }, sat)) ?? stand.offset(0, 1, 0)))
   for (let n = 0, lastBlast = 0; n < 8; n++) {
     setBracing(1500) // 불이 옮겨붙어도 연달아 터뜨리는 몇 초는 버틴다
     const bed = find(bot, isBed)
     const d = dragonOf(ctx)
-    if (!bed || !d) return
+    if (!bed || !d || healthOf(d) <= 0) return
     const t0 = Date.now(), before = healthOf(d)
     await equip(ctx, bed)
     await bot.look(yaw, -0.4, true)
