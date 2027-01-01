@@ -45,16 +45,17 @@ export type Stage = 'GET_WOOD' | 'STONE_TOOLS' | 'GET_FOOD' | 'GET_IRON' | 'SMEL
 /** 밤은 다이아를 캐며 땅속에서 넘기므로 SURVIVE_NIGHT은 대개 이미 끝나 있다. */
 export const STAGES: Record<Route, Stage[]> = {
   survival: ['GET_WOOD', 'STONE_TOOLS', 'GET_FOOD', 'GET_IRON', 'SMELT_AND_GEAR', 'DIAMOND_TOOLS', 'DIAMOND_ARMOR', 'SURVIVE_NIGHT', 'CLEAR'],
-  speedrun: ['GET_WOOD', 'STONE_TOOLS', 'GET_FOOD', 'GET_IRON', 'SMELT_AND_GEAR', 'NETHER_KIT', 'DIAMOND_TOOLS', 'OBSIDIAN', 'BEDS', 'BOW', 'ENTER_NETHER', 'SALVAGE', 'BLAZE_RODS', 'PEARLS', 'LEAVE_NETHER', 'STRONGHOLD', 'DRAGON', 'CLEAR'],
+  speedrun: ['GET_WOOD', 'STONE_TOOLS', 'GET_FOOD', 'GET_IRON', 'SMELT_AND_GEAR', 'NETHER_KIT', 'DIAMOND_TOOLS', 'OBSIDIAN', 'ENTER_NETHER', 'SALVAGE', 'BLAZE_RODS', 'PEARLS', 'LEAVE_NETHER', 'BEDS', 'BOW', 'STRONGHOLD', 'DRAGON', 'CLEAR'],
 }
 
 export const FOOD_TARGET = 6
 /** 네더에 들어갈 때 이보다 적으면 더 구하고, 구하는 김에 넉넉히 채운다. 블레이즈 한두 마리에 하나꼴로 먹는다 */
-const NETHER_FOOD = 8
+const NETHER_FOOD = 6
 /** 요새를 여러 곳 뒤지면 돌 곡괭이를 스무 개까지도 쓴다. 막대기가 없으면 맨손으로 파게 된다 */
 export const NETHER_WOOD = 16
-const NETHER_FOOD_TARGET = 12
-export const foodTarget = (s: Snapshot, m: PlanMemory) => (beforeNether(s, m) ? NETHER_FOOD_TARGET : FOOD_TARGET)
+const NETHER_FOOD_TARGET = 10
+/** 스피드런은 용암 호수 옆에서 곧장 네더로 가므로, 식량을 구하러 다시 올라오지 않게 처음부터 넉넉히 챙긴다 */
+export const foodTarget = (s: Snapshot) => (s.route === 'speedrun' ? NETHER_FOOD_TARGET : FOOD_TARGET)
 export const COAL_TARGET = 8
 export const START_LOGS = 12
 /** 모서리를 뺀 최소 네더 포탈 */
@@ -197,15 +198,16 @@ export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
       // 네더에는 먹을 것이 거의 없다. 다친 뒤 낫지 못해 죽으므로 들어가기 전에 채운다
       if (beforeNether(s, m)) return cookedCount(s) >= NETHER_FOOD
       // 철을 캐고 있었다면 식량은 이미 확보했던 것 (봇을 껐다 켜도 사냥으로 되돌아가지 않게)
-      return m.foodSecured || ironCount(s) > 0 || bestTool(s, 'pickaxe') >= IRON_TIER ? cookedCount(s) >= 1 : cookedCount(s) >= FOOD_TARGET
+      return m.foodSecured || ironCount(s) > 0 || bestTool(s, 'pickaxe') >= IRON_TIER ? cookedCount(s) >= 1 : cookedCount(s) >= foodTarget(s)
     case 'GET_IRON': return ironNeeded(s) === 0 || (ironCount(s) >= ironNeeded(s) && fuelReady(s))
     case 'SMELT_AND_GEAR': return gearComplete(s) && gearWorn(s)
     case 'NETHER_KIT': return has(s, 'flint_and_steel') && (has(s, 'water_bucket') || !!m.waterPoured || obsidianReady(s, m))
     case 'DIAMOND_TOOLS': return diamondToolsReady(s) || (s.route === 'speedrun' && obsidianReady(s, m))
     case 'DIAMOND_ARMOR': return missingDiamond(s).length === 0
     case 'OBSIDIAN': return obsidianReady(s, m)
-    case 'BEDS': return !beforeNether(s, m) || count(s, isBed) >= BEDS
-    case 'BOW': return armed(s) || (!beforeNether(s, m) && !eyesReady(s, m))
+    // 엔드에서 쓸 것은 네더를 나와 요새로 가는 길에 구한다
+    case 'BEDS': return !eyesReady(s, m) || count(s, isBed) >= BEDS
+    case 'BOW': return !eyesReady(s, m) || armed(s)
     case 'ENTER_NETHER': return s.dimension === 'the_nether'
     case 'SALVAGE': return !m.salvage || (s.items.obsidian ?? 0) >= EXIT_OBSIDIAN
     case 'BLAZE_RODS': return rodCount(s) >= BLAZE_RODS - 0.5
@@ -224,7 +226,8 @@ export function nextStage(s: Snapshot, m: PlanMemory, deferred: ReadonlySet<Stag
   if (s.dimension === 'the_end') return m.dragonDead || s.route !== 'speedrun' ? 'CLEAR' : 'DRAGON'
   // 눈은 요새를 찾을 때에야 만든다. 봇을 껐다 켜도 눈이 있으면 이어서 간다
   // 막대와 진주를 다 모았으면 지상으로 돌아와도 포탈을 다시 짓지 않는다
-  if (s.route === 'speedrun' && eyesReady(s, m)) return deferred.has('BOW') || armed(s) ? 'STRONGHOLD' : 'BOW'
+  // 거미와 스켈레톤은 밤에, 양은 낮에 찾기 쉽다
+  if (s.route === 'speedrun' && eyesReady(s, m)) return (s.night ? ['BOW', 'BEDS'] as const : ['BEDS', 'BOW'] as const).find((st) => !deferred.has(st) && !isStageDone(st, s, m)) ?? 'STRONGHOLD'
   const next = STAGES[s.route ?? 'survival'].find((st) => !deferred.has(st) && !isStageDone(st, s, m)) ?? 'CLEAR'
   // 준비물은 지상에서 구해야 하므로, 밤이면 땅속 일인 다이아를 먼저 한다
   return next === 'NETHER_KIT' && s.night && !isStageDone('DIAMOND_TOOLS', s, m) ? 'DIAMOND_TOOLS' : next

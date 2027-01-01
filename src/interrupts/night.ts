@@ -17,8 +17,8 @@ const canKeepDigging = ({ bot, memory }: Ctx) => {
 const DEEP_Y = 40
 const outside = ({ bot }: Ctx) => reachesSky(bot) && bot.entity.position.y > DEEP_Y
 
-/** 거미와 스켈레톤은 밤에 나오고, 요새로 가는 길은 밤을 새우며 기다리지 않는다. 덤비는 적만 상대하며 계속 간다 */
-const trekking = ({ bot, memory }: Ctx) => ['STRONGHOLD', 'BOW'].includes(nextStage(snapshot(bot), memory, memory.deferredStages()))
+/** 거미와 스켈레톤은 밤에 나오고, 네더를 나온 뒤로는 밤을 새우며 기다리지 않는다. 덤비는 적만 상대하며 계속 간다 */
+const trekking = ({ bot, memory }: Ctx) => ['STRONGHOLD', 'BOW', 'BEDS'].includes(nextStage(snapshot(bot), memory, memory.deferredStages()))
 
 let exposures: number[] = []
 let outingUntil = 0

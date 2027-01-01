@@ -103,11 +103,14 @@ test('스피드런: 최소 철 장비 → 준비물 → 다이아 곡괭이 → 
   assert.equal(nextStage(run({}, [], { dimension: 'the_nether' }), m), 'BLAZE_RODS')
   assert.equal(nextStage(run({ blaze_rod: 7 }, [], { dimension: 'the_nether' }), m), 'PEARLS')
   assert.equal(nextStage(run({ blaze_rod: 1, blaze_powder: 2, ender_eye: 10, ender_pearl: 3 }, [], { dimension: 'the_nether' }), m), 'LEAVE_NETHER')
-  assert.equal(nextStage(run({ blaze_rod: 7, ender_pearl: 13 }), m), 'BOW')
-  assert.equal(nextStage(run({ blaze_rod: 7, ender_pearl: 13, bow: 1, arrow: 12 }), m), 'STRONGHOLD')
-  assert.equal(nextStage(run({ blaze_rod: 7, ender_pearl: 13 }), m, new Set(['BOW'])), 'STRONGHOLD')
+  // 침대와 활은 네더를 나온 뒤에. 낮에는 양부터, 밤에는 거미와 스켈레톤부터 찾는다
+  assert.equal(nextStage(run({ blaze_rod: 7, ender_pearl: 13 }), m), 'BEDS')
+  assert.equal(nextStage(run({ blaze_rod: 7, ender_pearl: 13 }, [], { night: true }), m), 'BOW')
+  assert.equal(nextStage(run({ blaze_rod: 7, ender_pearl: 13, white_bed: 6 }), m), 'BOW')
+  assert.equal(nextStage(run({ blaze_rod: 7, ender_pearl: 13, white_bed: 6, bow: 1, arrow: 12 }), m), 'STRONGHOLD')
+  assert.equal(nextStage(run({ blaze_rod: 7, ender_pearl: 13 }), m, new Set(['BEDS', 'BOW'])), 'STRONGHOLD')
   // 눈을 던지거나 끼우느라 줄어도 진주를 다시 모으러 가지 않는다
-  assert.equal(nextStage(run({ blaze_powder: 1, ender_eye: 4 }), { ...m, eyesUsed: true }, new Set(['BOW'])), 'STRONGHOLD')
+  assert.equal(nextStage(run({ blaze_powder: 1, ender_eye: 4 }), { ...m, eyesUsed: true }, new Set(['BEDS', 'BOW'])), 'STRONGHOLD')
   assert.equal(nextStage(run({}, [], { dimension: 'the_end' }), { ...m, eyesUsed: true }), 'DRAGON')
 })
 test('원목 분류', () => {
@@ -117,8 +120,8 @@ test('원목 분류', () => {
 test('네더에 들어가기 전에 식량을 채운다', () => {
   const m = mem({ foodSecured: true })
   const s = (food: number, extra: Partial<Snapshot> = {}): Snapshot => ({ ...snap({ ...STONE, iron_pickaxe: 1, obsidian: 10, cooked_beef: food }), route: 'speedrun', night: false, dimension: 'overworld', ...extra })
-  assert.equal(isStageDone('GET_FOOD', s(7), m), false)
-  assert.equal(isStageDone('GET_FOOD', s(8), m), true)
+  assert.equal(isStageDone('GET_FOOD', s(5), m), false)
+  assert.equal(isStageDone('GET_FOOD', s(6), m), true)
   assert.equal(isStageDone('GET_FOOD', s(2, { night: true }), m), true) // 밤에는 사냥하지 않는다
   assert.equal(isStageDone('GET_FOOD', s(1), mem({ foodSecured: true, obsidianPlaced: 4 })), true) // 짓던 포탈은 마저 짓는다
 })

@@ -17,7 +17,7 @@ const MAX_TRAPPED = 4
 /** 사냥 → 목탄/석탄으로 굽기. 동물이 없으면 이 단계를 잠시 미루고 다음 단계로 넘어간다. */
 export async function getFood(ctx: Ctx) {
   const { bot, memory, log } = ctx
-  const target = foodTarget(snapshot(bot), memory)
+  const target = foodTarget(snapshot(bot))
   const missing = () => target - cookedCount(snapshot(bot)) - rawCount(ctx)
   if (missing() > 0) await ensureSurface(ctx)
   for (let explored = 0, trapped = 0; missing() > 0;) {
