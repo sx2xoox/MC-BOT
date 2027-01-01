@@ -175,6 +175,7 @@ export async function defend(ctx: Ctx, enough: (foes: Entity[]) => boolean = () 
 
   if (!swelling(bot)) await equipWeapon(ctx)
   const started = Date.now()
+  const healthAt = bot.health
   try {
     while (Date.now() - started < 30_000) {
       ctx.check()
@@ -210,6 +211,8 @@ export async function defend(ctx: Ctx, enough: (foes: Entity[]) => boolean = () 
       const outmatched = (AVOID.has(foe.name!) && !duel) || (hasTrident(foe) && (d > 6 || bot.health < 14)) ||
         (foe.name === 'drowned' && bot.entity.isInWater && d > 3) || (inside ? bot.health <= lowHp(bot) && canHeal(bot) : bot.health <= lowHp(bot) || list.length > manageable(bot)) ||
         (!armed && (foe.name === 'creeper' || RANGED.has(foe.name!) || bot.health < 12))
+      // 아래층이나 벽 너머의 호글린처럼 서로 닿지 못하는 적이면, 달아날 길만 찾다 몇 분을 쓴다. 그동안 다치지 않았으면 두고 간다
+      if (outmatched && d > 3 && bot.health >= healthAt && Date.now() - started > STANDOFF_MS * 2.5) { ignored.set(foe.id, Date.now() + 30_000); continue }
       if (outmatched && !(armed && !AVOID.has(foe.name!) && Date.now() < corneredUntil)) {
         stopChase(); shield(false); bot.clearControlStates()
         await retreat(ctx, foe)
