@@ -276,7 +276,7 @@ export async function routeTo(ctx: Ctx, goal: Vec3, threat?: Vec3, tries = 6) {
       }
       stones -= cost[i]
       if (fillerCount(bot) < REFILL_BELOW) await attempt(gatherFiller(ctx, REFILL_BELOW * 2))
-      if ((threat && fillerCount(bot) > DEN_RESERVE && Math.hypot(threat.x - to.x, threat.z - to.z) < COVER_RANGE) || (fillerCount(bot) > stones + COVER_RESERVE && hostiles(bot, HIDE_RANGE).length)) await encase(ctx, feet(bot), dir, dy)
+      if ((threat && fillerCount(bot) > DEN_RESERVE && Math.hypot(threat.x - to.x, threat.z - to.z) < COVER_RANGE) || (fillerCount(bot) > Math.max(stones + COVER_RESERVE, threat ? DEN_RESERVE : 0) && hostiles(bot, HIDE_RANGE).length)) await encase(ctx, feet(bot), dir, dy)
       const t0 = Date.now()
       const ok = await tunnelStep(ctx, dir, dy)
       if (process.env.DEBUG_BOT && (Date.now() - t0 > 1500 || !ok || !feet(bot).equals(to))) console.debug(`  · 걸음 ${to} dy${dy} ${Date.now() - t0}ms ${ok ? '' : '실패'} 지금 ${feet(bot)}`)

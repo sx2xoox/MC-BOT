@@ -199,6 +199,8 @@ let walked: string[] = []
 /** 천장 근처에는 큰 공동이 많아 다리를 놓을 블록이 넉넉해야 한다 */
 const FILLER_LOW = 40
 const FILLER_WANT = 90
+/** 스포너 곁에서 이보다 적게 남았으면 물러나 다시 채운다 */
+const REFILL = 24
 
 /** 벽돌은 보이는데 스포너가 아직 안 보인다. 안 가 본 쪽 벽돌로 다가가며 청크를 더 읽는다. */
 async function searchFortress(ctx: Ctx, bricks: Vec3[]) {
@@ -233,6 +235,8 @@ async function farm(ctx: Ctx, spawner: Vec3) {
   const den = memory.den
   if (!inDen(bot, den) || !denReady(bot, den)) {
     if (feet(bot).distanceTo(den.cell) > 12) await stockUp(ctx, DEN_FILLER)
+    // 오는 길에 블록을 다 썼으면 방을 두르지도 몸을 막지도 못한 채 불덩이를 맞는다
+    else if (!atCell(bot, den) && fillerCount(bot) < REFILL) await attempt(restock(ctx, DEN_FILLER))
     const lack = denGaps(bot, den).length + 12
     if (atCell(bot, den) && fillerCount(bot) < lack) {
       log.event('den', { filler: fillerCount(bot), lack }, `방을 두를 블록이 모자라 캐러 감 (${fillerCount(bot)}/${lack})`)
