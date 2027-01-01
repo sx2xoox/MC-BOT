@@ -3,13 +3,14 @@ import type { Block } from 'prismarine-block'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { locate, type Ray } from '../core/stronghold.ts'
-import { COOKABLE } from '../core/items.ts'
-import { coalCount, cookedCount } from '../core/planner.ts'
+import { COOKABLE, isLog } from '../core/items.ts'
+import { canBurnPlanks, coalCount, cookedCount } from '../core/planner.ts'
 import { craftOnce, reclaimStations } from '../skills/craft.ts'
 import { brushOff } from '../skills/combat.ts'
-import { findBlocks } from '../skills/gather.ts'
+import { collect, findBlocks } from '../skills/gather.ts'
+import { eat, pickFood } from '../skills/eat.ts'
 import { findPrey, hunt } from '../skills/hunt.ts'
-import { smelt } from '../skills/smelt.ts'
+import { plankFuel, smelt } from '../skills/smelt.ts'
 import { dig, pickup } from '../skills/blocks.ts'
 import { stockPicks } from '../skills/picks.ts'
 import { count, dropJunk, equip, equipToolFor, find, snapshot } from '../skills/inventory.ts'
@@ -50,16 +51,51 @@ export async function stronghold(ctx: Ctx) {
   memory.stronghold = null
 }
 
-/** 엔드에서는 먹을 것이 나지 않는다. 가는 길에 보이는 동물을 잡아 굽는다 */
-const END_FOOD = 8, PREY_RANGE = 24
+/** 엔드에서는 먹을 것이 나지 않는다. 가는 길에 보이는 동물을 잡고, 모자라면 찾아다녀서라도 채워 굽는다 */
+const END_FOOD = 8, LOW_FOOD = 4, PREY_RANGE = 24, NEARBY = 200
+const raw = (ctx: Ctx) => Object.keys(COOKABLE).filter((n) => count(ctx.bot, n) > 0)
+const meat = (ctx: Ctx) => cookedCount(snapshot(ctx.bot)) + count(ctx.bot, (n) => n in COOKABLE)
 async function forage(ctx: Ctx) {
+  const { bot, memory } = ctx
+  if (cookedCount(snapshot(bot)) >= END_FOOD || !reachesSky(bot) || bot.entity.position.y < 50) return
+  const near = !!memory.stronghold && flat(memory.stronghold, bot.entity.position) < NEARBY
+  // 굶은 채 내려가면 드래곤 앞에서 체력이 한 칸도 차지 않는다
+  const search = meat(ctx) < (near ? END_FOOD : LOW_FOOD) && !memory.banned('larder')
+  if (isNight(bot) && !search) return
+  for (let walks = 0; meat(ctx) < END_FOOD;) {
+    const prey = findPrey(ctx, search ? 64 : PREY_RANGE)
+    if (prey) { if (!(await attempt(hunt(ctx, prey)))) memory.ban(`prey${prey.id}`, 120_000); continue }
+    if (!search || ++walks > 5) { if (search) memory.ban('larder', 240_000); break }
+    await explore(ctx)
+  }
+  if (!raw(ctx).length || (meat(ctx) < END_FOOD && bot.food > 12)) return
+  if (!coalCount(snapshot(bot))) await attempt(firewood(ctx))
+  await attempt((async () => {
+    for (const name of raw(ctx)) await smelt(ctx, name, 64, coalCount(snapshot(bot)) ? undefined : await plankFuel(ctx, count(bot, name)))
+  })())
+  await attempt(reclaimStations(ctx))
+}
+
+/** 석탄이 없으면 고기를 구울 만큼 곁의 나무를 벤다 */
+async function firewood(ctx: Ctx) {
   const { bot } = ctx
-  const raw = () => Object.keys(COOKABLE).filter((n) => count(bot, n) > 0)
-  const have = () => cookedCount(snapshot(bot)) + raw().reduce((n, name) => n + count(bot, name), 0)
-  if (cookedCount(snapshot(bot)) >= END_FOOD || !reachesSky(bot) || isNight(bot)) return
-  for (let prey = findPrey(ctx, PREY_RANGE); prey && have() < END_FOOD; prey = findPrey(ctx, PREY_RANGE)) if (!(await attempt(hunt(ctx, prey)))) ctx.memory.ban(`prey${prey.id}`, 120_000)
-  if (!raw().length || (have() < END_FOOD && bot.food > 12) || !coalCount(snapshot(bot))) return
-  await attempt((async () => { for (const name of raw()) await smelt(ctx, name); await reclaimStations(ctx) })())
+  const logs = Object.keys(bot.registry.blocksByName).filter(isLog)
+  const enough = () => canBurnPlanks(snapshot(bot), count(bot, (n) => n in COOKABLE))
+  for (let tries = 0; !enough() && tries < 6; tries++) {
+    const log = findBlocks(ctx, logs, 48, (p) => p.y < bot.entity.position.y + 4, 1)[0]
+    if (!log) return
+    await attempt(collect(ctx, log))
+  }
+}
+
+/** 엔드에 뛰어들기 전에 먹고 체력을 채운다 */
+async function recover(ctx: Ctx) {
+  const { bot } = ctx
+  for (const end = Date.now() + 40_000; bot.health < 18 && Date.now() < end && (bot.food >= 18 || pickFood(bot));) {
+    if (bot.food < 20) await attempt(eat(ctx, 20))
+    ctx.progress()
+    await ctx.sleep(250)
+  }
 }
 
 async function makeEyes(ctx: Ctx) {
@@ -198,6 +234,7 @@ async function openPortal(ctx: Ctx, frames: Vec3[]) {
   const side = frames.map(outside).sort((a, b) => cost(a) - cost(b))[0]
   if (!feet(bot).equals(side)) await attempt(routeTo(ctx, side))
   for (const p of blocking(side)) await attempt(dig(ctx, p))
+  await recover(ctx)
   for (const end = Date.now() + 8000; Date.now() < end && dimensionOf(bot) !== 'the_end';) {
     await bot.lookAt(mid.offset(0.5, 1, 0.5), true)
     bot.setControlState('forward', true)
