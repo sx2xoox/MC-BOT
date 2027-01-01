@@ -45,6 +45,7 @@ export async function stockPicks(ctx: Ctx) {
     })())
     return reclaimStations(ctx)
   }
+  if (n <= 0 && !hasPick(bot)) return lastResort(ctx)
   if (n <= 0) return
   picksRetryAt = Date.now() + 60_000
   // 다이아 곡괭이 하나가 돌 곡괭이 열두 개만큼 간다
@@ -53,6 +54,19 @@ export async function stockPicks(ctx: Ctx) {
   await reclaimStations(ctx)
 }
 let picksRetryAt = 0
+
+/** 돌도 철도 없으면 맨손으로 네더랙을 파는 셈이라 열 배 느리다. 나무 곡괭이로 곁의 흑암을 캐 돌 곡괭이를 만든다 */
+async function lastResort(ctx: Ctx) {
+  const { bot } = ctx
+  picksRetryAt = Date.now() + 30_000
+  if (!find(bot, 'wooden_pickaxe')) { await attempt(craft(ctx, 'wooden_pickaxe')); await reclaimStations(ctx) }
+  if (!find(bot, 'wooden_pickaxe')) return
+  for (let i = 0; i < 6 && stoneCount(snapshot(bot)) < 6; i++) {
+    const rock = findBlocks(ctx, ['blackstone', 'cobblestone', 'stone', 'deepslate'], 24)[0]
+    if (!rock || !(await attempt(collect(ctx, rock)))) break
+  }
+  if (stoneCount(snapshot(bot)) >= 3) picksRetryAt = 0
+}
 
 /** 물속에서는 다섯 배 느려서, 삽 없이는 자갈 한 칸도 한 숨에 못 캔다 */
 export async function stockShovel(ctx: Ctx) {
