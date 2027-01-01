@@ -111,14 +111,14 @@ function surplus(bot: Bot): Item[] {
   const cooked = count(bot, (n) => COOKED.includes(n))
   const betterSword = items.some((i) => /^(iron|diamond)_sword$/.test(i.name))
   return items.filter((i) =>
-    (i.name === 'stone_sword' && betterSword) ||
+    (i.name === 'stone_sword' && (betterSword || items.some((o) => o !== i && o.name === i.name && (usesLeft(o) > usesLeft(i) || (usesLeft(o) === usesLeft(i) && o.slot < i.slot))))) ||
     (i.name.endsWith('_wool') && beds >= BEDS) ||
     (i.name in COOKABLE && cooked >= ENOUGH_COOKED))
 }
 const ENOUGH_COOKED = 6
 
 /** 빈 칸이 부족하면 잡동사니를 버린다. */
-const FILLER_STACKS = 4
+const FILLER_STACKS = 4, LAST_FILLER_STACKS = 2
 export async function dropJunk(ctx: Ctx, minFree = 4) {
   const { bot } = ctx
   if (bot.inventory.emptySlotCount() >= minFree) return
@@ -141,8 +141,9 @@ export async function dropJunk(ctx: Ctx, minFree = 4) {
     await attempt(ctx.guard(bot.tossStack(item), 5000, `${item.name} 버리기`))
   }
   const fillers = bot.inventory.items().filter((i) => FILLER_BLOCKS.includes(i.name)).sort((a, b) => a.count - b.count)
-  for (const item of fillers.slice(0, -FILLER_STACKS)) {
-    if (bot.inventory.emptySlotCount() >= minFree) return
-    await attempt(ctx.guard(bot.tossStack(item), 5000, `${item.name} 버리기`))
+  // 빈칸이 하나도 없으면 만든 것을 꺼내지 못해 하던 일을 헛돈다. 그때는 두 묶음까지 줄인다
+  for (const keep of [FILLER_STACKS, LAST_FILLER_STACKS]) for (const item of fillers.slice(0, -keep)) {
+    if (bot.inventory.emptySlotCount() >= (keep === FILLER_STACKS ? minFree : 2)) break
+    if (bot.inventory.slots[item.slot] === item) await attempt(ctx.guard(bot.tossStack(item), 5000, `${item.name} 버리기`))
   }
 }
