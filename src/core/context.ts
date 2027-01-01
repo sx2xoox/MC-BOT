@@ -66,6 +66,8 @@ export class Memory implements PlanMemory {
   dragonDead = false
   /** 일부러 잠수하는 동안. 이때까지는 숨과 밤을 잠수가 알아서 챙긴다 */
   divingUntil = 0
+  /** 바다 밑 땅속으로 들어와 있는가. 다시 하늘이 보이면 풀린다 */
+  sunk = false
   salvage = false
   /** 활 재료를 구하기 시작한 때 */
   bowSince?: number

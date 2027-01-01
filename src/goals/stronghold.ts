@@ -12,7 +12,7 @@ import { eat, pickFood } from '../skills/eat.ts'
 import { findPrey, hunt } from '../skills/hunt.ts'
 import { plankFuel, smelt } from '../skills/smelt.ts'
 import { dig, pickup } from '../skills/blocks.ts'
-import { stockPicks } from '../skills/picks.ts'
+import { stockPicks, stockShovel } from '../skills/picks.ts'
 import { count, dropJunk, equip, equipToolFor, find, snapshot } from '../skills/inventory.ts'
 import { fillBucket, findWater } from '../skills/bucket.ts'
 import { diveIn } from '../skills/dive.ts'
@@ -38,6 +38,7 @@ export async function stronghold(ctx: Ctx) {
   if (dropped(bot) && !memory.banned('eyes')) { memory.ban('eyes', 15_000); await collectEyes(ctx) } // 줍다가 끊긴 눈
   await dropJunk(ctx)
   await stockPicks(ctx)
+  if (bot.entity.onGround && !bot.entity.isInWater) await stockShovel(ctx)
   await forage(ctx)
   // 드래곤에게 튕겨 떨어질 때 받아 줄 물이다. 엔드에는 물이 없으니 가는 길에 떠 간다
   if (count(bot, 'bucket') && !count(bot, 'water_bucket') && !memory.banned('refill') && findWater(ctx)) {
@@ -48,10 +49,13 @@ export async function stronghold(ctx: Ctx) {
   if (frames.length) return openPortal(ctx, frames)
   if (!memory.stronghold) memory.stronghold = await triangulate(ctx)
   const target = memory.stronghold
-  if (flat(target, bot.entity.position) > 24) return trek(ctx, target)
+  if (memory.sunk && (reachesSky(bot) || bot.entity.position.y > 55)) memory.sunk = false
+  if (!memory.sunk && flat(target, bot.entity.position) > 24) return trek(ctx, target)
   // 바로 위까지 왔는데 포탈 방이 보이지 않으면 요새 깊이까지 내려가 둘레를 본다
-  if (wet(bot, feet(bot)) && !nearestStandable(bot, 40, (p) => !wet(bot, p))) await diveIn(ctx, target)
-  await tunnelTo(ctx, new Vec3(target.x, 32, target.z), 3)
+  if (wet(bot, feet(bot)) && !nearestStandable(bot, 40, (p) => !wet(bot, p))) {
+    if (!(await diveIn(ctx, target))) throw new SkillFailed('바다 밑으로 들어갈 데가 없음')
+  }
+  await tunnelTo(ctx, new Vec3(target.x, 32, target.z), 3, { maxSteps: 200 })
   memory.stronghold = null
 }
 

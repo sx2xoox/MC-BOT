@@ -2,8 +2,9 @@ import type { Bot } from 'mineflayer'
 import { attempt, type Ctx } from '../core/context.ts'
 import { stoneCount, woodUnits } from '../core/planner.ts'
 import { craft, reclaimStations } from './craft.ts'
-import { count, dropJunk, snapshot, usesLeft, WORN_OUT } from './inventory.ts'
+import { count, dropJunk, find, snapshot, usesLeft, WORN_OUT } from './inventory.ts'
 import { collect, findBlocks } from './gather.ts'
+import { smelt } from './smelt.ts'
 import { dimensionOf, openings } from './world.ts'
 
 /** 바위를 헤쳐 갈 곡괭이가 남아 있는가. 네더에서는 아껴 둘 데가 없으니 철·다이아 곡괭이도 친다 */
@@ -31,9 +32,19 @@ export async function stockPicks(ctx: Ctx) {
   await dropJunk(ctx)
   await stockStems(ctx)
   await stockBlades(ctx)
-  if (hasPick(bot)) return
   const s = snapshot(bot)
+  // 네더에서는 돌을 디딤돌로 다 쓰고 나서야 곡괭이가 부러진다. 돌이 있을 때 미리 하나 더 만들어 둔다
+  const spare = dimensionOf(bot) !== 'the_nether' || stoneCount(s) < 3 || bot.inventory.items().some((i) => i.name === 'stone_pickaxe' && usesLeft(i) > WORN_OUT)
+  if (hasPick(bot) && spare) return
   const n = Math.min(3, Math.floor(stoneCount(s) / 3), woodUnits(s) - (s.items.crafting_table ? 0 : 4))
+  if (n <= 0 && !hasPick(bot) && count(bot, 'iron_ingot') + count(bot, 'raw_iron') >= 3) {
+    picksRetryAt = Date.now() + 60_000
+    await attempt((async () => {
+      if (count(bot, 'iron_ingot') < 3) await smelt(ctx, 'raw_iron', 3 - count(bot, 'iron_ingot'))
+      await craft(ctx, 'iron_pickaxe')
+    })())
+    return reclaimStations(ctx)
+  }
   if (n <= 0) return
   picksRetryAt = Date.now() + 60_000
   // 다이아 곡괭이 하나가 돌 곡괭이 열두 개만큼 간다
@@ -42,6 +53,16 @@ export async function stockPicks(ctx: Ctx) {
   await reclaimStations(ctx)
 }
 let picksRetryAt = 0
+
+/** 물속에서는 다섯 배 느려서, 삽 없이는 자갈 한 칸도 한 숨에 못 캔다 */
+export async function stockShovel(ctx: Ctx) {
+  const { bot } = ctx
+  if (find(bot, (n) => n.endsWith('_shovel')) || !stoneCount(snapshot(bot)) || Date.now() < shovelRetryAt) return
+  shovelRetryAt = Date.now() + 60_000
+  await attempt(craft(ctx, 'stone_shovel'))
+  await reclaimStations(ctx)
+}
+let shovelRetryAt = 0
 
 /** 네더에서 나무가 떨어져 가면 숲의 줄기를 몇 개 캔다. 자루가 없으면 바위가 아무리 많아도 곡괭이도 검도 못 만든다 */
 const STEMS = 4

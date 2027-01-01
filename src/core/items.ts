@@ -58,6 +58,6 @@ export const JUNK_KEEP: Record<string, number> = {
   clay_ball: 0, raw_copper: 0, redstone: 0, lapis_lazuli: 0, copper_ingot: 0, raw_gold: 0, rabbit_hide: 0, moss_block: 0, sandstone: 0, short_grass: 0, stick: 32,
 }
 
-const USEFUL = /_(pickaxe|sword|axe|helmet|chestplate|leggings|boots|log|stem|planks|wool|bed)$|^(bow|arrow|shield|shears|string|feather|flint|gravel|flint_and_steel|stick|crafting_table|furnace|coal|charcoal|raw_iron|iron_ingot|raw_gold|gold_ingot|diamond|obsidian|ender_pearl|ender_eye|blaze_rod|blaze_powder|bread)$|bucket$/
+const USEFUL = /_(pickaxe|sword|axe|shovel|helmet|chestplate|leggings|boots|log|stem|planks|wool|bed)$|^(bow|arrow|shield|shears|string|feather|flint|gravel|flint_and_steel|stick|crafting_table|furnace|coal|charcoal|raw_iron|iron_ingot|raw_gold|gold_ingot|diamond|obsidian|ender_pearl|ender_eye|blaze_rod|blaze_powder|bread)$|bucket$/
 /** 어느 단계에서든 쓸 데가 있는 것인가 */
 export const isUseful = (n: string) => USEFUL.test(n) || n in COOKABLE || COOKED.includes(n) || FILLER_BLOCKS.includes(n)

@@ -29,7 +29,7 @@ const rods = (ctx: Ctx) => count(ctx.bot, 'blaze_rod')
 /** 네더 요새를 찾아 스포너 곁에서 블레이즈를 잡아 막대를 모은다. 싸움 자체는 적 대응 인터럽트가 맡는다. */
 export async function blazeRods(ctx: Ctx) {
   await armorUp(ctx)
-  const spawner = findBlocks(ctx, ['spawner'], SIGHT)[0]
+  const spawner = findBlocks(ctx, ['spawner'], SIGHT, (p) => ofFortress(bot, p))[0]
   if (spawner) return farm(ctx, spawner)
   const bricks = findBlocks(ctx, ['nether_bricks'], SIGHT, undefined, 2000)
   if (bricks.length) return searchFortress(ctx, bricks)
@@ -91,6 +91,9 @@ export async function travel(ctx: Ctx, to?: Vec3, want = ['nether_bricks']) {
   }
 }
 let side: 1 | -1 = 1
+
+/** 보루에도 마그마 큐브 스포너가 있다. 블레이즈 스포너는 네더 벽돌 단 위에 놓인다 */
+const ofFortress = (bot: Bot, p: Vec3) => [-3, -2, -1, 0].flatMap((y) => [-2, -1, 0, 1, 2].flatMap((x) => [-2, -1, 0, 1, 2].map((z) => p.offset(x, y, z)))).filter((q) => at(bot, q)?.name === 'nether_bricks').length >= 4
 
 /** 지나가며 본 뒤틀린 숲. 막대를 모은 뒤 엔더맨을 잡으러 돌아올 곳이다 */
 function noteForest(ctx: Ctx) {
