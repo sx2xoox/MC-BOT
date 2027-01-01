@@ -43,7 +43,8 @@ export const safeToOpen = (ctx: Ctx, p: Vec3) => {
   return !!b && !isLiquid(b) && !touchesLava(ctx.bot, p) && (isAir(b) || !touchesLiquid(ctx.bot, p))
 }
 
-const CLICKABLE = /crafting_table|furnace|smoker|chest|barrel|door|_bed$|anvil|table|button|lever|gate/
+/** 누르면 열리는 블록. 여기에 대고는 다른 블록을 놓지 못한다 */
+export const CLICKABLE = /crafting_table|furnace|smoker|chest|barrel|door|_bed$|anvil|table|button|lever|gate/
 
 const supportFace = (ctx: Ctx, pos: Vec3) =>
   FACES.find((f) => { const b = at(ctx.bot, pos.plus(f)); return isSolid(b) && !CLICKABLE.test(b!.name) })

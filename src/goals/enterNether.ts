@@ -1,6 +1,6 @@
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { dig, placeAt, placeFiller, safeToOpen } from '../skills/blocks.ts'
+import { CLICKABLE, dig, placeAt, placeFiller, safeToOpen } from '../skills/blocks.ts'
 import { equip, find } from '../skills/inventory.ts'
 import { goals, goTo, stepTo } from '../skills/move.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
@@ -99,7 +99,7 @@ async function build(ctx: Ctx, site: Site) {
   for (let depth = 2; depth >= 0; depth--) for (let up = 0; up < 5; up++) for (let across = 0; across < 4; across++) {
     const p = cell(site, across, up, depth)
     const b = at(bot, p)
-    if (frame.has(String(p)) && (b?.name === 'obsidian' || (isSolid(b) && !plan.find((f) => f.pos.equals(p))!.obsidian))) continue
+    if (frame.has(String(p)) && (b?.name === 'obsidian' || (isSolid(b) && !CLICKABLE.test(b!.name) && !plan.find((f) => f.pos.equals(p))!.obsidian))) continue
     if (!isPassable(b)) await dig(ctx, p)
     if (up === 0 && !isSolid(at(bot, p.offset(0, -1, 0)))) await attempt(placeFiller(ctx, p.offset(0, -1, 0)))
   }
