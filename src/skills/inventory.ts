@@ -2,7 +2,7 @@ import type { Item } from 'prismarine-item'
 import type { Block } from 'prismarine-block'
 import type { Bot } from 'mineflayer'
 import { attempt, type Ctx } from '../core/context.ts'
-import { ARMOR_PIECES, armorTier, COOKABLE, COOKED, FILLER_BLOCKS, isUseful, JUNK_KEEP, toolTier } from '../core/items.ts'
+import { ARMOR_PIECES, armorTier, COOKABLE, COOKED, FILLER_BLOCKS, isUseful, JUNK_KEEP, STONE_MATERIALS, toolTier } from '../core/items.ts'
 import { BEDS, type Route, type Snapshot } from '../core/planner.ts'
 import { isCatching } from './landing.ts'
 import { dimensionOf, isNight } from './world.ts'
@@ -118,7 +118,7 @@ function surplus(bot: Bot): Item[] {
 const ENOUGH_COOKED = 6
 
 /** 빈 칸이 부족하면 잡동사니를 버린다. */
-const FILLER_STACKS = 4, LAST_FILLER_STACKS = 2
+const FILLER_STACKS = 3, LAST_FILLER_STACKS = 1
 export async function dropJunk(ctx: Ctx, minFree = 4) {
   const { bot } = ctx
   if (bot.inventory.emptySlotCount() >= minFree) return
@@ -140,7 +140,9 @@ export async function dropJunk(ctx: Ctx, minFree = 4) {
     if (bot.inventory.emptySlotCount() >= minFree) return
     await attempt(ctx.guard(bot.tossStack(item), 5000, `${item.name} 버리기`))
   }
-  const fillers = bot.inventory.items().filter((i) => FILLER_BLOCKS.includes(i.name)).sort((a, b) => a.count - b.count)
+  // 네더에는 곡괭이를 만들 돌이 거의 없다. 들고 간 돌을 작은 묶음이라고 버리면 나중에 맨손으로 네더랙을 파게 된다
+  const stones = bot.inventory.items().filter((i) => STONE_MATERIALS.includes(i.name)).sort((a, b) => b.count - a.count).slice(0, 2)
+  const fillers = bot.inventory.items().filter((i) => FILLER_BLOCKS.includes(i.name) && !stones.includes(i)).sort((a, b) => a.count - b.count)
   // 빈칸이 하나도 없으면 만든 것을 꺼내지 못해 하던 일을 헛돈다. 그때는 두 묶음까지 줄인다
   for (const keep of [FILLER_STACKS, LAST_FILLER_STACKS]) for (const item of fillers.slice(0, -keep)) {
     if (bot.inventory.emptySlotCount() >= (keep === FILLER_STACKS ? minFree : 2)) break
