@@ -1,6 +1,6 @@
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { dig, findStationSpot, pickup, placeAt } from '../skills/blocks.ts'
+import { dig, findStationSpot, inReach, pickup, placeAt } from '../skills/blocks.ts'
 import { fillBucket, findWater } from '../skills/bucket.ts'
 import { craft, reclaimStations } from '../skills/craft.ts'
 import { approachOre, findBlocks } from '../skills/gather.ts'
@@ -23,6 +23,7 @@ export async function netherKit(ctx: Ctx) {
   if (!count(bot, 'water_bucket')) await seek(ctx, '물', () => !!findWater(ctx), () => fillBucket(ctx), () => goToKnownWater(ctx), true)
 }
 
+const SPARE_GRAVEL = 4
 /** 자갈 하나를 놓고 캐기를 되풀이한다. 캘 때마다 10% 확률로 부싯돌이 나온다. */
 export async function getFlint(ctx: Ctx, n = 1) {
   const { bot, memory } = ctx
@@ -33,6 +34,8 @@ export async function getFlint(ctx: Ctx, n = 1) {
     if (!gravel) return false
     if (!(await approachOre(ctx, gravel, isNight(bot)))) { memory.ban(gravel); return false }
     await dig(ctx, gravel)
+    // 부싯돌이 나오면 자갈은 사라진다. 나중에 화살 만들 몫까지 바로 옆의 것을 몇 개 더 챙긴다
+    for (const p of findBlocks(ctx, ['gravel'], 5, (q) => exposed(bot, q) && inReach(ctx, q)).slice(0, SPARE_GRAVEL)) await attempt(dig(ctx, p))
     await pickup(ctx, 5, (n) => n === 'gravel' || n === 'flint', 5000)
     return count(bot, 'gravel') + count(bot, 'flint') > 0
   })

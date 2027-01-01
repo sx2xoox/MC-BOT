@@ -2,7 +2,7 @@ import type { Item } from 'prismarine-item'
 import type { Block } from 'prismarine-block'
 import type { Bot } from 'mineflayer'
 import { attempt, type Ctx } from '../core/context.ts'
-import { ARMOR_PIECES, armorTier, FILLER_BLOCKS, JUNK_KEEP, toolTier } from '../core/items.ts'
+import { ARMOR_PIECES, armorTier, FILLER_BLOCKS, isUseful, JUNK_KEEP, toolTier } from '../core/items.ts'
 import type { Route, Snapshot } from '../core/planner.ts'
 import { dimensionOf, isNight } from './world.ts'
 
@@ -106,6 +106,11 @@ export async function dropJunk(ctx: Ctx, minFree = 4) {
     const extra = count(bot, name) - keep
     const item = find(bot, name)
     if (extra > 0 && item) await attempt(ctx.guard(bot.toss(item.type, null, extra), 5000, `${name} 버리기`))
+    if (bot.inventory.emptySlotCount() >= minFree + 4) return
+  }
+  // 가방이 꽉 차면 제작도 줍기도 안 된다. 이름을 미리 적어 두지 못한 잡동사니는 쓸 데가 정해진 것만 남기고 버린다
+  for (const item of bot.inventory.items().filter((i) => !isUseful(i.name))) {
+    await attempt(ctx.guard(bot.tossStack(item), 5000, `${item.name} 버리기`))
     if (bot.inventory.emptySlotCount() >= minFree + 4) return
   }
 }

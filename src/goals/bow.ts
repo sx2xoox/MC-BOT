@@ -1,11 +1,13 @@
 import type { Entity } from 'prismarine-entity'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { ARROWS } from '../core/planner.ts'
+import { pickup } from '../skills/blocks.ts'
 import { craft, ensureSticks, reclaimStations } from '../skills/craft.ts'
 import { hunt } from '../skills/hunt.ts'
 import { count, dropJunk } from '../skills/inventory.ts'
 import { explore } from '../skills/move.ts'
 import { stockPicks } from '../skills/picks.ts'
+import { isNight } from '../skills/world.ts'
 import { getFlint } from './netherKit.ts'
 import { ensureSurface } from './surface.ts'
 
@@ -28,6 +30,7 @@ export async function bow(ctx: Ctx) {
   }
   await dropJunk(ctx)
   await stockPicks(ctx)
+  await pickup(ctx, 12, DROPS, 6000) // 덤벼 온 스켈레톤과 거미를 잡고 떨어진 것도 줍는다
   const ready = Math.min(batches(), have('flint'), have('feather'))
   if (!have('bow') && have('string') >= 3) { await ensureSticks(ctx, 3); await craft(ctx, 'bow') }
   for (let n = 0; n < ready; n++) { await ensureSticks(ctx, 1); await craft(ctx, 'arrow') }
@@ -42,7 +45,8 @@ export async function bow(ctx: Ctx) {
   const prey = nearest(ctx, wanted)
   if (prey) { if (!(await attempt(hunt(ctx, prey, DROPS)))) memory.ban(`prey${prey.id}`, 120_000); return }
   // 거미가 있어야 활이 되므로 활부터 구한 다음에 부싯돌을 캔다
-  if (have('bow') && have('flint') < batches() && await attempt(getFlint(ctx, batches()))) return
+  // 밤에는 자갈을 찾아 굴을 파느니 나와 있는 스켈레톤을 잡는 편이 빠르다
+  if (have('bow') && have('flint') < batches() && (have('gravel') || !isNight(bot)) && await attempt(getFlint(ctx, batches()))) return
   await ensureSurface(ctx)
   if (!(await attempt(explore(ctx)))) throw new SkillFailed('활 재료를 찾지 못함')
 }
