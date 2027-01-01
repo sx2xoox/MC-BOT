@@ -7,11 +7,12 @@ import { craft, ensureSticks, reclaimStations, uninterrupted } from '../skills/c
 import { findPrey, hunt } from '../skills/hunt.ts'
 import { mend } from '../skills/clicks.ts'
 import { count, dropJunk, hasBow, snapshot } from '../skills/inventory.ts'
-import { explore, leaveIsle } from '../skills/move.ts'
+import { leaveIsle } from '../skills/move.ts'
 import { stockPicks } from '../skills/picks.ts'
 import { isNight } from '../skills/world.ts'
 import { getWood } from './getWood.ts'
 import { getFlint } from './netherKit.ts'
+import { wander } from './stronghold.ts'
 import { ensureSurface } from './surface.ts'
 
 /** 엔드 수정을 쏠 활과 화살. 모자라면 남은 수정은 기둥을 타고 올라가 칼로 깨면 되므로 오래 매달리지 않는다. */
@@ -59,7 +60,7 @@ export async function bow(ctx: Ctx) {
   if (hasBow(bot) && have('flint') < batches() && (have('gravel') || !isNight(bot)) && await attempt(getFlint(ctx, batches()))) return
   await ensureSurface(ctx)
   if (await leaveIsle(ctx)) return
-  if (!(await attempt(explore(ctx)))) throw new SkillFailed('활 재료를 찾지 못함')
+  if (!(await attempt(wander(ctx)))) throw new SkillFailed('활 재료를 찾지 못함')
 }
 
 function nearest({ bot, memory }: Ctx, names: string[]): Entity | undefined {

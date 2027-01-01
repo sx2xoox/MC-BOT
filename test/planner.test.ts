@@ -105,13 +105,13 @@ test('스피드런: 최소 철 장비 → 준비물 → 다이아 곡괭이 → 
   assert.equal(nextStage(run({ blaze_rod: 1, blaze_powder: 2, ender_eye: 10, ender_pearl: 3 }, [], { dimension: 'the_nether' }), m), 'LEAVE_NETHER')
   // 침대와 활은 네더를 나온 뒤에. 낮에는 양부터, 밤에는 거미와 스켈레톤부터 찾는다
   // 먹을 것 없이 네더를 나왔으면 그것부터 구한다
-  assert.equal(nextStage(run({ blaze_rod: 7, ender_pearl: 13 }), m), 'GET_FOOD')
-  assert.equal(nextStage(run({ blaze_rod: 7, ender_pearl: 13 }), m, new Set(['GET_FOOD'])), 'BEDS')
-  assert.equal(nextStage(run({ beef: 1, blaze_rod: 7, ender_pearl: 13 }), m), 'BEDS')
-  assert.equal(nextStage(run({ beef: 1, blaze_rod: 7, ender_pearl: 13 }, [], { night: true }), m), 'BOW')
-  assert.equal(nextStage(run({ beef: 1, blaze_rod: 7, ender_pearl: 13, white_bed: 6 }), m), 'BOW')
-  assert.equal(nextStage(run({ beef: 1, blaze_rod: 7, ender_pearl: 13, white_bed: 6, bow: 1, arrow: 12 }), m), 'STRONGHOLD')
-  assert.equal(nextStage(run({ beef: 1, blaze_rod: 7, ender_pearl: 13 }), m, new Set(['BEDS', 'BOW'])), 'STRONGHOLD')
+  assert.equal(nextStage(run({ blaze_rod: 7, ender_pearl: 14 }), m), 'GET_FOOD')
+  assert.equal(nextStage(run({ blaze_rod: 7, ender_pearl: 14 }), m, new Set(['GET_FOOD'])), 'BEDS')
+  assert.equal(nextStage(run({ beef: 1, blaze_rod: 7, ender_pearl: 14 }), m), 'BEDS')
+  assert.equal(nextStage(run({ beef: 1, blaze_rod: 7, ender_pearl: 14 }, [], { night: true }), m), 'BOW')
+  assert.equal(nextStage(run({ beef: 1, blaze_rod: 7, ender_pearl: 14, white_bed: 6 }), m), 'BOW')
+  assert.equal(nextStage(run({ beef: 1, blaze_rod: 7, ender_pearl: 14, white_bed: 6, bow: 1, arrow: 12 }), m), 'STRONGHOLD')
+  assert.equal(nextStage(run({ beef: 1, blaze_rod: 7, ender_pearl: 14 }), m, new Set(['BEDS', 'BOW'])), 'STRONGHOLD')
   // 눈을 던지거나 끼우느라 줄어도 진주를 다시 모으러 가지 않는다
   assert.equal(nextStage(run({ beef: 1, blaze_powder: 1, ender_eye: 4 }), { ...m, eyesUsed: true }, new Set(['BEDS', 'BOW'])), 'STRONGHOLD')
   assert.equal(nextStage(run({}, [], { dimension: 'the_end' }), { ...m, eyesUsed: true }), 'DRAGON')

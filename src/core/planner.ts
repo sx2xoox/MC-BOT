@@ -35,6 +35,7 @@ export interface PlanMemory {
   eyesUsed?: boolean
   /** 방금 나온 포탈의 흑요석을 아직 캐지 않았는가 */
   salvage?: boolean
+  bedsReady?: boolean
   /** 드래곤을 잡았는가 */
   dragonDead?: boolean
   /** 흑요석을 만들려고 물을 부어 둔 상태인가 */
@@ -66,10 +67,11 @@ export const PORTAL_OBSIDIAN = 10
 export const EXIT_OBSIDIAN = PORTAL_OBSIDIAN + 4
 /** 막대 하나가 눈 두 개. 포탈 틀 12칸에 던져서 방향을 찾을 몫 두 개를 더한다 */
 export const BLAZE_RODS = 7
-/** 엔드 포탈 틀 12칸 몫에 던지다 깨질 하나 */
-export const PEARLS = 13
+/** 엔드 포탈 틀 12칸 몫에 던지다 깨지거나 놓칠 둘. 모자라면 네더까지 되돌아가야 한다 */
+export const PEARLS = 14
 /** 드래곤이 한 번 앉을 때 둘에서 셋을 터뜨린다 */
 export const BEDS = 6
+const BEDS_LEFT = 4
 /** 만들어 둔 침대와 같은 색 양털 셋씩 */
 export const bedCount = (s: Snapshot) => Object.entries(s.items).reduce((n, [name, c]) => n + (isBed(name) ? c : name.endsWith('_wool') ? Math.floor(c / 3) : 0), 0)
 export const pearlCount = (s: Snapshot) => (s.items.ender_pearl ?? 0) + (s.items.ender_eye ?? 0)
@@ -212,7 +214,8 @@ export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
     case 'DIAMOND_ARMOR': return missingDiamond(s).length === 0
     case 'OBSIDIAN': return obsidianReady(s, m)
     // 엔드에서 쓸 것은 네더를 나와 요새로 가는 길에 구한다
-    case 'BEDS': return !eyesReady(s, m) || count(s, isBed) >= BEDS
+    // 한 번 갖춘 뒤에는 자다가 하나 잃었다고 양을 찾아 되돌아가지 않는다
+    case 'BEDS': return !eyesReady(s, m) || count(s, isBed) >= (m.bedsReady ? BEDS_LEFT : BEDS)
     case 'BOW': return !eyesReady(s, m) || armed(s)
     case 'ENTER_NETHER': return s.dimension === 'the_nether'
     case 'SALVAGE': return !m.salvage || (s.items.obsidian ?? 0) >= EXIT_OBSIDIAN

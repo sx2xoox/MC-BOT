@@ -5,9 +5,10 @@ import { pickup } from '../skills/blocks.ts'
 import { craft, reclaimStations } from '../skills/craft.ts'
 import { hunt } from '../skills/hunt.ts'
 import { count, dropJunk, equip, find, snapshot } from '../skills/inventory.ts'
-import { distance, explore, goNear, leaveIsle } from '../skills/move.ts'
+import { distance, goNear, leaveIsle } from '../skills/move.ts'
 import { smelt } from '../skills/smelt.ts'
 import { getWood } from './getWood.ts'
+import { wander } from './stronghold.ts'
 import { ensureSurface } from './surface.ts'
 
 const COLORS = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black']
@@ -29,7 +30,7 @@ export async function beds(ctx: Ctx) {
   for (let explored = 0; !enough() && explored < MAX_EXPLORE;) {
     await dropJunk(ctx)
     const sheep = findSheep(ctx)
-    if (!sheep) { if (!(await leaveIsle(ctx))) await explore(ctx); explored++; continue }
+    if (!sheep) { if (!(await leaveIsle(ctx))) await wander(ctx); explored++; continue }
     if (!(await attempt(find(bot, 'shears') ? shear(ctx, sheep) : hunt(ctx, sheep)))) memory.ban(`prey${sheep.id}`, 120_000)
   }
   // 양털만 모이고 나무가 없으면 침대가 되지 않아 이 단계를 헛돈다
@@ -38,6 +39,7 @@ export async function beds(ctx: Ctx) {
   await sew(ctx)
   const have = count(bot, (n) => n.endsWith('_bed'))
   log.event('beds', { have }, `침대 ${have}개`)
+  if (have >= BEDS) memory.bedsReady = true
   if (have < BEDS) memory.deferred.set('BEDS', Date.now() + 60 * 60_000)
 }
 

@@ -70,6 +70,7 @@ export class Memory implements PlanMemory {
   /** 활 재료를 구하기 시작한 때 */
   bowSince?: number
   bedsSince?: number
+  bedsReady = false
   salvageFrom?: Vec3
   salvageTries = 0
   /** 눈을 던지거나 틀에 끼우기 시작했다. 그때부터는 진주가 줄어도 진주 단계로 돌아가지 않는다 */

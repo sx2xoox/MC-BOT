@@ -35,6 +35,7 @@ const LEG = 14
 export async function stronghold(ctx: Ctx) {
   const { bot, memory } = ctx
   await makeEyes(ctx)
+  if (dropped(bot) && !memory.banned('eyes')) { memory.ban('eyes', 15_000); await collectEyes(ctx) } // 줍다가 끊긴 눈
   await dropJunk(ctx)
   await stockPicks(ctx)
   await forage(ctx)
@@ -112,8 +113,9 @@ async function makeEyes(ctx: Ctx) {
 /** 첫 번째로 던진 방향. 옆으로 비키다 적을 만나 끊겨도 눈을 다시 던지지 않게 기억해 둔다 */
 let first: Ray | null = null
 async function triangulate(ctx: Ctx): Promise<Vec3> {
-  const { bot, log } = ctx
+  const { bot, memory, log } = ctx
   const a = first ??= await throwEye(ctx)
+  await collectEyes(ctx)
   const n = Math.hypot(a.dx, a.dz)
   /** 첫 방향의 직선에서 옆으로 벗어난 거리 */
   const aside = () => Math.abs((bot.entity.position.x - a.x) * a.dz - (bot.entity.position.z - a.z) * a.dx) / n
@@ -128,6 +130,8 @@ async function triangulate(ctx: Ctx): Promise<Vec3> {
   first = null
   if (!hit) { first = b; throw new SkillFailed('던진 두 눈의 방향이 만나지 않음') }
   const found = new Vec3(hit.x, 32, hit.z)
+  memory.stronghold = found // 눈을 줍다 끊겨도 잊지 않는다
+  await collectEyes(ctx)
   log.event('stronghold', { pos: found }, `엔더 요새 @ (${hit.x}, ${hit.z}), ${Math.round(flat(found, bot.entity.position))}칸 앞`)
   return found
 }
@@ -165,23 +169,48 @@ async function cast(ctx: Ctx): Promise<Ray> {
     throw new SkillFailed('눈이 나아가지 않음: 바로 밑이 요새')
   }
   if (process.env.DEBUG_BOT) console.debug(`  · 눈 ${from} → ${last}`)
-  // 다섯에 넷은 깨지지 않고 떨어진다. 진주 하나 더 구하는 데 1분이 걸리므로 줍고 간다
-  const direction = { x: from.x, z: from.z, dx: last.x - from.x, dz: last.z - from.z }
-  if (bot.entity.isInWater) return direction
-  for (let t = 0; t < 120 && bot.entities[eye.id]; t++) { ctx.progress(); await ctx.sleep(25) }
+  return { x: from.x, z: from.z, dx: last.x - from.x, dz: last.z - from.z }
+}
+
+/** 던진 눈은 다섯에 넷이 깨지지 않고 떨어진다. 하나라도 모자라면 포탈을 열지 못하므로 줍고 간다 */
+async function collectEyes(ctx: Ctx) {
+  const { bot } = ctx
+  if (bot.entity.isInWater) return
+  const flying = () => Object.values(bot.entities).some((e) => /^(eye_of_ender|ender_eye)/.test(e.name ?? ''))
+  for (let t = 0; t < 120 && flying(); t++) { ctx.progress(); await ctx.sleep(25) }
   await ctx.sleep(500)
-  await attempt(pickup(ctx, 24, (n) => n === 'ender_eye', 10_000))
-  return direction
+  await attempt(pickup(ctx, 24, isEye, 10_000))
+}
+const isEye = (n: string) => n === 'ender_eye'
+const dropped = (bot: Ctx['bot']) => Object.values(bot.entities).some((e) => e.name === 'item' && e.position.distanceTo(bot.entity.position) < 24 && isEye(e.getDroppedItem()?.name ?? ''))
+
+/** 이보다 가까우면 지나쳐 가지 않게 둘레를 찾아다닌다 */
+const AROUND = 120
+/** 침대와 활 재료를 찾아다닐 때 쓴다. 아무 데로나 가면 요새에서 수천 칸씩 멀어지므로, 요새 쪽을 먼저 재고 그리로 가며 찾는다 */
+export async function wander(ctx: Ctx) {
+  const { bot, memory } = ctx
+  if (!memory.stronghold && !memory.banned('locate')) {
+    memory.ban('locate', 120_000)
+    await ensureSurface(ctx)
+    await attempt((async () => { await makeEyes(ctx); memory.stronghold = await triangulate(ctx) })())
+  }
+  const target = memory.stronghold
+  const from = bot.entity.position.clone()
+  if (target && flat(target, from) > AROUND) {
+    await trek(ctx, target, 10_000)
+    if (flat(from, bot.entity.position) > 8) return
+  }
+  await explore(ctx)
 }
 
 /** 지상을 걸어 target 위까지 간다. 막히면 비켜 가고, 그래도 안 되면 파고 간다. */
-async function trek(ctx: Ctx, target: Vec3) {
+async function trek(ctx: Ctx, target: Vec3, maxMs = 20_000) {
   const { bot } = ctx
   const way = target.minus(bot.entity.position)
   ctx.memory.mineHeading = DIRS.reduce((best, v, i) => (v.dot(way) > DIRS[best].dot(way) ? i : best), 0)
   await ensureSurface(ctx) // 나온 포탈이 깊은 동굴 속이면 길찾기가 동굴을 헤맨다
   await attempt(bedsOnTheWay(ctx))
-  if (await runStraight(ctx, target) > 6) return
+  if (await runStraight(ctx, target, maxMs) > 6) return
   const from = bot.entity.position.clone()
   const left = flat(target, from), ahead = Math.atan2(target.z - from.z, target.x - from.x)
   for (const turn of [0, 0.7, -0.7]) {
