@@ -10,7 +10,7 @@ import { brushOff } from '../skills/combat.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { findPrey, hunt } from '../skills/hunt.ts'
 import { smelt } from '../skills/smelt.ts'
-import { dig } from '../skills/blocks.ts'
+import { dig, pickup } from '../skills/blocks.ts'
 import { stockPicks } from '../skills/picks.ts'
 import { count, dropJunk, equip, equipToolFor, find, snapshot } from '../skills/inventory.ts'
 import { goals, goTo, nearestStandable } from '../skills/move.ts'
@@ -102,7 +102,12 @@ async function throwEye(ctx: Ctx): Promise<Ray> {
   for (let t = 0; t < 120 && bot.entities[eye.id]; t++) { last = eye.position.clone(); ctx.progress(); if (flat(from, last) > 9) break; await ctx.sleep(25) }
   if (flat(from, last) < 2) throw new SkillFailed('눈이 나아가지 않음')
   if (process.env.DEBUG_BOT) console.debug(`  · 눈 ${from} → ${last}`)
-  return { x: from.x, z: from.z, dx: last.x - from.x, dz: last.z - from.z }
+  // 다섯에 넷은 깨지지 않고 떨어진다. 진주 하나 더 구하는 데 1분이 걸리므로 줍고 간다
+  const direction = { x: from.x, z: from.z, dx: last.x - from.x, dz: last.z - from.z }
+  for (let t = 0; t < 120 && bot.entities[eye.id]; t++) { ctx.progress(); await ctx.sleep(25) }
+  await ctx.sleep(500)
+  await attempt(pickup(ctx, 24, (n) => n === 'ender_eye', 10_000))
+  return direction
 }
 
 /** 지상을 걸어 target 위까지 간다. 막히면 비켜 가고, 그래도 안 되면 파고 간다. */

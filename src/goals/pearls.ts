@@ -11,7 +11,7 @@ import { count, equipWeapon, fillerCount, hasShield, snapshot } from '../skills/
 import { centerOn, goals, goTo, nearestStandable, stepTo } from '../skills/move.ts'
 import { stockPicks } from '../skills/picks.ts'
 import { routeTo } from '../skills/route.ts'
-import { DIRS, at, clearLine, feet, isPassable, isSolid } from '../skills/world.ts'
+import { DIRS, at, clearLine, feet, isEnclosed, isPassable, isSolid } from '../skills/world.ts'
 import { ROUTE_RANGE, SIGHT, stockUp, travel } from './blazeRods.ts'
 
 const FLOOR = 'warped_nylium'
@@ -52,7 +52,8 @@ let arrived = false
 const aloft = (bot: Bot) => !!top?.equals(feet(bot))
 /** 지금 이 자리에 발판을 쌓아 싸울 수 있는가 */
 export const canPerch = ({ bot, memory }: Ctx) => nextStage(snapshot(bot), memory) === 'PEARLS' && bot.health >= 9 && fillerCount(bot) >= 14 && underSky(bot)
-const underSky = (bot: Bot) => [2, 3, 4, 5, 6].every((y) => isPassable(at(bot, feet(bot).offset(0, y, 0))))
+/** 숨어 있는 중이면 머리 위 한 칸은 제가 덮은 지붕이다 */
+const underSky = (bot: Bot) => (isEnclosed(bot) ? [3, 4, 5, 6] : [2, 3, 4, 5, 6]).every((y) => isPassable(at(bot, feet(bot).offset(0, y, 0))))
 async function settle(ctx: Ctx, spot: Vec3) {
   const { bot, memory } = ctx
   if (!arrived || flat(spot, bot.entity.position) > 16) {
@@ -133,7 +134,7 @@ const RIM = [...DIRS, ...DIRS.map((d, i) => d.plus(DIRS[(i + 1) % 4]))]
 async function climb(ctx: Ctx) {
   const { bot } = ctx
   const old = top
-  if (old && flat(old, feet(bot)) < 12 && isSolid(at(bot, old.offset(0, -1, 0)))) {
+  if (old && !isEnclosed(bot) && flat(old, feet(bot)) < 12 && isSolid(at(bot, old.offset(0, -1, 0)))) {
     const hole = DIRS.map((d) => old.plus(d)).find((p) => !isSolid(at(bot, p.offset(0, -1, 0))) && !isSolid(at(bot, p.offset(0, -2, 0))))
     const foot = hole?.offset(0, -HEIGHT, 0)
     if (foot && (feet(bot).equals(foot) || await attempt(goTo(ctx, new goals.GoalBlock(foot.x, foot.y, foot.z), 6000, 'combat')))) {
