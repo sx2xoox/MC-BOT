@@ -260,7 +260,10 @@ async function lure(ctx: Ctx, cell: Vec3) {
       for (const e of men) if (!enraged(e)) angrySince.delete(e.id); else if (!angrySince.has(e.id)) angrySince.set(e.id, Date.now())
       // 발판 밑에 와 있는 놈은 아무리 오래 버텨도 곁에 있는 것이다. 그때 내려가면 둘러싸여 죽는다
       const under = (e: Entity) => flat(e.position, bot.entity.position) < 9 && Math.abs(e.position.y - bot.entity.position.y) < (Date.now() - angrySince.get(e.id)! < STUCK_BELOW_MS ? 6 : 4.5)
-      const angry = men.some((e) => enraged(e) && (under(e) || (e.position.distanceTo(bot.entity.position) < 24 && Date.now() - angrySince.get(e.id)! < COMING_MS)))
+      // 홀로 남아 20초 넘게 다가오지도 못하면 내려가 상대하는 편이 낫다. 방패가 있으면 하나는 막아 낸다
+      const fury = men.filter((e) => enraged(e) && e.position.distanceTo(bot.entity.position) < 16)
+      const lone = fury.length === 1 && bot.health >= 17 && hasShield(bot) && Date.now() - angrySince.get(fury[0].id)! > STUCK_BELOW_MS
+      const angry = !lone && men.some((e) => enraged(e) && (under(e) || (e.position.distanceTo(bot.entity.position) < 24 && Date.now() - angrySince.get(e.id)! < COMING_MS)))
       const drop = Object.values(bot.entities).find((e) => e.name === 'item' && !memory.banned(`drop${e.id}`) && e.position.distanceTo(bot.entity.position) < 7 && isPearl(e.getDroppedItem()?.name ?? ''))
       if (drop && !angry) {
         await descend(ctx, drop.position)
@@ -299,6 +302,6 @@ async function lure(ctx: Ctx, cell: Vec3) {
   if (have() === from) memory.dryLures = memory.dryLures + 1
   else memory.dryLures = 0
   // 화난 놈들이 밑에서 기다리는데 내려가면 둘러싸여 몇 초 만에 죽는다
-  const waiting = Object.values(bot.entities).some((e) => enraged(e) && flat(e.position, bot.entity.position) < 9 && Math.abs(e.position.y - bot.entity.position.y) < 4.5)
+  const waiting = Object.values(bot.entities).filter((e) => enraged(e) && flat(e.position, bot.entity.position) < 9 && Math.abs(e.position.y - bot.entity.position.y) < 4.5).length > 1
   if (memory.dryLures >= (waiting ? 4 : 2)) { memory.dryLures = 0; moveOn(memory, cell) }
 }
