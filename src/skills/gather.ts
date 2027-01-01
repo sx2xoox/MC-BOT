@@ -20,10 +20,14 @@ export function findBlocks(ctx: Ctx, names: string[], radius: number, accept: (p
     .sort((a, b) => a.distanceTo(origin) - b.distanceTo(origin))
 }
 
+/** 하나를 캐는 데 이보다 오래 걸렸으면 길이 막힌 것이다 */
+const STALLED_MS = 8000
+
 /** 지상 블록 하나를 collectblock으로 캐고 줍는다. */
 export async function collect(ctx: Ctx, pos: Vec3, timeoutMs = 25_000) {
   const block = at(ctx.bot, pos)
   if (!block) throw new SkillFailed('블록이 로드되지 않음')
+  const began = Date.now()
   try {
     // 손이 닿으면 제자리에서 캔다. collectblock은 옆에 두고도 물속으로 돌아가는 길을 고르곤 한다
     if (inReach(ctx, pos) && exposed(ctx.bot, pos) && standable(ctx.bot, feet(ctx.bot))) {
@@ -35,7 +39,8 @@ export async function collect(ctx: Ctx, pos: Vec3, timeoutMs = 25_000) {
     ctx.bot.pathfinder.thinkTimeout = 2000
     await ctx.guard(ctx.bot.collectBlock.collect(block), timeoutMs, `${block.name} 채집`)
   } catch (err) {
-    if (err instanceof SkillFailed) ctx.memory.ban(pos)
+    // 가다가 끼여 끊긴 것은 실패로 잡히지 않는다. 내버려 두면 같은 것을 또 골라 같은 자리에 끼인다
+    if (err instanceof SkillFailed || Date.now() - began > STALLED_MS) ctx.memory.ban(pos)
     throw err
   }
 }

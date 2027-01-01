@@ -62,12 +62,15 @@ export async function fillBucket(ctx: Ctx): Promise<boolean> {
     // 서버는 시선이 벽에 막히면 물을 떠 주지 않으므로, 눈에서 곧게 보이는 물을 고른다
     const inSight = () => {
       const eye = bot.entity.position.offset(0, 1.62, 0)
-      return findBlocks(ctx, ['water'], 6, (p) => isSource(ctx, p, 'water') && inReach(ctx, p) && clearLine(bot, eye, center(p)))[0]
+      return findBlocks(ctx, ['water'], 6, (p) => isSource(ctx, p, 'water') && inReach(ctx, p) && clearLine(bot, eye, center(p)))
     }
-    let target = inSight()
-    if (!target && await attempt(goTo(ctx, new goals.GoalBlock(water.x, water.y, water.z), 8000, 'combat'))) target = inSight() // 물속에 들어가 발밑에서 뜬다
-    if (!target) throw new SkillFailed('물이 가려져 있음')
-    await useBucket(ctx, 'bucket', center(target), () => count(bot, 'water_bucket') > 0)
+    let targets = inSight()
+    if (!targets.length && await attempt(goTo(ctx, new goals.GoalBlock(water.x, water.y, water.z), 8000, 'combat'))) targets = inSight() // 물속에 들어가 발밑에서 뜬다
+    if (!targets.length) throw new SkillFailed('물이 가려져 있음')
+    // 물풀이나 헤엄치는 물고기가 가리면 떠지지 않는다. 다른 칸을 겨눈다
+    const filled = () => count(bot, 'water_bucket') > 0
+    for (const p of [targets[0], targets[1], targets.at(-1)]) if (p && !filled()) await attempt(useBucket(ctx, 'bucket', center(p), filled))
+    if (!filled()) throw new SkillFailed('물을 뜨지 못함')
   } catch (err) {
     if (err instanceof SkillFailed) ctx.memory.ban(water)
     throw err
