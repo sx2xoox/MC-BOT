@@ -6,7 +6,7 @@ import { isLog, isPlanks, STONE_MATERIALS, STONE_TIER, toolTier } from '../core/
 import { stoneCount, woodNeeded, woodUnits } from '../core/planner.ts'
 import { dig, findStationSpot, inReach, pickup, placeAt } from './blocks.ts'
 import { craftByClicks } from './clicks.ts'
-import { count, find, snapshot } from './inventory.ts'
+import { count, dropJunk, find, snapshot } from './inventory.ts'
 import { distance, goNear } from './move.ts'
 import { at } from './world.ts'
 
@@ -77,6 +77,7 @@ const SYNC_MS = 250
 
 export async function craftOnce(ctx: Ctx, name: string, table?: Block) {
   for (let tries = 0; ; tries++) {
+    await dropJunk(ctx, 2) // 빈칸이 없으면 만든 것을 꺼내지 못한다
     const recipe = await findRecipe(ctx, name)
     if (recipe.requiresTable && !table) throw new SkillFailed(`${name}: 작업대 필요`)
     const before = count(ctx.bot, name)

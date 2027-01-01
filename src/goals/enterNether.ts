@@ -62,7 +62,9 @@ export async function usePortal(ctx: Ctx, dest: string) {
 async function approach(ctx: Ctx, site: Site) {
   const stand = cell(site, 1, 0, 2)
   if (feet(ctx.bot).equals(stand)) return
-  if (await attempt(goTo(ctx, new goals.GoalBlock(stand.x, stand.y, stand.z), 40_000))) return
+  // 물을 부은 호숫가에서는 길찾기가 답을 못 내고 시간만 쓴다. 가까우면 금방 포기하고 파서 간다
+  const near = stand.distanceTo(ctx.bot.entity.position) < 20
+  if (await attempt(goTo(ctx, new goals.GoalBlock(stand.x, stand.y, stand.z), near ? 8000 : 40_000))) return
   await tunnelTo(ctx, stand, 0, { maxSteps: 60 })
 }
 

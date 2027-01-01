@@ -98,6 +98,7 @@ function outclassed(bot: Bot): Item[] {
 }
 
 /** 빈 칸이 부족하면 잡동사니를 버린다. */
+const FILLER_STACKS = 4
 export async function dropJunk(ctx: Ctx, minFree = 4) {
   const { bot } = ctx
   if (bot.inventory.emptySlotCount() >= minFree) return
@@ -112,5 +113,11 @@ export async function dropJunk(ctx: Ctx, minFree = 4) {
   for (const item of bot.inventory.items().filter((i) => !isUseful(i.name))) {
     await attempt(ctx.guard(bot.tossStack(item), 5000, `${item.name} 버리기`))
     if (bot.inventory.emptySlotCount() >= minFree + 4) return
+  }
+  // 그래도 모자라면 쌓을 블록을 작은 묶음부터 버린다
+  const fillers = bot.inventory.items().filter((i) => FILLER_BLOCKS.includes(i.name)).sort((a, b) => a.count - b.count)
+  for (const item of fillers.slice(0, -FILLER_STACKS)) {
+    if (bot.inventory.emptySlotCount() >= minFree) return
+    await attempt(ctx.guard(bot.tossStack(item), 5000, `${item.name} 버리기`))
   }
 }
