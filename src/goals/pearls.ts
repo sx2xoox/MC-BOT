@@ -220,6 +220,8 @@ const USED_MS = 2 * 60_000
 const CALM_HP = 14
 /** 화나게 한 놈이 발판까지 오는 데 이보다 오래 걸리면 못 오는 것으로 친다 */
 const COMING_MS = 12_000
+/** 아래 턱에서 올라오지 못하는 놈은 이만큼만 기다린다 */
+const STUCK_BELOW_MS = 20_000
 /** 엔더맨은 돌아다니므로 떠난 자리도 얼마 뒤에는 다시 쓸 만하다 */
 const moveOn = (memory: Memory, cell: Vec3) => { memory.usedHides.push(cell); memory.ban(`hide${cell}`, USED_MS); memory.hide = null }
 const face = (e: Entity) => e.position.offset(0, 2.55, 0)
@@ -257,7 +259,7 @@ async function lure(ctx: Ctx, cell: Vec3) {
       // 구덩이에 빠져 오지 못하는 놈을 마냥 기다리지 않는다
       for (const e of men) if (!enraged(e)) angrySince.delete(e.id); else if (!angrySince.has(e.id)) angrySince.set(e.id, Date.now())
       // 발판 밑에 와 있는 놈은 아무리 오래 버텨도 곁에 있는 것이다. 그때 내려가면 둘러싸여 죽는다
-      const under = (e: Entity) => flat(e.position, bot.entity.position) < 9 && Math.abs(e.position.y - bot.entity.position.y) < 6
+      const under = (e: Entity) => flat(e.position, bot.entity.position) < 9 && Math.abs(e.position.y - bot.entity.position.y) < (Date.now() - angrySince.get(e.id)! < STUCK_BELOW_MS ? 6 : 4.5)
       const angry = men.some((e) => enraged(e) && (under(e) || (e.position.distanceTo(bot.entity.position) < 24 && Date.now() - angrySince.get(e.id)! < COMING_MS)))
       const drop = Object.values(bot.entities).find((e) => e.name === 'item' && !memory.banned(`drop${e.id}`) && e.position.distanceTo(bot.entity.position) < 7 && isPearl(e.getDroppedItem()?.name ?? ''))
       if (drop && !angry) {
@@ -297,6 +299,6 @@ async function lure(ctx: Ctx, cell: Vec3) {
   if (have() === from) memory.dryLures = memory.dryLures + 1
   else memory.dryLures = 0
   // 화난 놈들이 밑에서 기다리는데 내려가면 둘러싸여 몇 초 만에 죽는다
-  const waiting = Object.values(bot.entities).some((e) => enraged(e) && flat(e.position, bot.entity.position) < 9 && Math.abs(e.position.y - bot.entity.position.y) < 8)
-  if (memory.dryLures >= (waiting ? 6 : 2)) { memory.dryLures = 0; moveOn(memory, cell) }
+  const waiting = Object.values(bot.entities).some((e) => enraged(e) && flat(e.position, bot.entity.position) < 9 && Math.abs(e.position.y - bot.entity.position.y) < 4.5)
+  if (memory.dryLures >= (waiting ? 4 : 2)) { memory.dryLures = 0; moveOn(memory, cell) }
 }
