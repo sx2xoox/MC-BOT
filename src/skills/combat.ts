@@ -173,6 +173,8 @@ export async function defend(ctx: Ctx, enough: (foes: Entity[]) => boolean = () 
     chasing = e.id
   }
 
+  const first = threats(bot)[0]
+  if (first && !swelling(bot) && pointless(bot, first)) { ignored.set(first.id, Date.now() + 30_000); return }
   if (!swelling(bot)) await equipWeapon(ctx)
   const started = Date.now()
   const healthAt = bot.health
@@ -262,6 +264,19 @@ export async function defend(ctx: Ctx, enough: (foes: Entity[]) => boolean = () 
     stopChase()
     bot.clearControlStates()
   }
+}
+
+/** 적마다 싸우러 나선 시각들과 그때의 체력 */
+const meetings = new Map<number, { at: number[]; health: number }>()
+const MEETINGS = 4, MEETING_WINDOW = 40_000
+/** 아래층에 있는 적을 보고 물러났다가, 안 보이면 돌아와 다시 보기를 되풀이하고 있는가. 때리지도 맞지도 않았으면 그런 것이다 */
+function pointless(bot: Bot, foe: Entity): boolean {
+  const now = Date.now(), old = meetings.get(foe.id)
+  const at = [...(old?.at ?? []).filter((t) => now - t < MEETING_WINDOW), now]
+  if (!old || at.length === 1 || bot.health < old.health || (attacked.get(foe.id) ?? 0) > at[0]) { meetings.set(foe.id, { at: [now], health: bot.health }); return false }
+  meetings.set(foe.id, { at, health: old.health })
+  if (meetings.size > 200) meetings.clear()
+  return at.length >= MEETINGS && dist(bot, foe) > 3
 }
 
 /** 지금 장비로 동시에 상대할 수 있는 몹 수 */
