@@ -56,7 +56,7 @@ export function allot(amounts: number[], furnaces: number): { kind: number; amou
 }
 
 /** input 재료를 최대 limit개 굽는다. */
-export const smelt = (ctx: Ctx, input: string, limit = 64, fuel = coalFuel(ctx)) => smeltTogether(ctx, [input], fuel, limit)
+export const smelt = async (ctx: Ctx, input: string, limit = 64, fuel = coalFuel(ctx)) => smeltTogether(ctx, [input], fuel, limit)
 
 /** 여러 재료를 한꺼번에 굽는다. 돌이 넉넉하면 화로를 늘려 동시에 굽는다. */
 export async function smeltTogether(ctx: Ctx, inputs: string[], fuel = coalFuel(ctx), limit = 64) {

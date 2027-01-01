@@ -14,7 +14,7 @@ import { centerOn, goals, goTo, stepTo } from '../skills/move.ts'
 import { pillar } from './pearls.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
 import { runStraight } from '../skills/run.ts'
-import { at, dimensionOf, feet, isPassable, isSolid } from '../skills/world.ts'
+import { isEnclosed, at, dimensionOf, feet, isPassable, isSolid } from '../skills/world.ts'
 
 /** 드래곤의 상태 번호(메타데이터 16번) */
 const SITTING = new Set([5, 6, 7])
@@ -274,6 +274,7 @@ async function fight(ctx: Ctx, y: number) {
         // 불덩이는 쏘는 순간 봇이 있던 데로 날아온다. 멈춰 있지만 않으면 맞지 않는다
         guard(false)
         const to = waitAt(post.dir, y, weave * 16)
+        if (isEnclosed(bot)) { await attempt(goTo(ctx, new goals.GoalNearXZ(to.x, to.z, 2), 5000)); continue } // 다쳐서 숨은 벽 안에 그대로 갇혀 있다
         if (flat(bot, to) < 3 || smoky(to) || await runStraight(ctx, to, 600, 2) < 1) weave = -weave
         await ctx.sleep(50)
         continue
