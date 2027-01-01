@@ -18,7 +18,7 @@ import { at, DIRS, feet, isSolid, openings, touchesLava } from '../skills/world.
 
 /** 기반암 천장(Y 123부터) 바로 아래는 거의 빈틈없는 바위라 공동·용암 바다·가스트를 피해 곧게 갈 수 있다 */
 const TRAVEL_Y = 118
-export const SIGHT = 120
+export const SIGHT = 150
 /** 이 안이면 바위와 허공을 따져 길을 계산해 간다 */
 export const ROUTE_RANGE = 40
 const APPROACH = 16
