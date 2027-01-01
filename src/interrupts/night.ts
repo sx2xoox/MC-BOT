@@ -5,7 +5,7 @@ import { armorPieces } from '../skills/combat.ts'
 import { isBed } from '../core/items.ts'
 import { find, hasBow, hasShield, snapshot } from '../skills/inventory.ts'
 import { bunker, canUseBed, sinkDown, sleepInBed, waitInside } from '../skills/shelter.ts'
-import { explore } from '../skills/move.ts'
+import { explore, leavePortal } from '../skills/move.ts'
 import { canSleepNow, isEnclosed, isNight, reachesSky } from '../skills/world.ts'
 
 /** 지금 단계가 굴 안에서도 계속할 수 있는 일인가 */
@@ -49,6 +49,7 @@ export const night: Interrupt = {
   async run(ctx) {
     const { bot } = ctx
     if (trekking(ctx)) { ctx.memory.ban('nap', 30_000); await sleepInBed(ctx); return }
+    await leavePortal(ctx)
     const hid = outside(ctx) && !isEnclosed(bot)
     if (reachesSky(bot)) {
       if (canUseBed(ctx) && await sleepInBed(ctx)) return

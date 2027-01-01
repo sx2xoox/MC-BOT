@@ -50,10 +50,10 @@ export const STAGES: Record<Route, Stage[]> = {
 
 export const FOOD_TARGET = 6
 /** 네더에 들어갈 때 이보다 적으면 더 구하고, 구하는 김에 넉넉히 채운다. 블레이즈 한두 마리에 하나꼴로 먹는다 */
-const NETHER_FOOD = 6
+const NETHER_FOOD = 8
 /** 요새를 여러 곳 뒤지면 돌 곡괭이를 스무 개까지도 쓴다. 막대기가 없으면 맨손으로 파게 된다 */
 export const NETHER_WOOD = 16
-const NETHER_FOOD_TARGET = 10
+const NETHER_FOOD_TARGET = 14
 /** 스피드런은 용암 호수 옆에서 곧장 네더로 가므로, 식량을 구하러 다시 올라오지 않게 처음부터 넉넉히 챙긴다 */
 export const foodTarget = (s: Snapshot) => (s.route === 'speedrun' ? NETHER_FOOD_TARGET : FOOD_TARGET)
 export const COAL_TARGET = 8

@@ -237,6 +237,15 @@ export function nearestStandable(bot: Bot, radius: number, accept: (p: Vec3) => 
   return best
 }
 
+/** 포탈 칸과 그 곁에서는 숨을 곳도 못 만들고, 스치면 도로 넘어간다. 몇 칸 떨어진 데로 나온다 */
+export async function leavePortal(ctx: Ctx) {
+  const { bot } = ctx
+  const near = (p: Vec3, r: number) => { for (let x = -r; x <= r; x++) for (let z = -r; z <= r; z++) for (const y of [0, 1]) if (at(bot, p.offset(x, y, z))?.name === 'nether_portal') return true; return false }
+  if (!near(feet(bot), 1)) return
+  const to = nearestStandable(bot, 8, (p) => !near(p, 2))
+  if (to) await attempt(goTo(ctx, new goals.GoalBlock(to.x, to.y, to.z), 10_000))
+}
+
 /** target 쪽으로 한 걸음 직진하면 용암에 빠지는가 */
 export function lavaAhead(bot: Bot, target: Vec3): boolean {
   const ahead = target.minus(bot.entity.position)
