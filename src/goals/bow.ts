@@ -5,6 +5,7 @@ import { craft, ensureSticks, reclaimStations } from '../skills/craft.ts'
 import { hunt } from '../skills/hunt.ts'
 import { count, dropJunk } from '../skills/inventory.ts'
 import { explore } from '../skills/move.ts'
+import { stockPicks } from '../skills/picks.ts'
 import { getFlint } from './netherKit.ts'
 import { ensureSurface } from './surface.ts'
 
@@ -26,6 +27,7 @@ export async function bow(ctx: Ctx) {
     return giveUp()
   }
   await dropJunk(ctx)
+  await stockPicks(ctx)
   const ready = Math.min(batches(), have('flint'), have('feather'))
   if (!have('bow') && have('string') >= 3) { await ensureSticks(ctx, 3); await craft(ctx, 'bow') }
   for (let n = 0; n < ready; n++) { await ensureSticks(ctx, 1); await craft(ctx, 'arrow') }

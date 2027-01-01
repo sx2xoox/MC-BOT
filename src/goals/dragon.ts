@@ -206,7 +206,12 @@ async function fight(ctx: Ctx, y: number) {
   const watch = (e: Entity) => {
     if (e.name !== 'ender_dragon') return
     const phase = phaseOf(e), hp = healthOf(e)
-    if (phase !== seenPhase) { seenPhase = phase; phaseAt = Date.now() }
+    if (phase !== seenPhase) {
+      seenPhase = phase; phaseAt = Date.now()
+      // 고개를 돌리기 시작할 때부터 정면이면 불을 뿜기까지 3초 남짓을 통째로 쓸 수 있다. 연기를 피하느라 바빠도 놓치지 않게 여기서 본다
+      if (phase === SCAN) full = noticedBy === e.id && between(e.yaw, yawOf(post.dir)) < STRAIGHT
+      else if (phase !== ROAR) full = false
+    }
     if (SITTING.has(phase) && hp < seenHp) dealt += seenHp - hp
     seenHp = hp
   }
@@ -226,9 +231,6 @@ async function fight(ctx: Ctx, y: number) {
       if (!sitting) dealt = flames = 0
       if (phase === BREATH) flames++
       if (phase === ROAR) noticedBy = d.id
-      // 고개를 돌리기 시작할 때부터 정면이면 불을 뿜기까지 3초 남짓을 통째로 쓸 수 있다
-      if (phase === SCAN) full = noticedBy === d.id && between(d.yaw, yawOf(post.dir)) < STRAIGHT
-      else if (phase !== ROAR) full = false
     }
     // 불을 뿜기 전까지 온전히 쓸 수 있는 기회에만 다가간다. 머리 가까이는 오래 있을수록 위험하다
     const last = flames >= 3

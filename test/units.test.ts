@@ -12,6 +12,7 @@ import { loadConfig } from '../src/config.ts'
 import { formatMs, RunLogger } from '../src/ops/logger.ts'
 import { fixCollisions } from '../src/core/physicsFix.ts'
 import { fixPickaxeBlocks, scaffoldCell } from '../src/skills/blocks.ts'
+import { around } from '../src/goals/crystals.ts'
 import { threats } from '../src/skills/combat.ts'
 import { fitRecipe } from '../src/skills/craft.ts'
 import { stepPlan } from '../src/skills/tunnel.ts'
@@ -141,4 +142,11 @@ test('드래곤 머리 밑 자리는 사방이 대칭이다', () => {
   // 실측: 동쪽을 보고 앉으면 머리가 x 6.2~7.4에 온다
   const spots = [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([x, z]) => postFor(new Vec3(x, 0, z), 59).stand)
   assert.deepEqual(spots.map((p) => [p.x, p.y, p.z]), [[9, 59, 0], [0, 59, 9], [-9, 59, 0], [0, 59, -9]])
+})
+
+test('수정을 쏘러 다닐 때 섬 한가운데를 가로지르지 않는다', () => {
+  const mid = around({ x: 39, z: 0 }, { x: -23, z: 0.5 })!
+  assert.ok(Math.hypot(mid.x, mid.z) > 25)
+  assert.equal(around({ x: 39, z: 0 }, { x: 25, z: 30 }), undefined) // 둘레를 따라가는 길은 그대로 둔다
+  assert.equal(around({ x: 30, z: 0 }, { x: 60, z: 0 }), undefined)
 })

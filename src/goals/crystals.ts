@@ -95,6 +95,27 @@ async function evade(ctx: Ctx) {
   }
   if (diving(bot)) await shieldUp(ctx)
 }
+/** 섬 한가운데는 드래곤이 내려앉고 맴도는 곳이라, 가로지르게 되면 거쳐 갈 둘레의 한 점 */
+export function around(from: { x: number; z: number }, to: { x: number; z: number }): { x: number; z: number } | undefined {
+  const dx = to.x - from.x, dz = to.z - from.z, len = Math.hypot(dx, dz)
+  if (len < 1) return undefined
+  const t = -(from.x * dx + from.z * dz) / (len * len)
+  if (t <= 0 || t >= 1) return undefined
+  const x = from.x + dx * t, z = from.z + dz * t, off = Math.hypot(x, z)
+  if (off >= CENTER - 3) return undefined
+  const side = off > 0.5 ? { x: x / off, z: z / off } : { x: -dz / len, z: dx / len }
+  return { x: side.x * (CENTER + 8), z: side.z * (CENTER + 8) }
+}
+/** 가운데를 피해 달려간다. 드래곤이 덮쳐 오면 멈춘다. */
+async function dash(ctx: Ctx, to: Vec3, within: number): Promise<number> {
+  const { bot } = ctx
+  const from = bot.entity.position.clone()
+  const mid = around(from, to)
+  if (mid) await runStraight(ctx, new Vec3(mid.x, from.y, mid.z), 12_000, 3, () => menaced(bot))
+  if (!menaced(bot)) await runStraight(ctx, to, 15_000, within, () => menaced(bot))
+  return bot.entity.position.distanceTo(from)
+}
+
 export const menaced = (bot: Bot) => charging(bot) || diving(bot)
 
 /** 드래곤이 지나갈 때까지 그쪽으로 방패를 든다. 활시위는 손에 든 칸을 바꿔야 쏘지 않고 풀린다. */
@@ -174,13 +195,14 @@ async function openCage(ctx: Ctx, c: Vec3) {
   setLuring(60_000)
   if (!climbing) {
     if (bot.food < 18 && pickFood(bot)) await attempt(eat(ctx, 20)) // 오르다 배고파 멈추지 않게
-    await runStraight(ctx, base.offset(0.5, 0, 0.5), 15_000, 2, () => menaced(bot))
+    await dash(ctx, base.offset(0.5, 0, 0.5), 2)
     if (menaced(bot)) return evade(ctx)
     await goTo(ctx, new goals.GoalBlock(base.x, y, base.z), 20_000)
   }
   log.event('crystal', { pos: c, cage: true }, `창살을 뜯으러 올라감 @ ${base} (${top - y}칸)`)
   await pillar(ctx, top)
-  for (const p of holes(c, side)) await dig(ctx, p)
+  // 연기는 높이가 반 칸이라, 불덩이가 떨어지면 한두 칸만 내려가도 벗어난다
+  for (const p of holes(c, side)) { if (smokeNear(bot, bot.entity.position)) break; await dig(ctx, p) }
   // 발밑을 캐며 한 칸씩 내려온다
   while (feet(bot).y > y) {
     const under = feet(bot).offset(0, -1, 0)
@@ -217,7 +239,7 @@ export async function shootCrystal(ctx: Ctx) {
   const c = crystal.position.clone()
   const off = () => Math.hypot(bot.entity.position.x - spot.x, bot.entity.position.z - spot.z)
   if (off() > 1.5) {
-    const moved = await runStraight(ctx, spot, 12_000, 1, () => menaced(bot))
+    const moved = await dash(ctx, spot, 1)
     if (menaced(bot)) return evade(ctx)
     if (moved < 1 || off() > 3) await attempt(goTo(ctx, new goals.GoalNearXZ(spot.x, spot.z, 1), 15_000))
   }

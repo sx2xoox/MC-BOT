@@ -2,6 +2,7 @@ import type { Bot } from 'mineflayer'
 import { attempt, type Ctx } from '../core/context.ts'
 import { goals, goTo } from './move.ts'
 import { runStraight } from './run.ts'
+import { at, DIRS, feet, isPassable } from './world.ts'
 
 /** 드래곤의 연기는 반지름 3에서 7까지 점점 퍼지며 1초에 6씩 깎는다. 지금 반지름은 메타데이터 8번에 있다 */
 const SMOKE_RADIUS = 3, SMOKE_MARGIN = 1.5
@@ -24,7 +25,8 @@ export async function escapeSmoke(ctx: Ctx) {
     if (smokeNear(bot, to) || Math.hypot(to.x, to.z) < 11) continue
     if (await runStraight(ctx, to, 1600, 2) > 3) return
   }
-  // 벽이나 구덩이에 막혔으면 뚫고라도 나간다
+  // 사방이 막힌 구덩이면 뚫고라도 나간다
+  if (DIRS.some((d) => [0, 1].every((y) => isPassable(at(bot, feet(bot).plus(d).offset(0, y, 0)))))) return
   const out = ways.find((to) => !smokeNear(bot, to) && Math.hypot(to.x, to.z) >= 11)
   if (out) await attempt(goTo(ctx, new goals.GoalNearXZ(out.x, out.z, 2), 5000))
 }

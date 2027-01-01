@@ -10,13 +10,15 @@ import { brushOff } from '../skills/combat.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { findPrey, hunt } from '../skills/hunt.ts'
 import { smelt } from '../skills/smelt.ts'
+import { dig } from '../skills/blocks.ts'
+import { stockPicks } from '../skills/picks.ts'
 import { count, dropJunk, equip, equipToolFor, find, snapshot } from '../skills/inventory.ts'
 import { goals, goTo } from '../skills/move.ts'
 import { routeTo } from '../skills/route.ts'
 import { runStraight } from '../skills/run.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
 import { ensureSurface } from './surface.ts'
-import { DIRS, at, dimensionOf, feet, isNight, reachesSky } from '../skills/world.ts'
+import { isPassable, DIRS, at, dimensionOf, feet, isNight, reachesSky } from '../skills/world.ts'
 
 const SIGHT = 128
 const flat = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z)
@@ -30,6 +32,7 @@ export async function stronghold(ctx: Ctx) {
   const { bot, memory } = ctx
   await makeEyes(ctx)
   await dropJunk(ctx)
+  await stockPicks(ctx)
   await forage(ctx)
   const frames = findBlocks(ctx, ['end_portal_frame'], SIGHT, undefined, 12)
   if (frames.length) return openPortal(ctx, frames)
@@ -160,8 +163,15 @@ async function openPortal(ctx: Ctx, frames: Vec3[]) {
     ctx.progress()
   }
   if (empty().length) throw new SkillFailed('틀을 다 채우지 못함')
-  const side = frames.map(outside).sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position))[0]
+  // 오는 길에 놓은 블록이나 무너진 벽이 틀 위를 막고 있을 수 있다
+  const blocking = (side: Vec3) => {
+    const d = DIRS.reduce((best, v) => (mid.minus(side).dot(v) > mid.minus(side).dot(best) ? v : best))
+    return [1, 2].flatMap((n) => [1, 0].map((up) => side.plus(d.scaled(n)).offset(0, up, 0))).filter((p) => !isPassable(at(bot, p)))
+  }
+  const cost = (side: Vec3) => side.distanceTo(bot.entity.position) + blocking(side).length * 3
+  const side = frames.map(outside).sort((a, b) => cost(a) - cost(b))[0]
   if (!feet(bot).equals(side)) await attempt(routeTo(ctx, side))
+  for (const p of blocking(side)) await attempt(dig(ctx, p))
   for (const end = Date.now() + 8000; Date.now() < end && dimensionOf(bot) !== 'the_end';) {
     await bot.lookAt(mid.offset(0.5, 1, 0.5), true)
     bot.setControlState('forward', true)
