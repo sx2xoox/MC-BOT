@@ -75,7 +75,7 @@ export function startSession(config: Config, log: RunLogger, memory: Memory, sta
     const stopWatchdog = attachPathWatchdog(bot)
     const stopEdgeGuard = attachEdgeGuard(bot)
     const stopAssailants = attachAssailants(bot)
-    const stopLanding = attachWaterLanding(bot, (fell) => log.event('landing', { fell, pos: bot.entity.position.floored() }, `${Math.round(fell)}칸 낙하를 물로 받음`))
+    const stopLanding = attachWaterLanding(bot, (fell, on) => log.event('landing', { fell, on, pos: bot.entity.position.floored() }, `${Math.round(fell)}칸 낙하를 물로 받음 (${on})`))
     const stopEmbers = beatOutFires(bot)
     const stopCatch = attachBlockLanding(bot, (fell) => log.event('landing', { fell, pos: bot.entity.position.floored() }, `${Math.round(fell)}칸 떨어지다 블록을 놓아 받음`))
     await engine.run().finally(() => { clearInterval(heartbeat); stopWatchdog(); stopEdgeGuard(); stopAssailants(); stopLanding(); stopCatch(); stopEmbers() })

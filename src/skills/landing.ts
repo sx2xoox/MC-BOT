@@ -18,19 +18,33 @@ export const isCatching = (bot: Bot) => Date.now() - (catching.get(bot) ?? 0) < 
 export const scoopLater = (bot: Bot, cell: Vec3) => { adopted.set(bot, cell) }
 const adopted = new WeakMap<Bot, Vec3>()
 
+type RawPlace = { _genericPlace(b: unknown, face: Vec3, o: object): Promise<unknown>; _updateBlockState(p: Vec3, state: number): void }
+const isFiller = (name?: string) => FILLER_BLOCKS.includes(name ?? '') && name !== 'soul_sand'
+const PLACE_REACH = 4.8
+
 interface Landing { spot: Vec3; ticks: number }
-/** 지금 속도로 떨어지면 어느 블록 윗면에 몇 틱 뒤 닿는가 */
-export function predictLanding(solid: (p: Vec3) => boolean, from: Vec3, velocity: Vec3, maxTicks = 80): Landing | undefined {
+const CORNERS = [[0, 0], [0.3, 0.3], [0.3, -0.3], [-0.3, 0.3], [-0.3, -0.3]]
+/** 지금 속도로 떨어지면 어느 블록 윗면에 몇 틱 뒤 닿는가. push는 공중에서도 누르고 있는 걸음이 틱마다 더하는 속도다 */
+export function predictLanding(solid: (p: Vec3) => boolean, from: Vec3, velocity: Vec3, maxTicks = 80, push = { x: 0, z: 0 }): Landing | undefined {
   const p = from.clone(), v = velocity.clone()
   for (let ticks = 1; ticks <= maxTicks; ticks++) {
+    v.x += push.x; v.z += push.z
     const next = p.plus(v)
-    for (let y = Math.floor(p.y); y >= Math.floor(next.y); y--) {
-      const cell = new Vec3(Math.floor(next.x), y - 1, Math.floor(next.z))
-      if (v.y < 0 && next.y <= y && solid(cell)) return { spot: cell, ticks }
+    for (let y = Math.floor(p.y); v.y < 0 && y >= Math.floor(next.y); y--) {
+      if (next.y > y) continue
+      for (const [dx, dz] of CORNERS) {
+        // 몸 모서리만 걸쳐도 거기 선다. 위가 막힌 칸은 디딜 곳이 아니라 옆의 벽이다
+        const cell = new Vec3(Math.floor(next.x + dx), y - 1, Math.floor(next.z + dz))
+        if (solid(cell) && !(dx && solid(cell.offset(0, 1, 0)))) return { spot: cell, ticks }
+      }
     }
     p.x = next.x; p.y = next.y; p.z = next.z
     v.x *= 0.91; v.z *= 0.91; v.y = (v.y - 0.08) * 0.98
   }
+}
+function airPush(bot: Bot): { x: number; z: number } {
+  const a = (Number(bot.getControlState('forward')) - Number(bot.getControlState('back'))) * (bot.getControlState('sprint') ? 0.0255 : 0.0196)
+  return { x: -Math.sin(bot.entity.yaw) * a, z: -Math.cos(bot.entity.yaw) * a }
 }
 
 /**
@@ -38,7 +52,7 @@ export function predictLanding(solid: (p: Vec3) => boolean, from: Vec3, velocity
  * 드래곤 날개에 맞으면 열 칸 넘게 떠오르는데, 그 낙하가 엔드에서 죽는 가장 큰 까닭이다.
  * 몇 틱 안에 끝나야 하므로 인터럽트를 거치지 않고 물리 틱에서 바로 한다.
  */
-export function attachWaterLanding(bot: Bot, note: (fell: number) => void): () => void {
+export function attachWaterLanding(bot: Bot, note: (fell: number, on: string) => void): () => void {
   let peak = -Infinity
   let swapped = 0
   let poured: { cell: Vec3; at: number; tries: number } | null = null
@@ -62,7 +76,7 @@ export function attachWaterLanding(bot: Bot, note: (fell: number) => void): () =
     if (e.onGround || isLiquid(at(bot, feet(bot)))) { peak = e.position.y; return }
     peak = Math.max(peak, e.position.y)
     if (e.velocity.y > -0.5 || dimensionOf(bot) === 'the_nether' || !bot.inventory.items().some((i) => i.name === 'water_bucket')) return
-    const land = predictLanding((p) => isSolid(at(bot, p)), e.position, e.velocity)
+    const land = predictLanding((p) => isSolid(at(bot, p)), e.position, e.velocity, 80, airPush(bot))
     const top = land?.spot.offset(0.5, 1, 0.5)
     if (!top || peak - top.y < MIN_FALL) return
     catching.set(bot, Date.now())
@@ -72,11 +86,25 @@ export function attachWaterLanding(bot: Bot, note: (fell: number) => void): () =
       if (Date.now() - swapped > 300) { swapped = Date.now(); swapToHand(bot, inside.slot) }
       return
     }
-    bot.setQuickBarSlot(slot)
+    // 나뭇잎·계단·반 블록에 부은 물은 그 위가 아니라 속에 들어가 몸을 받지 못한다. 블록을 하나 얹고 그 위에 붓는다
+    const soaks = 'waterlogged' in (at(bot, land!.spot)?.getProperties() ?? {})
+    const pad = soaks ? bot.inventory.slots.slice(HOTBAR, HOTBAR + 9).findIndex((i) => isFiller(i?.name)) : -1
+    if (soaks && pad < 0) {
+      const inside = bot.inventory.items().find((i) => isFiller(i.name))
+      if (inside && Date.now() - swapped > 300) { swapped = Date.now(); swapToHand(bot, inside.slot) }
+    }
+    if (pad < 0) bot.setQuickBarSlot(slot)
     // 이번 틱의 위치가 서버에 간 다음에 부어야 손이 닿는다
     setImmediate(() => {
-      if (poured || !bot.entity || top.distanceTo(bot.entity.position.offset(0, EYE, 0)) > REACH) return
-      if (use('water_bucket', top)) { poured = { cell: land!.spot.offset(0, 1, 0), at: Date.now(), tries: 0 }; note(peak - top.y) }
+      if (poured || !bot.entity) return
+      const eye = bot.entity.position.offset(0, EYE, 0)
+      if (pad >= 0) {
+        if (top.distanceTo(eye) > PLACE_REACH || bot.entity.position.y < top.y + 1.05) return
+        bot.setQuickBarSlot(pad)
+        void (bot as unknown as RawPlace)._genericPlace({ position: land!.spot }, new Vec3(0, 1, 0), { forceLook: 'ignore' }).catch(() => {})
+        top.y += 1
+      } else if (top.distanceTo(eye) > REACH) return
+      if (use('water_bucket', top)) { poured = { cell: top.floored(), at: Date.now(), tries: 0 }; note(peak - top.y, at(bot, land!.spot)?.name ?? '') }
     })
   }
   const scoop = () => {
@@ -91,7 +119,7 @@ export function attachWaterLanding(bot: Bot, note: (fell: number) => void): () =
   return () => { bot.removeListener('physicsTick', tick) }
 }
 
-const SPAN = 3, PLACE_REACH = 4.8
+const SPAN = 3
 const SIDES = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)]
 /** 단단한 벽에서 cell까지 같은 높이로 이어 놓을 칸들. 앞의 것부터 놓는다. 벽이 SPAN칸 안에 없으면 undefined */
 export function bridgeTo(solid: (p: Vec3) => boolean, free: (p: Vec3) => boolean, cell: Vec3): { on: Vec3; cell: Vec3 }[] | undefined {
@@ -115,7 +143,6 @@ const SPARE_HP = 4
  */
 export function attachBlockLanding(bot: Bot, note: (fell: number) => void): () => void {
   let peak = -Infinity, swapped = 0, placedAt = 0
-  const isFiller = (name?: string) => FILLER_BLOCKS.includes(name ?? '') && name !== 'soul_sand'
   const tick = () => {
     const e = bot.entity
     if (!e) return
@@ -124,7 +151,7 @@ export function attachBlockLanding(bot: Bot, note: (fell: number) => void): () =
     if (e.velocity.y > -0.35 || Date.now() - placedAt < 150) return
     const nether = dimensionOf(bot) === 'the_nether'
     if (!nether && bot.inventory.items().some((i) => i.name === 'water_bucket')) return
-    const land = predictLanding((p) => isSolid(at(bot, p)) || isLava(at(bot, p)) || at(bot, p)?.name === 'water', e.position, e.velocity, 120)
+    const land = predictLanding((p) => isSolid(at(bot, p)) || isLava(at(bot, p)) || at(bot, p)?.name === 'water', e.position, e.velocity, 120, airPush(bot))
     const floor = land && at(bot, land.spot)
     if (floor?.name === 'water' || (floor && !isLava(floor) && peak - land!.spot.y - 1 - 3 < bot.health - SPARE_HP)) return
     catching.set(bot, Date.now())
@@ -144,7 +171,7 @@ export function attachBlockLanding(bot: Bot, note: (fell: number) => void): () =
     bot.setQuickBarSlot(slot)
     // 이번 틱의 위치가 서버에 간 다음에 놓는다. 답을 기다리면 그사이 지나쳐 떨어지므로 놓인 것으로 치고 그 위에 선다
     setImmediate(() => {
-      const raw = bot as unknown as { _genericPlace(b: unknown, face: Vec3, o: object): Promise<unknown>; _updateBlockState(p: Vec3, state: number): void }
+      const raw = bot as unknown as RawPlace
       for (const { on, cell: c } of steps) {
         void raw._genericPlace({ position: on }, c.minus(on), { forceLook: 'ignore' }).catch(() => {})
         raw._updateBlockState(c, bot.registry.blocksByName[name].defaultState!)

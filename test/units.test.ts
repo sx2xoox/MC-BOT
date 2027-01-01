@@ -168,5 +168,9 @@ test('떨어질 자리: 옆으로 날아가며 떨어져도 닿을 블록과 틱
   assert.ok(straight.ticks > 15 && straight.ticks < 25)
   const flung = predictLanding(ground, new Vec3(0.5, 73, 0.5), new Vec3(1, 0, 0))!
   assert.ok(flung.spot.x > 6 && flung.spot.x < 12)
+  const pressed = predictLanding(ground, new Vec3(0.5, 73, 0.5), new Vec3(0, 0, 0), 80, { x: 0.0255, z: 0 })!
+  assert.ok(pressed.spot.x > 1, '떨어지며 앞으로 누르고 있으면 그만큼 앞에 떨어진다')
+  const ledge = predictLanding((p) => ground(p) || (p.x === 1 && p.y <= 66), new Vec3(0.8, 73, 0.5), new Vec3(0, 0, 0))!
+  assert.deepEqual([ledge.spot.x, ledge.spot.y], [1, 66], '몸 모서리가 턱에 걸린다')
   assert.equal(predictLanding(() => false, new Vec3(0, 73, 0), new Vec3(0, 0, 0), 40), undefined)
 })
