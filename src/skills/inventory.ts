@@ -81,7 +81,8 @@ export async function equipToolFor(ctx: Ctx, block: Block) {
     (a ? usesLeft(a) : 0) - (b ? usesLeft(b) : 0))
   // 다이아를 캘 철 곡괭이는 하나뿐이므로, 돌 곡괭이로 되는 블록에는 쓰지 않는다
   const stone = candidates.find((i) => i?.name === 'stone_pickaxe' && usesLeft(i) > WORN_OUT && harvests(i))
-  const best = candidates[0]?.name === 'iron_pickaxe' && stone ? stone : candidates[0]
+  // 네더에서는 더 캘 다이아가 없다. 거기서도 아끼면 돌 곡괭이를 만드느라 나무와 돌이 바닥난다
+  const best = candidates[0]?.name === 'iron_pickaxe' && stone && dimensionOf(bot) !== 'the_nether' ? stone : candidates[0]
   if (best) await equip(ctx, best)
   else if (bot.heldItem?.maxDurability) {
     const filler = find(bot, (n) => FILLER_BLOCKS.includes(n))

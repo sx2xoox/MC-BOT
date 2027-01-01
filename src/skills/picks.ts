@@ -36,7 +36,7 @@ export async function stockPicks(ctx: Ctx) {
   // 네더에서는 돌을 디딤돌로 다 쓰고 나서야 곡괭이가 부러진다. 돌이 있을 때 미리 하나 더 만들어 둔다
   const spare = dimensionOf(bot) !== 'the_nether' || stoneCount(s) < 3 || bot.inventory.items().some((i) => i.name === 'stone_pickaxe' && usesLeft(i) > WORN_OUT)
   if (hasPick(bot) && spare) return
-  const n = Math.min(3, Math.floor(stoneCount(s) / 3), woodUnits(s) - (s.items.crafting_table ? 0 : 4))
+  const n = Math.min(hasPick(bot) && dimensionOf(bot) === 'the_nether' ? 1 : 3, Math.floor(stoneCount(s) / 3), woodUnits(s) - (s.items.crafting_table ? 0 : 4))
   if (n <= 0 && !hasPick(bot) && count(bot, 'iron_ingot') + count(bot, 'raw_iron') >= 3) {
     picksRetryAt = Date.now() + 60_000
     await attempt((async () => {
