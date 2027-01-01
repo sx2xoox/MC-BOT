@@ -3,7 +3,7 @@ import { nextStage, worksUnderground } from '../core/planner.ts'
 import { attempt, type Ctx } from '../core/context.ts'
 import { armorPieces } from '../skills/combat.ts'
 import { isBed } from '../core/items.ts'
-import { find, hasShield, snapshot } from '../skills/inventory.ts'
+import { find, hasBow, hasShield, snapshot } from '../skills/inventory.ts'
 import { bunker, canUseBed, sinkDown, sleepInBed, waitInside } from '../skills/shelter.ts'
 import { explore } from '../skills/move.ts'
 import { canSleepNow, isEnclosed, isNight, reachesSky } from '../skills/world.ts'
@@ -23,7 +23,8 @@ const outside = ({ bot }: Ctx) => reachesSky(bot) && !isEnclosed(bot) && bot.ent
 const trekking = ({ bot, memory }: Ctx) => ['STRONGHOLD', 'BOW', 'BEDS'].includes(nextStage(snapshot(bot), memory, memory.deferredStages()))
 
 /** 그래도 엔드에 가져갈 침대가 있으면 10초 들여 자고 낮에 가는 편이 낫다. 적이 가까워 못 자면 조금 더 가서 다시 해 본다 */
-const canNap = (ctx: Ctx) => trekking(ctx) && outside(ctx) && canSleepNow(ctx.bot) && !!find(ctx.bot, isBed) && !ctx.bot.entity.isInWater && !ctx.memory.banned('nap')
+const canNap = (ctx: Ctx) => trekking(ctx) && outside(ctx) && canSleepNow(ctx.bot) && !!find(ctx.bot, isBed) && !ctx.bot.entity.isInWater && !ctx.memory.banned('nap') &&
+  (hasBow(ctx.bot) || nextStage(snapshot(ctx.bot), ctx.memory, ctx.memory.deferredStages()) !== 'BOW') // 활시위를 줄 거미는 밤에만 나온다
 
 let exposures: number[] = []
 let outingUntil = 0
