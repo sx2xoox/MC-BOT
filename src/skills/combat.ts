@@ -30,6 +30,10 @@ const hasTrident = (e: Entity) => e.name === 'drowned' && e.heldItem?.name === '
 /** 높은 기둥 위에서 일부러 화나게 한 엔더맨은 닿지 못하므로 위협으로 치지 않는다 */
 let luringUntil = 0
 export const setLuring = (ms: number) => { luringUntil = ms && Date.now() + ms }
+/** 침대를 연달아 터뜨리는 동안에는 옮겨붙은 불을 참는다 */
+let bracingUntil = 0
+export const setBracing = (ms: number) => { bracingUntil = Date.now() + ms }
+export const isBracing = () => Date.now() < bracingUntil
 export const angryEnderman = (e: Entity) => Date.now() > luringUntil && enraged(e)
 export const enraged = (e: Entity) => e.name === 'enderman' && (e.metadata as unknown[])?.[17] === true
 /** 포탈 방의 좀벌레는 하나하나 상대하면 끝이 없다. 한 번에 1밖에 못 깎으므로 체력이 넉넉하면 무시하고 할 일을 한다 */

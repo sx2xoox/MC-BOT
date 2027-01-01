@@ -2,6 +2,7 @@ import type { Bot } from 'mineflayer'
 import type { Interrupt } from '../core/engine.ts'
 import { attempt } from '../core/context.ts'
 import { sealSelf } from '../skills/blocks.ts'
+import { smokeNear } from '../skills/smoke.ts'
 import { NEAR_CHARGE, blockVolley, canHeal, defend, incoming, lowHp, setLuring, threats } from '../skills/combat.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { fleeFrom } from '../skills/move.ts'
@@ -64,7 +65,8 @@ export const recover: Interrupt = {
   name: '체력 회복',
   priority: 70,
   // 스포너 방에서는 여럿이 한꺼번에 쏘면 한 번에 10 넘게 깎이므로 일찍 숨는다
-  should: ({ bot, memory }) => bot.health <= (inDen(bot, memory.den) ? 12 : lowHp(bot)) && canHeal(bot),
+  // 연기 속에서 숨으면 그대로 죽는다. 먼저 벗어나야 한다
+  should: ({ bot, memory }) => bot.health <= (inDen(bot, memory.den) ? 12 : lowHp(bot)) && canHeal(bot) && !smokeNear(bot, bot.entity.position),
   async run(ctx) {
     const { bot } = ctx
     if (fillerCount(bot) >= 4) await attempt(sealSelf(ctx))
@@ -80,6 +82,6 @@ export const hunger: Interrupt = {
   name: '식사',
   priority: 60,
   // 허기 18 미만이면 자연 회복이 멈추므로, 다쳤을 때는 더 일찍 먹는다
-  should: ({ bot, memory }) => (bot.food <= 14 || (bot.health <= (inDen(bot, memory.den) ? 17 : 14) && bot.food < 18)) && !!pickFood(bot),
+  should: ({ bot, memory }) => (bot.food <= 14 || (bot.health <= (inDen(bot, memory.den) ? 17 : 14) && bot.food < 18)) && !!pickFood(bot) && !smokeNear(bot, bot.entity.position),
   run: (ctx) => eat(ctx, 18),
 }

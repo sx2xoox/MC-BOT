@@ -26,7 +26,7 @@ function isBaby(ctx: Ctx, e: Entity): boolean {
 }
 
 /** 동물 한 마리를 쫓아가 잡고 드롭을 줍는다. */
-export async function hunt(ctx: Ctx, prey: Entity) {
+export async function hunt(ctx: Ctx, prey: Entity, wanted = (n: string) => !/feather|leather|hide|foot/.test(n)) {
   const { bot } = ctx
   // 멀리서 움직이는 목표를 쫓으면 경로를 끝없이 다시 짜므로, 가까워질 때까지는 고정 좌표로 이동한다
   for (let i = 0; i < 3 && bot.entities[prey.id] && distance(bot, prey.position) > 10; i++) {
@@ -59,5 +59,5 @@ export async function hunt(ctx: Ctx, prey: Entity) {
     }
   } finally { bot.pathfinder.setGoal(null) }
   await ctx.sleep(600) // 사망 애니메이션이 끝나야 드롭이 생긴다
-  await pickup(ctx, 7, (n) => !/feather|leather|hide|foot/.test(n), 8000)
+  await pickup(ctx, 7, wanted, 8000)
 }

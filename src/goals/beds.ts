@@ -1,0 +1,72 @@
+import type { Entity } from 'prismarine-entity'
+import { attempt, type Ctx } from '../core/context.ts'
+import { BEDS, bedCount } from '../core/planner.ts'
+import { pickup } from '../skills/blocks.ts'
+import { craft, reclaimStations } from '../skills/craft.ts'
+import { hunt } from '../skills/hunt.ts'
+import { count, dropJunk, equip, find, snapshot } from '../skills/inventory.ts'
+import { distance, explore, goNear } from '../skills/move.ts'
+import { smelt } from '../skills/smelt.ts'
+import { ensureSurface } from './surface.ts'
+
+const COLORS = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black']
+const MAX_EXPLORE = 12
+const wool = (ctx: Ctx, color: string) => count(ctx.bot, `${color}_wool`)
+const isWool = (n: string) => n.endsWith('_wool')
+
+/** 엔드에서 터뜨릴 침대를 마련한다. 가위가 있으면 양 한 마리에서 양털이 평균 두 개 나오고, 없으면 잡아서 하나씩 얻는다. */
+export async function beds(ctx: Ctx) {
+  const { bot, memory, log } = ctx
+  const enough = () => bedCount(snapshot(bot)) >= BEDS
+  await shears(ctx)
+  await ensureSurface(ctx)
+  for (let explored = 0; !enough() && explored < MAX_EXPLORE;) {
+    await dropJunk(ctx)
+    const sheep = findSheep(ctx)
+    if (!sheep) { await explore(ctx); explored++; continue }
+    if (!(await attempt(find(bot, 'shears') ? shear(ctx, sheep) : hunt(ctx, sheep)))) memory.ban(`prey${sheep.id}`, 120_000)
+  }
+  for (const color of COLORS) while (wool(ctx, color) >= 3) if (!(await attempt(craft(ctx, `${color}_bed`)))) break
+  await reclaimStations(ctx)
+  const have = count(bot, (n) => n.endsWith('_bed'))
+  log.event('beds', { have }, `침대 ${have}개`)
+  if (!enough()) memory.deferred.set('BEDS', Date.now() + 60 * 60_000)
+}
+
+/** 남는 철이 있을 때만 만든다 */
+async function shears(ctx: Ctx) {
+  const { bot } = ctx
+  if (find(bot, 'shears') || count(bot, 'iron_ingot') + count(bot, 'raw_iron') < 2) return
+  await attempt((async () => {
+    if (count(bot, 'iron_ingot') < 2) await smelt(ctx, 'raw_iron', 2)
+    await craft(ctx, 'shears')
+    await reclaimStations(ctx)
+  })())
+}
+
+/** 양의 메타데이터: 아래 4비트가 색, 다음 비트가 이미 깎였는지 */
+const fleece = (ctx: Ctx, e: Entity): { color: string; shorn: boolean } => {
+  const index = (ctx.bot.registry.entitiesByName.sheep.metadataKeys as string[]).indexOf('wool')
+  const v = Number((e.metadata as unknown[])[index] ?? 0)
+  return { color: COLORS[v & 15], shorn: (v & 16) !== 0 }
+}
+
+function findSheep(ctx: Ctx): Entity | undefined {
+  const { bot, memory } = ctx
+  const baby = (ctx.bot.registry.entitiesByName.sheep.metadataKeys as string[]).indexOf('baby')
+  // 침대 하나에는 같은 색 세 개가 든다. 이미 모으던 색을 먼저 고른다
+  const cost = (e: Entity) => distance(bot, e.position) - 8 * (wool(ctx, fleece(ctx, e).color) % 3)
+  return Object.values(bot.entities)
+    .filter((e) => e.name === 'sheep' && e.isValid && !memory.banned(`prey${e.id}`) && !fleece(ctx, e).shorn && (e.metadata as unknown[])[baby] !== true)
+    .sort((a, b) => cost(a) - cost(b))[0]
+}
+
+async function shear(ctx: Ctx, sheep: Entity) {
+  const { bot } = ctx
+  for (let i = 0; i < 4 && distance(bot, sheep.position) > 3; i++) await goNear(ctx, sheep.position.floored(), 2, 20_000)
+  await equip(ctx, find(bot, 'shears')!)
+  await ctx.guard(bot.activateEntity(sheep), 3000, '양털 깎기')
+  await ctx.sleep(400)
+  await pickup(ctx, 5, isWool, 5000)
+  ctx.memory.ban(`prey${sheep.id}`, 5 * 60_000)
+}

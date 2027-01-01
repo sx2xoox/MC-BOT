@@ -137,10 +137,8 @@ test('벽에 붙은 좌표의 소수 오차 때문에 벽을 뚫고 들어가지
   assert.equal(wall.computeOffsetZ(player, 0.2), 0.2)
 })
 
-test('앉은 드래곤의 방향에서 머리 밑 자리를 셈한다', () => {
-  // 실측: 몸 (0.9, 61.5, 0.1), 방향 π/2일 때 머리가 동쪽 (7.4, 0.1)에 왔다
-  const { stand, dir } = postFor(new Vec3(0.9, 61.5, 0.1), Math.PI / 2, 59)
-  assert.deepEqual([stand.x, stand.y, stand.z, dir.x, dir.z], [10, 59, 0, 1, 0])
-  // 서버의 회전각 59도(마인플레이어 2.11)는 북동쪽(+x, -z)을 본다
-  assert.equal(postFor(new Vec3(0, 61, 0), 2.11, 59).stand.z, -4)
+test('드래곤 머리 밑 자리는 사방이 대칭이다', () => {
+  // 실측: 동쪽을 보고 앉으면 머리가 x 6.2~7.4에 온다
+  const spots = [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([x, z]) => postFor(new Vec3(x, 0, z), 59).stand)
+  assert.deepEqual(spots.map((p) => [p.x, p.y, p.z]), [[9, 59, 0], [0, 59, 9], [-9, 59, 0], [0, 59, -9]])
 })

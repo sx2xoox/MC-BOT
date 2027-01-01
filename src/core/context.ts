@@ -65,6 +65,8 @@ export class Memory implements PlanMemory {
   stronghold: Vec3 | null = null
   dragonDead = false
   salvage = false
+  /** 활 재료를 구하기 시작한 때 */
+  bowSince?: number
   /** 눈을 던지거나 틀에 끼우기 시작했다. 그때부터는 진주가 줄어도 진주 단계로 돌아가지 않는다 */
   eyesUsed = false
   /** 용암 위에 부어 둔 물. 흑요석을 캐는 동안에는 도로 떠 오지 않는다 */

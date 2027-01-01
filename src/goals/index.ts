@@ -2,6 +2,8 @@ import type { Stage } from '../core/planner.ts'
 import type { Ctx } from '../core/context.ts'
 import { getWood } from './getWood.ts'
 import { blazeRods } from './blazeRods.ts'
+import { beds } from './beds.ts'
+import { bow } from './bow.ts'
 import { salvage } from './salvage.ts'
 import { pearls } from './pearls.ts'
 import { leaveNether } from './leaveNether.ts'
@@ -32,6 +34,8 @@ export const GOALS: Record<Exclude<Stage, 'CLEAR'>, (ctx: Ctx) => Promise<void>>
   DIAMOND_ARMOR: getDiamonds,
   NETHER_KIT: netherKit,
   OBSIDIAN: getObsidian,
+  BEDS: beds,
+  BOW: bow,
   ENTER_NETHER: enterNether,
   SALVAGE: salvage,
   BLAZE_RODS: blazeRods,

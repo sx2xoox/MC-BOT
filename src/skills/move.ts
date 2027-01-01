@@ -117,7 +117,11 @@ export async function goTo(ctx: Ctx, goal: InstanceType<typeof goals.Goal>, time
   ctx.check()
   ctx.bot.pathfinder.setMovements(ctx.moves[mode])
   ctx.bot.pathfinder.thinkTimeout = 4000
-  await ctx.guard(ctx.bot.pathfinder.goto(goal), timeoutMs, '이동')
+  try { await ctx.guard(ctx.bot.pathfinder.goto(goal), timeoutMs, '이동') } catch (err) {
+    // 길이 없다고 해도 길찾기는 목표를 쥐고 계속 다시 셈하며, 그 뒤에 손수 캐는 것을 번번이 끊는다
+    ctx.bot.pathfinder.setGoal(null)
+    throw err
+  }
   // 빈 경로를 받으면 goto가 도착하지 않고도 성공을 돌려준다
   const p = feet(ctx.bot)
   if (![p, p.offset(0, 1, 0), p.offset(0, -1, 0)].some((q) => goal.isEnd(q as never))) throw new SkillFailed('이동: 도착하지 못함')

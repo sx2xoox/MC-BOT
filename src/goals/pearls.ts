@@ -3,11 +3,11 @@ import type { Entity } from 'prismarine-entity'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx, type Memory } from '../core/context.ts'
 import { nextStage, PEARLS, pearlCount } from '../core/planner.ts'
-import { dig, pickup, placeFiller, safeToOpen } from '../skills/blocks.ts'
+import { dig, pickup, placeAt, placeFiller, safeToOpen } from '../skills/blocks.ts'
 import { attacked, enraged, setLuring, swingMs } from '../skills/combat.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { findBlocks } from '../skills/gather.ts'
-import { equipWeapon, fillerCount, hasShield, snapshot } from '../skills/inventory.ts'
+import { count, equipWeapon, fillerCount, hasShield, snapshot } from '../skills/inventory.ts'
 import { centerOn, goals, goTo, nearestStandable, stepTo } from '../skills/move.ts'
 import { stockPicks } from '../skills/picks.ts'
 import { routeTo } from '../skills/route.ts'
@@ -108,7 +108,8 @@ async function pickSpot(ctx: Ctx, floor: Vec3[]): Promise<Vec3 | undefined> {
 }
 
 /** 발밑에 블록을 쌓아 n칸 올라선다. */
-export async function pillar(ctx: Ctx, top: number) {
+/** last를 주면 맨 윗칸은 그 블록으로 놓는다 */
+export async function pillar(ctx: Ctx, top: number, last?: string) {
   const { bot } = ctx
   await centerOn(ctx, feet(bot))
   for (let tries = 0; feet(bot).y < top && tries < 8; tries++) {
@@ -117,7 +118,7 @@ export async function pillar(ctx: Ctx, top: number) {
     bot.setControlState('jump', true)
     try {
       for (let t = 0; t < 20 && bot.entity.position.y < cell.y + 1.05; t++) await ctx.sleep(25)
-      await attempt(placeFiller(ctx, cell))
+      await attempt(last && cell.y === top - 1 && count(bot, last) ? placeAt(ctx, cell, last) : placeFiller(ctx, cell))
     } finally { bot.setControlState('jump', false) }
     for (let t = 0; t < 20 && !bot.entity.onGround; t++) await ctx.sleep(25)
   }

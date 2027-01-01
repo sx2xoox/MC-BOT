@@ -103,9 +103,11 @@ test('스피드런: 최소 철 장비 → 준비물 → 다이아 곡괭이 → 
   assert.equal(nextStage(run({}, [], { dimension: 'the_nether' }), m), 'BLAZE_RODS')
   assert.equal(nextStage(run({ blaze_rod: 7 }, [], { dimension: 'the_nether' }), m), 'PEARLS')
   assert.equal(nextStage(run({ blaze_rod: 1, blaze_powder: 2, ender_eye: 10, ender_pearl: 3 }, [], { dimension: 'the_nether' }), m), 'LEAVE_NETHER')
-  assert.equal(nextStage(run({ blaze_rod: 7, ender_pearl: 13 }), m), 'STRONGHOLD')
+  assert.equal(nextStage(run({ blaze_rod: 7, ender_pearl: 13 }), m), 'BOW')
+  assert.equal(nextStage(run({ blaze_rod: 7, ender_pearl: 13, bow: 1, arrow: 12 }), m), 'STRONGHOLD')
+  assert.equal(nextStage(run({ blaze_rod: 7, ender_pearl: 13 }), m, new Set(['BOW'])), 'STRONGHOLD')
   // 눈을 던지거나 끼우느라 줄어도 진주를 다시 모으러 가지 않는다
-  assert.equal(nextStage(run({ blaze_powder: 1, ender_eye: 4 }), { ...m, eyesUsed: true }), 'STRONGHOLD')
+  assert.equal(nextStage(run({ blaze_powder: 1, ender_eye: 4 }), { ...m, eyesUsed: true }, new Set(['BOW'])), 'STRONGHOLD')
   assert.equal(nextStage(run({}, [], { dimension: 'the_end' }), { ...m, eyesUsed: true }), 'DRAGON')
 })
 test('원목 분류', () => {

@@ -1,0 +1,53 @@
+import type { Entity } from 'prismarine-entity'
+import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
+import { ARROWS } from '../core/planner.ts'
+import { craft, ensureSticks, reclaimStations } from '../skills/craft.ts'
+import { hunt } from '../skills/hunt.ts'
+import { count, dropJunk } from '../skills/inventory.ts'
+import { explore } from '../skills/move.ts'
+import { getFlint } from './netherKit.ts'
+import { ensureSurface } from './surface.ts'
+
+/** 엔드 수정을 쏠 활과 화살. 오래 걸리면 포기하고 간다. 없어도 침대로 드래곤을 잡을 수는 있다. */
+const TIME_LIMIT = 8 * 60_000
+const RANGE = 40
+const DROPS = (n: string) => /^(string|arrow|bow|feather)$/.test(n)
+
+export async function bow(ctx: Ctx) {
+  const { bot, memory, log } = ctx
+  const have = (n: string) => count(bot, n)
+  const batches = () => Math.ceil(Math.max(0, ARROWS - have('arrow')) / 4)
+  const armed = () => have('bow') > 0 && !batches()
+  const giveUp = () => { memory.deferred.set('BOW', Date.now() + 60 * 60_000) }
+  memory.bowSince ??= Date.now()
+  if (Date.now() - memory.bowSince > TIME_LIMIT) {
+    log.event('bow', { bow: have('bow'), arrows: have('arrow') }, `활 준비를 그만둠 (활 ${have('bow')}, 화살 ${have('arrow')})`)
+    memory.bowSince = undefined
+    return giveUp()
+  }
+  await dropJunk(ctx)
+  const ready = Math.min(batches(), have('flint'), have('feather'))
+  if (!have('bow') && have('string') >= 3) { await ensureSticks(ctx, 3); await craft(ctx, 'bow') }
+  for (let n = 0; n < ready; n++) { await ensureSticks(ctx, 1); await craft(ctx, 'arrow') }
+  await reclaimStations(ctx)
+  if (armed()) { memory.bowSince = undefined; return }
+
+  const wanted = [
+    ...(!have('bow') ? ['spider'] : []),
+    ...(batches() ? ['skeleton', 'stray', 'bogged'] : []),
+    ...(have('feather') < batches() ? ['chicken'] : []),
+  ]
+  const prey = nearest(ctx, wanted)
+  if (prey) { if (!(await attempt(hunt(ctx, prey, DROPS)))) memory.ban(`prey${prey.id}`, 120_000); return }
+  // 거미가 있어야 활이 되므로 활부터 구한 다음에 부싯돌을 캔다
+  if (have('bow') && have('flint') < batches() && await attempt(getFlint(ctx, batches()))) return
+  await ensureSurface(ctx)
+  if (!(await attempt(explore(ctx)))) throw new SkillFailed('활 재료를 찾지 못함')
+}
+
+function nearest({ bot, memory }: Ctx, names: string[]): Entity | undefined {
+  const far = (e: Entity) => e.position.distanceTo(bot.entity.position)
+  return Object.values(bot.entities)
+    .filter((e) => names.includes(e.name ?? '') && e.isValid && !memory.banned(`prey${e.id}`) && far(e) < RANGE && Math.abs(e.position.y - bot.entity.position.y) < 8)
+    .sort((a, b) => far(a) - far(b))[0]
+}

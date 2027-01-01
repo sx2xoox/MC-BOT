@@ -3,16 +3,20 @@ import type { Block } from 'prismarine-block'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { locate, type Ray } from '../core/stronghold.ts'
-import { craftOnce } from '../skills/craft.ts'
+import { COOKABLE } from '../core/items.ts'
+import { coalCount, cookedCount } from '../core/planner.ts'
+import { craftOnce, reclaimStations } from '../skills/craft.ts'
 import { brushOff } from '../skills/combat.ts'
 import { findBlocks } from '../skills/gather.ts'
-import { count, equip, equipToolFor, find } from '../skills/inventory.ts'
+import { findPrey, hunt } from '../skills/hunt.ts'
+import { smelt } from '../skills/smelt.ts'
+import { count, dropJunk, equip, equipToolFor, find, snapshot } from '../skills/inventory.ts'
 import { goals, goTo } from '../skills/move.ts'
 import { routeTo } from '../skills/route.ts'
 import { runStraight } from '../skills/run.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
 import { ensureSurface } from './surface.ts'
-import { DIRS, at, dimensionOf, feet } from '../skills/world.ts'
+import { DIRS, at, dimensionOf, feet, isNight, reachesSky } from '../skills/world.ts'
 
 const SIGHT = 128
 const flat = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z)
@@ -25,6 +29,8 @@ const LEG = 14
 export async function stronghold(ctx: Ctx) {
   const { bot, memory } = ctx
   await makeEyes(ctx)
+  await dropJunk(ctx)
+  await forage(ctx)
   const frames = findBlocks(ctx, ['end_portal_frame'], SIGHT, undefined, 12)
   if (frames.length) return openPortal(ctx, frames)
   if (!memory.stronghold) memory.stronghold = await triangulate(ctx)
@@ -33,6 +39,18 @@ export async function stronghold(ctx: Ctx) {
   // 바로 위까지 왔는데 포탈 방이 보이지 않으면 요새 깊이까지 내려가 둘레를 본다
   await tunnelTo(ctx, new Vec3(target.x, 32, target.z), 3)
   memory.stronghold = null
+}
+
+/** 엔드에서는 먹을 것이 나지 않는다. 가는 길에 보이는 동물을 잡아 굽는다 */
+const END_FOOD = 8, PREY_RANGE = 24
+async function forage(ctx: Ctx) {
+  const { bot } = ctx
+  const raw = () => Object.keys(COOKABLE).filter((n) => count(bot, n) > 0)
+  const have = () => cookedCount(snapshot(bot)) + raw().reduce((n, name) => n + count(bot, name), 0)
+  if (cookedCount(snapshot(bot)) >= END_FOOD || !reachesSky(bot) || isNight(bot)) return
+  for (let prey = findPrey(ctx, PREY_RANGE); prey && have() < END_FOOD; prey = findPrey(ctx, PREY_RANGE)) if (!(await attempt(hunt(ctx, prey)))) ctx.memory.ban(`prey${prey.id}`, 120_000)
+  if (!raw().length || (have() < END_FOOD && bot.food > 12) || !coalCount(snapshot(bot))) return
+  await attempt((async () => { for (const name of raw()) await smelt(ctx, name); await reclaimStations(ctx) })())
 }
 
 async function makeEyes(ctx: Ctx) {

@@ -41,11 +41,11 @@ export interface PlanMemory {
   waterPoured?: boolean
 }
 
-export type Stage = 'GET_WOOD' | 'STONE_TOOLS' | 'GET_FOOD' | 'GET_IRON' | 'SMELT_AND_GEAR' | 'NETHER_KIT' | 'DIAMOND_TOOLS' | 'DIAMOND_ARMOR' | 'OBSIDIAN' | 'ENTER_NETHER' | 'SALVAGE' | 'BLAZE_RODS' | 'PEARLS' | 'LEAVE_NETHER' | 'STRONGHOLD' | 'DRAGON' | 'SURVIVE_NIGHT' | 'CLEAR'
+export type Stage = 'GET_WOOD' | 'STONE_TOOLS' | 'GET_FOOD' | 'GET_IRON' | 'SMELT_AND_GEAR' | 'NETHER_KIT' | 'DIAMOND_TOOLS' | 'DIAMOND_ARMOR' | 'OBSIDIAN' | 'BEDS' | 'BOW' | 'ENTER_NETHER' | 'SALVAGE' | 'BLAZE_RODS' | 'PEARLS' | 'LEAVE_NETHER' | 'STRONGHOLD' | 'DRAGON' | 'SURVIVE_NIGHT' | 'CLEAR'
 /** 밤은 다이아를 캐며 땅속에서 넘기므로 SURVIVE_NIGHT은 대개 이미 끝나 있다. */
 export const STAGES: Record<Route, Stage[]> = {
   survival: ['GET_WOOD', 'STONE_TOOLS', 'GET_FOOD', 'GET_IRON', 'SMELT_AND_GEAR', 'DIAMOND_TOOLS', 'DIAMOND_ARMOR', 'SURVIVE_NIGHT', 'CLEAR'],
-  speedrun: ['GET_WOOD', 'STONE_TOOLS', 'GET_FOOD', 'GET_IRON', 'SMELT_AND_GEAR', 'NETHER_KIT', 'DIAMOND_TOOLS', 'OBSIDIAN', 'ENTER_NETHER', 'SALVAGE', 'BLAZE_RODS', 'PEARLS', 'LEAVE_NETHER', 'STRONGHOLD', 'DRAGON', 'CLEAR'],
+  speedrun: ['GET_WOOD', 'STONE_TOOLS', 'GET_FOOD', 'GET_IRON', 'SMELT_AND_GEAR', 'NETHER_KIT', 'DIAMOND_TOOLS', 'OBSIDIAN', 'BEDS', 'BOW', 'ENTER_NETHER', 'SALVAGE', 'BLAZE_RODS', 'PEARLS', 'LEAVE_NETHER', 'STRONGHOLD', 'DRAGON', 'CLEAR'],
 }
 
 export const FOOD_TARGET = 6
@@ -65,6 +65,10 @@ export const EXIT_OBSIDIAN = PORTAL_OBSIDIAN + 4
 export const BLAZE_RODS = 7
 /** 엔드 포탈 틀 12칸 몫에 던지다 깨질 하나 */
 export const PEARLS = 13
+/** 드래곤이 한 번 앉을 때 둘에서 셋을 터뜨린다 */
+export const BEDS = 6
+/** 만들어 둔 침대와 같은 색 양털 셋씩 */
+export const bedCount = (s: Snapshot) => Object.entries(s.items).reduce((n, [name, c]) => n + (isBed(name) ? c : name.endsWith('_wool') ? Math.floor(c / 3) : 0), 0)
 export const pearlCount = (s: Snapshot) => (s.items.ender_pearl ?? 0) + (s.items.ender_eye ?? 0)
 /** 눈을 만들며 막대가 줄어도 모은 것으로 친다 (가루 둘이 막대 하나) */
 export const rodCount = (s: Snapshot) => (s.items.blaze_rod ?? 0) + ((s.items.blaze_powder ?? 0) + (s.items.ender_eye ?? 0)) / 2
@@ -172,6 +176,11 @@ function fuelReady(s: Snapshot): boolean {
   return left <= 0 || canBurnPlanks(s, left)
 }
 
+/** 수정 여덟 개에 하나씩, 빗나갈 몫 네 발 */
+export const ARROWS = 12
+const armed = (s: Snapshot) => has(s, 'bow') && (s.items.arrow ?? 0) >= ARROWS
+const eyesReady = (s: Snapshot, m: PlanMemory) => m.eyesUsed || has(s, 'ender_eye') || (isStageDone('BLAZE_RODS', s, m) && isStageDone('PEARLS', s, m))
+
 const obsidianReady = (s: Snapshot, m: PlanMemory) => (s.items.obsidian ?? 0) + (m.obsidianPlaced ?? 0) >= PORTAL_OBSIDIAN
 
 export const beforeNether = (s: Snapshot, m: PlanMemory) => s.route === 'speedrun' && obsidianReady(s, m) && !m.obsidianPlaced && s.dimension !== 'the_nether'
@@ -195,6 +204,8 @@ export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
     case 'DIAMOND_TOOLS': return diamondToolsReady(s) || (s.route === 'speedrun' && obsidianReady(s, m))
     case 'DIAMOND_ARMOR': return missingDiamond(s).length === 0
     case 'OBSIDIAN': return obsidianReady(s, m)
+    case 'BEDS': return !beforeNether(s, m) || count(s, isBed) >= BEDS
+    case 'BOW': return armed(s) || (!beforeNether(s, m) && !eyesReady(s, m))
     case 'ENTER_NETHER': return s.dimension === 'the_nether'
     case 'SALVAGE': return !m.salvage || (s.items.obsidian ?? 0) >= EXIT_OBSIDIAN
     case 'BLAZE_RODS': return rodCount(s) >= BLAZE_RODS - 0.5
@@ -213,7 +224,7 @@ export function nextStage(s: Snapshot, m: PlanMemory, deferred: ReadonlySet<Stag
   if (s.dimension === 'the_end') return m.dragonDead || s.route !== 'speedrun' ? 'CLEAR' : 'DRAGON'
   // 눈은 요새를 찾을 때에야 만든다. 봇을 껐다 켜도 눈이 있으면 이어서 간다
   // 막대와 진주를 다 모았으면 지상으로 돌아와도 포탈을 다시 짓지 않는다
-  if (s.route === 'speedrun' && (m.eyesUsed || has(s, 'ender_eye') || (isStageDone('BLAZE_RODS', s, m) && isStageDone('PEARLS', s, m)))) return 'STRONGHOLD'
+  if (s.route === 'speedrun' && eyesReady(s, m)) return deferred.has('BOW') || armed(s) ? 'STRONGHOLD' : 'BOW'
   const next = STAGES[s.route ?? 'survival'].find((st) => !deferred.has(st) && !isStageDone(st, s, m)) ?? 'CLEAR'
   // 준비물은 지상에서 구해야 하므로, 밤이면 땅속 일인 다이아를 먼저 한다
   return next === 'NETHER_KIT' && s.night && !isStageDone('DIAMOND_TOOLS', s, m) ? 'DIAMOND_TOOLS' : next

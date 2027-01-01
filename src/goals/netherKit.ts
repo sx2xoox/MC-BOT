@@ -24,7 +24,7 @@ export async function netherKit(ctx: Ctx) {
 }
 
 /** 자갈 하나를 놓고 캐기를 되풀이한다. 캘 때마다 10% 확률로 부싯돌이 나온다. */
-async function getFlint(ctx: Ctx) {
+export async function getFlint(ctx: Ctx, n = 1) {
   const { bot, memory } = ctx
   const nearest = () => findBlocks(ctx, ['gravel'], 48, (p) => !memory.dangerous(p) && exposed(bot, p))[0]
   await seek(ctx, '자갈', () => !!nearest(), async () => {
@@ -36,7 +36,7 @@ async function getFlint(ctx: Ctx) {
     await pickup(ctx, 5, (n) => n === 'gravel' || n === 'flint', 5000)
     return count(bot, 'gravel') + count(bot, 'flint') > 0
   })
-  for (let i = 0; i < 80 && !count(bot, 'flint'); i++) {
+  for (let i = 0; i < 80 * n && count(bot, 'flint') < n; i++) {
     if (!count(bot, 'gravel')) throw new SkillFailed('자갈이 떨어짐')
     const spot = await findStationSpot(ctx)
     await placeAt(ctx, spot, 'gravel')

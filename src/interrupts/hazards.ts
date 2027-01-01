@@ -4,6 +4,7 @@ import type { Interrupt } from '../core/engine.ts'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { dig, inReach, placeFiller } from '../skills/blocks.ts'
 import { fillBucket, pourWater } from '../skills/bucket.ts'
+import { isBracing } from '../skills/combat.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { count } from '../skills/inventory.ts'
 import { airRoute, cornerSafeAim, explore, goNear, goTo, goals, nearestStandable, stepTo, swimTo } from '../skills/move.ts'
@@ -21,7 +22,7 @@ export const lava: Interrupt = {
   priority: 100,
   should: ({ bot }) => {
     const f = feet(bot)
-    if ([f, f.offset(0, 1, 0)].some((p) => HARMFUL.has(at(bot, p)?.name ?? ''))) return true
+    if ([f, f.offset(0, 1, 0)].some((p) => { const name = at(bot, p)?.name ?? ''; return HARMFUL.has(name) && !(isBracing() && /fire$/.test(name)) })) return true
     if (onMagma(bot)) return true
     // 용암 표면에서 떠오른 순간에는 몸이 공기 중에 있어도 아직 빠져 있는 것이다
     if (isLava(at(bot, f.offset(0, -1, 0)))) return true
@@ -295,6 +296,7 @@ export const embedded: Interrupt = {
   name: '매몰 탈출',
   priority: 90,
   should: ({ bot }) => {
+    if (bot.isSleeping) return false // 누운 몸은 침대 블록과 겹친다
     const b = at(bot, feet(bot).offset(0, 1, 0))
     return (isSolid(b) && !isAir(b) && falling(b!.name)) || inBlock(bot)
   },
