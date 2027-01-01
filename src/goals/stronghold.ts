@@ -16,7 +16,7 @@ import { stockPicks, stockShovel } from '../skills/picks.ts'
 import { count, dropJunk, equip, equipToolFor, find, snapshot } from '../skills/inventory.ts'
 import { fillBucket, findWater } from '../skills/bucket.ts'
 import { diveIn } from '../skills/dive.ts'
-import { explore, goals, goTo, nearestStandable } from '../skills/move.ts'
+import { crossWater, explore, goals, goTo, nearestStandable } from '../skills/move.ts'
 import { routeTo } from '../skills/route.ts'
 import { runStraight } from '../skills/run.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
@@ -125,8 +125,13 @@ async function triangulate(ctx: Ctx): Promise<Vec3> {
   /** 첫 방향의 직선에서 옆으로 벗어난 거리 */
   const aside = () => Math.abs((bot.entity.position.x - a.x) * a.dz - (bot.entity.position.z - a.z) * a.dx) / n
   if (flat(new Vec3(a.x, 0, a.z), bot.entity.position) > 300) { first = null; throw new SkillFailed('첫 눈을 던진 데서 너무 멀어짐') }
+  // 물에 떠서는 길찾기가 듣지 않는다. 곧장 옆으로 헤엄친다
+  if (bot.entity.isInWater) {
+    memory.divingUntil = Date.now() + 20_000
+    try { await attempt(crossWater(ctx, Math.atan2(a.dx, -a.dz), SIDESTEP + 2)) } finally { memory.divingUntil = 0 }
+  }
   for (const s of [1, -1, 2, -2]) {
-    if (aside() > SIDESTEP / 2) break
+    if (aside() > SIDESTEP / 2 || bot.entity.isInWater) break
     await attempt(goTo(ctx, new goals.GoalNearXZ(a.x - (a.dz / n) * SIDESTEP * s, a.z + (a.dx / n) * SIDESTEP * s, 2), 12_000))
   }
   if (aside() <= SIDESTEP / 2) { await explore(ctx); throw new SkillFailed('옆으로 비켜설 수 없음') }
@@ -180,11 +185,29 @@ async function cast(ctx: Ctx): Promise<Ray> {
 /** 던진 눈은 다섯에 넷이 깨지지 않고 떨어진다. 하나라도 모자라면 포탈을 열지 못하므로 줍고 간다 */
 async function collectEyes(ctx: Ctx) {
   const { bot } = ctx
-  if (bot.entity.isInWater) return
   const flying = () => Object.values(bot.entities).some((e) => /^(eye_of_ender|ender_eye)/.test(e.name ?? ''))
   for (let t = 0; t < 120 && flying(); t++) { ctx.progress(); await ctx.sleep(25) }
   await ctx.sleep(500)
+  if (bot.entity.isInWater) return fish(ctx)
   await attempt(pickup(ctx, 24, isEye, 10_000))
+}
+/** 물에 떨어진 것은 수면으로 떠오른다. 떠 있는 채로 헤엄쳐 가 줍는다 */
+async function fish(ctx: Ctx) {
+  const { bot, memory } = ctx
+  const float = () => Object.values(bot.entities).find((e) => e.name === 'item' && e.position.distanceTo(bot.entity.position) < 24 && isEye(e.getDroppedItem()?.name ?? ''))
+  try {
+    for (const end = Date.now() + 12_000; Date.now() < end;) {
+      const item = float()
+      if (!item) return
+      memory.divingUntil = Date.now() + 2000
+      const d = item.position.minus(bot.entity.position)
+      await bot.look(Math.atan2(-d.x, -d.z), 0, true)
+      bot.setControlState('jump', d.y > -1)
+      bot.setControlState('forward', Math.hypot(d.x, d.z) > 0.4)
+      ctx.progress()
+      await ctx.sleep(50)
+    }
+  } finally { bot.clearControlStates(); memory.divingUntil = 0 }
 }
 const isEye = (n: string) => n === 'ender_eye'
 const dropped = (bot: Ctx['bot']) => Object.values(bot.entities).some((e) => e.name === 'item' && e.position.distanceTo(bot.entity.position) < 24 && isEye(e.getDroppedItem()?.name ?? ''))
@@ -195,7 +218,7 @@ const AROUND = 120
 export async function wander(ctx: Ctx) {
   const { bot, memory } = ctx
   if (!memory.stronghold && !memory.banned('locate')) {
-    memory.ban('locate', 120_000)
+    memory.ban('locate', 15_000)
     await ensureSurface(ctx)
     await attempt((async () => { await makeEyes(ctx); memory.stronghold = await triangulate(ctx) })())
   }

@@ -362,7 +362,7 @@ const underSea = (bot: Bot) => {
 
 const CROSS_MS = 45_000
 /** 수면으로 떠올라 한 방향으로 헤엄친다. 충분히 간 뒤 뭍에 닿거나 시간이 다 되면 멈춘다 */
-async function crossWater(ctx: Ctx, heading: number) {
+export async function crossWater(ctx: Ctx, heading: number, far = Infinity) {
   const { bot } = ctx
   const from = bot.entity.position.clone()
   const gone = () => Math.hypot(bot.entity.position.x - from.x, bot.entity.position.z - from.z)
@@ -371,6 +371,7 @@ async function crossWater(ctx: Ctx, heading: number) {
   try {
     for (const end = Date.now() + CROSS_MS; Date.now() < end;) {
       ctx.progress()
+      if (gone() > far) return
       const f = feet(bot), above = f.offset(0, 2, 0)
       const sunk = isWet(at(bot, f.offset(0, 1, 0))) || !isWet(at(bot, f))
       if (gone() > 12 && bot.entity.onGround && !isWet(at(bot, f))) return
