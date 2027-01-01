@@ -54,8 +54,11 @@ export function attachAssailants(bot: Bot): () => void {
 /** 포탈 방의 좀벌레는 하나하나 상대하면 끝이 없다. 한 번에 1밖에 못 깎으므로 체력이 넉넉하면 무시하고 할 일을 한다 */
 let brushingUntil = 0
 export const brushOff = (bot: Bot, ms = 3000) => { brushingUntil = bot.health > 11 ? Date.now() + ms : 0 }
-const rangeOf = (e: Entity) => (e.name === 'silverfish' && Date.now() < brushingUntil ? 0 : hasTrident(e) ? 18 : angryEnderman(e) ? 16 : HOSTILE[e.name ?? ''] ?? 0)
-export const isHostile = (e: Entity) => (e.name ?? '') in HOSTILE || angryEnderman(e)
+/** 먼저 덤비지 않지만 새끼 곁이나 맞은 뒤에는 쫓아와 때리는 동물. 나를 때린 놈만 적으로 친다 */
+const GRUDGING = /^(polar_bear|wolf|llama|trader_llama|panda|goat|zombified_piglin)$/
+const grudge = (e: Entity) => hitMe.has(e.id) && GRUDGING.test(e.name ?? '')
+const rangeOf = (e: Entity) => (e.name === 'silverfish' && Date.now() < brushingUntil ? 0 : hasTrident(e) ? 18 : angryEnderman(e) ? 16 : HOSTILE[e.name ?? ''] ?? (grudge(e) ? 12 : 0))
+export const isHostile = (e: Entity) => (e.name ?? '') in HOSTILE || grudge(e) || angryEnderman(e)
 
 const eye = (bot: Bot) => bot.entity.position.offset(0, 1.62, 0)
 const dist = (bot: Bot, e: Entity) => bot.entity.position.distanceTo(e.position)
