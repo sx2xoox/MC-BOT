@@ -9,7 +9,7 @@ import { bestWeapon, equipWeapon, fillerCount, hasShield } from './inventory.ts'
 import { atCell, inDen, regain } from './den.ts'
 import { fleeFrom, goals } from './move.ts'
 import { inRock, tunnelAlong, tunnelStep } from './tunnel.ts'
-import { dimensionOf, DIRS, at, clearLine, feet, HARMFUL, isEnclosed, isLiquid, isSolid, openings } from './world.ts'
+import { dimensionOf, DIRS, at, clearLine, feet, HARMFUL, isEnclosed, isLiquid, isPassable, isSolid, openings } from './world.ts'
 
 /** 이름 → 위협으로 보는 거리. 중립 몹(엔더맨·좀비 피글린 등)은 일부러 뺐다. */
 const HOSTILE: Record<string, number> = {
@@ -157,7 +157,7 @@ export const swingMs = (bot: Bot) => {
 export async function defend(ctx: Ctx, enough: (foes: Entity[]) => boolean = () => false) {
   const { bot } = ctx
   let lastHit = 0
-  let shielding = false, raisedAt = 0
+  let shielding = false, raisedAt = 0, fleeing = false
   let chasing: number | null = null
   const shield = (on: boolean) => {
     if ((on === shielding && !(on && Date.now() - raisedAt > 400)) || (on && !hasShield(bot))) return
@@ -190,6 +190,19 @@ export async function defend(ctx: Ctx, enough: (foes: Entity[]) => boolean = () 
         await ctx.sleep(50)
         continue
       }
+      const fuse = !bomb && swelling(bot)
+      const way = fuse ? escapeYaw(bot, fuse) : null
+      if (way !== null) {
+        // 방패가 없으면 터지기 전에 달려 벗어난다. 7칸 밖이면 부풀던 것도 가라앉는다
+        stopChase(); fleeing = true
+        bot.setControlState('back', false)
+        await bot.look(way, 0, true)
+        bot.setControlState('forward', true); bot.setControlState('sprint', true)
+        bot.setControlState('jump', bot.entity.onGround && stepUp(bot, way))
+        await ctx.sleep(50)
+        continue
+      }
+      if (fleeing) { fleeing = false; bot.clearControlStates() }
       const shot = hasShield(bot) && incoming(bot)
       const inReach = Date.now() - lastHit >= swingMs(bot) && threats(bot).some((e) => dist(bot, e) <= 3.3)
       if (shot && !(inReach && !(shot.ball && shot.close < 6))) { // 칼이 닿는 놈이 있으면 쏘기 전에 때리는 편이 낫다
@@ -287,6 +300,37 @@ function manageable(bot: Bot): number {
 
 /** 최근 때린 엔티티 → 처치 판정용 */
 export const attacked = new Map<number, number>()
+
+const ahead = (yaw: number, n: number) => ({ x: -Math.sin(yaw) * n, z: -Math.cos(yaw) * n })
+/** 바로 앞이 한 칸 턱인가 */
+function stepUp(bot: Bot, yaw: number): boolean {
+  const d = ahead(yaw, 0.8)
+  return isSolid(at(bot, bot.entity.position.offset(d.x, 0.01, d.z).floored()))
+}
+/** 그 몹에게서 멀어지면서 발 디딜 곳이 가장 멀리 이어진 쪽. 세 칸도 못 가면 null */
+function escapeYaw(bot: Bot, foe: Entity): number | null {
+  let best: number | null = null, far = 2.9
+  for (let i = 0; i < 16; i++) {
+    const yaw = (i * Math.PI) / 8
+    let y = feet(bot).y, n = 0
+    for (; n < 7; n++) {
+      const d = ahead(yaw, n + 1)
+      const c = bot.entity.position.offset(d.x, 0, d.z).floored()
+      const fits = (h: number) => {
+        c.y = h
+        return [c, c.offset(0, 1, 0)].every((q) => isPassable(at(bot, q)) && !isLiquid(at(bot, q)) && !HARMFUL.has(at(bot, q)?.name ?? '')) &&
+          isSolid(at(bot, c.offset(0, -1, 0))) && !HARMFUL.has(at(bot, c.offset(0, -1, 0))!.name)
+      }
+      const h = [y, y - 1, y + 1, y - 2].find(fits)
+      if (h === undefined) break
+      y = h
+    }
+    const d = ahead(yaw, n)
+    const gap = bot.entity.position.offset(d.x, 0, d.z).distanceTo(foe.position) - dist(bot, foe) * 0.5
+    if (n >= 3 && gap > far) { far = gap; best = yaw }
+  }
+  return best
+}
 
 /** 뒷걸음질해도 낭떠러지·용암으로 떨어지지 않는가 */
 function safeBehind(bot: Bot): boolean {
