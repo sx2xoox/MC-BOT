@@ -1,4 +1,5 @@
 import type { Block } from 'prismarine-block'
+import type { Bot } from 'mineflayer'
 import type { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { FILLER_BLOCKS } from '../core/items.ts'
@@ -47,6 +48,18 @@ const CLICKABLE = /crafting_table|furnace|smoker|chest|barrel|door|_bed$|anvil|t
 const supportFace = (ctx: Ctx, pos: Vec3) =>
   FACES.find((f) => { const b = at(ctx.bot, pos.plus(f)); return isSolid(b) && !CLICKABLE.test(b!.name) })
 
+const REFUSALS = 3
+let refused = 0
+
+/** 가방이 서버와 어긋나 없는 블록을 놓으려 들 때, 틀린 상태 번호로 빈 곳을 눌러 전체를 다시 받는다 */
+async function resyncInventory(bot: Bot) {
+  if (bot.currentWindow) return
+  const fresh = new Promise<void>((done) => { bot._client.once('window_items', () => done()); setTimeout(done, 500) })
+  bot._client.write('window_click', { windowId: 0, stateId: -1, slot: -999, mouseButton: 0, mode: 0, changedSlots: [], cursorItem: { itemCount: 0 } })
+  await fresh
+  if (process.env.DEBUG_BOT) console.debug(`  · 가방을 다시 맞춤, 손에 ${bot.heldItem?.name}x${bot.heldItem?.count}`)
+}
+
 /** 이웃한 단단한 블록을 짚고 pos 칸에 블록을 놓는다. 물·용암 칸도 덮어쓴다. */
 export async function placeAt(ctx: Ctx, pos: Vec3, match: string | ((n: string) => boolean)) {
   const { bot } = ctx
@@ -61,7 +74,20 @@ export async function placeAt(ctx: Ctx, pos: Vec3, match: string | ((n: string) 
   await equip(ctx, item)
   const ref = at(bot, pos.plus(face))!
   await bot.lookAt(center(ref.position).minus(face.scaled(0.5)), true) // placeBlock의 느린 시선 회전을 건너뛴다
-  await ctx.guard(bot.placeBlock(ref, face.scaled(-1)), 6000, `${item.name} 설치`)
+  const slot = item.slot, before = bot.inventory.slots[slot]?.count ?? 0
+  try {
+    await ctx.guard(bot.placeBlock(ref, face.scaled(-1)), 6000, `${item.name} 설치`)
+    refused = 0
+  } catch (e) {
+    if (++refused >= REFUSALS) { refused = 0; await resyncInventory(bot) }
+    throw e
+  }
+  // 서버는 남은 개수를 틱이 끝나야 알려 준다. 한 틱에 여러 개를 놓으면 다 쓴 블록을 계속 쥐고 있게 되므로 바로 줄여 둔다
+  const left = bot.inventory.slots[slot]
+  if (left?.type === item.type && left.count === before) {
+    if (before > 1) left.count--
+    else bot.inventory.updateSlot(slot, null as never)
+  }
 }
 
 /** 짚을 곳이 없는 칸을 메우기 전에 받침을 놓을 이웃 칸. 자기 몸이 있는 칸에는 놓을 수 없다. */
