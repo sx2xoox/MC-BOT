@@ -175,7 +175,7 @@ export function liquidRefuge(bot: Bot, liquid: 'lava' | 'water'): { shore: Vec3;
 export const drowning: Interrupt = {
   name: '익사 회피',
   priority: 95,
-  should: ({ bot }) => (bot.oxygenLevel ?? 20) <= 15 && isLiquid(at(bot, bot.entity.position.offset(0, 1.62, 0).floored())),
+  should: ({ bot, memory }) => Date.now() > memory.divingUntil && (bot.oxygenLevel ?? 20) <= 15 && isLiquid(at(bot, bot.entity.position.offset(0, 1.62, 0).floored())),
   async run(ctx) {
     const { bot } = ctx
     const end = Date.now() + 15_000
@@ -227,7 +227,8 @@ export function adrift(): Interrupt {
   return {
     name: '물에서 나가기',
     priority: 65, // 물에 뜬 채 밤 대피를 하면 물속에 자신을 가두므로 그보다 먼저
-    should({ bot }) {
+    should({ bot, memory }) {
+      if (Date.now() < memory.divingUntil) { anchor = null; return false }
       const f = feet(bot)
       const floating = [f, f.offset(0, -1, 0)].some((p) => at(bot, p)?.name === 'water') && !isSolid(at(bot, f.offset(0, -1, 0)))
       if (!floating || !anchor || anchor.distanceTo(bot.entity.position) > 5) { anchor = floating ? bot.entity.position.clone() : null; since = Date.now() }

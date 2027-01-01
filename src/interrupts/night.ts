@@ -45,7 +45,7 @@ const geared = ({ bot }: Ctx) => armorPieces(bot) >= 1 && hasShield(bot) && bot.
 export const night: Interrupt = {
   name: '야간 대피',
   priority: 40,
-  should: (ctx) => canNap(ctx) || (isNight(ctx.bot) && !trekking(ctx) && ((outside(ctx) && !outing(ctx)) || !canKeepDigging(ctx))),
+  should: (ctx) => Date.now() > ctx.memory.divingUntil && ((canNap(ctx) && !ctx.bot.entity.isInWater) || (isNight(ctx.bot) && !trekking(ctx) && ((outside(ctx) && !outing(ctx)) || !canKeepDigging(ctx)))),
   async run(ctx) {
     const { bot } = ctx
     if (trekking(ctx)) { ctx.memory.ban('nap', 30_000); await sleepInBed(ctx); return }

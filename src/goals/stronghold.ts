@@ -15,6 +15,7 @@ import { dig, pickup } from '../skills/blocks.ts'
 import { stockPicks } from '../skills/picks.ts'
 import { count, dropJunk, equip, equipToolFor, find, snapshot } from '../skills/inventory.ts'
 import { fillBucket, findWater } from '../skills/bucket.ts'
+import { diveIn } from '../skills/dive.ts'
 import { explore, goals, goTo, nearestStandable } from '../skills/move.ts'
 import { routeTo } from '../skills/route.ts'
 import { runStraight } from '../skills/run.ts'
@@ -47,6 +48,7 @@ export async function stronghold(ctx: Ctx) {
   const target = memory.stronghold
   if (flat(target, bot.entity.position) > 24) return trek(ctx, target)
   // 바로 위까지 왔는데 포탈 방이 보이지 않으면 요새 깊이까지 내려가 둘레를 본다
+  if (wet(bot, feet(bot)) && !nearestStandable(bot, 40, (p) => !wet(bot, p))) await diveIn(ctx, target)
   await tunnelTo(ctx, new Vec3(target.x, 32, target.z), 3)
   memory.stronghold = null
 }
@@ -132,6 +134,12 @@ async function triangulate(ctx: Ctx): Promise<Vec3> {
 /** 엔더의 눈을 던져 나는 방향을 잰다. 깨지지 않고 가까이 떨어지면 줍는다. */
 async function throwEye(ctx: Ctx): Promise<Ray> {
   const { bot, memory } = ctx
+  // 바다 위에서도 던진다. 떠 있는 동안 뭍을 찾으러 가느라 끊기지 않게 한다
+  if (bot.entity.isInWater) { memory.divingUntil = Date.now() + 15_000; bot.setControlState('jump', true) }
+  try { return await cast(ctx) } finally { memory.divingUntil = 0; bot.setControlState('jump', false) }
+}
+async function cast(ctx: Ctx): Promise<Ray> {
+  const { bot, memory } = ctx
   const item = find(bot, 'ender_eye')
   if (!item) throw new SkillFailed('엔더의 눈이 없음')
   await equip(ctx, item)
@@ -153,6 +161,7 @@ async function throwEye(ctx: Ctx): Promise<Ray> {
   if (process.env.DEBUG_BOT) console.debug(`  · 눈 ${from} → ${last}`)
   // 다섯에 넷은 깨지지 않고 떨어진다. 진주 하나 더 구하는 데 1분이 걸리므로 줍고 간다
   const direction = { x: from.x, z: from.z, dx: last.x - from.x, dz: last.z - from.z }
+  if (bot.entity.isInWater) return direction
   for (let t = 0; t < 120 && bot.entities[eye.id]; t++) { ctx.progress(); await ctx.sleep(25) }
   await ctx.sleep(500)
   await attempt(pickup(ctx, 24, (n) => n === 'ender_eye', 10_000))
@@ -202,7 +211,7 @@ async function openPortal(ctx: Ctx, frames: Vec3[]) {
   // 물속에서 파고들면 다섯 배 느리고 숨이 차서 자꾸 되올라온다. 뭍으로 나와 거기서 내려간다
   if (bot.entity.position.y - mid.y > 20 && wet(bot, feet(bot))) {
     const land = nearestStandable(bot, 40, (p) => !wet(bot, p))
-    if (land) await attempt(goTo(ctx, new goals.GoalBlock(land.x, land.y, land.z), 20_000))
+    if (!(land && await attempt(goTo(ctx, new goals.GoalBlock(land.x, land.y, land.z), 20_000))) && !(await diveIn(ctx, mid))) throw new SkillFailed('바다 밑으로 들어갈 데가 없음')
   }
   if (!memory.eyesUsed || empty().length === 12) log.event('stronghold', { pos: mid, left: empty().length }, `엔드 포탈 방 발견 @ ${mid}`)
   // 스포너를 그냥 두면 좀벌레가 끝없이 나온다

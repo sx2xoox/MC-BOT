@@ -64,6 +64,8 @@ export class Memory implements PlanMemory {
   /** 엔더의 눈으로 알아낸 요새 시작 지점 */
   stronghold: Vec3 | null = null
   dragonDead = false
+  /** 일부러 잠수하는 동안. 이때까지는 숨과 밤을 잠수가 알아서 챙긴다 */
+  divingUntil = 0
   salvage = false
   /** 활 재료를 구하기 시작한 때 */
   bowSince?: number

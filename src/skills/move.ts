@@ -380,7 +380,8 @@ async function crossWater(ctx: Ctx, heading: number) {
       await bot.look(Math.atan2(-Math.cos(heading), -Math.sin(heading)), 0, true)
       bot.setControlState('jump', true)
       bot.setControlState('forward', !(gone() < 1 && sunk) || Date.now() - stuckAt > 1500)
-      bot.setControlState('sprint', true)
+      // 잠긴 채 달리면 서버는 엎드려 헤엄치는 것으로 보아, 물 위에 떠 있어도 눈이 잠겨 숨이 준다
+      bot.setControlState('sprint', !bot.entity.isInWater)
       await ctx.sleep(50)
     }
   } finally { bot.clearControlStates() }

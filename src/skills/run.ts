@@ -76,7 +76,7 @@ export async function runStraight(ctx: Ctx, target: Vec3, maxMs = 20_000, within
       if (move.startsWith('막힘')) { await ctx.sleep(40); continue }
       await bot.look(Math.atan2(-d.x, -d.z), 0, true)
       bot.setControlState('forward', true)
-      bot.setControlState('sprint', true)
+      bot.setControlState('sprint', !bot.entity.isInWater)
       bot.setControlState('jump', move === 'jump')
       if (left() < best - 0.5) { best = left(); bestAt = Date.now(); detouring = false; ctx.progress() }
       else if (Date.now() - bestAt > (detouring ? DETOUR_MS : STALL_MS)) { why = '제자리'; break }

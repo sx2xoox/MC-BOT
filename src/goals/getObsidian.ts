@@ -59,6 +59,11 @@ async function work(ctx: Ctx) {
       if (bot.entity.position.distanceTo(from) < 5) memory.ban(seen, 60_000) // 출발도 못 했으면 잠시 뒤 다시 해 본다
       continue
     }
+    // 물을 뜬 물가에 잠긴 채로는 어느 쪽으로도 파지 못한다. 마른 데로 나와서 내려간다
+    if (DIRS.some((d) => isLiquid(at(bot, feet(bot).plus(d)))) || isLiquid(at(bot, feet(bot)))) {
+      const dry = nearestStandable(bot, 24, (p) => [-2, 0, 2].every((x) => [-2, 0, 2].every((z) => [0, -1, -2].every((y) => !isLiquid(at(bot, p.offset(x, y, z)))))))
+      if (dry) await attempt(goTo(ctx, new goals.GoalBlock(dry.x, dry.y, dry.z), 20_000))
+    }
     steerFromSculk(ctx)
     const depth = diamondDepth(bot)
     await tunnelAlong(ctx, 24, () => (feet(bot).y > depth + 1 ? -1 : feet(bot).y < depth - 1 ? 1 : 0), () => !!findBank(ctx))
