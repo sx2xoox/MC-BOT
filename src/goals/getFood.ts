@@ -1,6 +1,6 @@
 import { attempt, type Ctx } from '../core/context.ts'
 import { COOKABLE } from '../core/items.ts'
-import { cookedCount, foodTarget, gearComplete } from '../core/planner.ts'
+import { cookedCount, foodTarget, gearComplete, NETHER_FOOD } from '../core/planner.ts'
 import { count, dropJunk, snapshot } from '../skills/inventory.ts'
 import { findPrey, hunt } from '../skills/hunt.ts'
 import { explore } from '../skills/move.ts'
@@ -26,7 +26,8 @@ export async function getFood(ctx: Ctx) {
     const prey = findPrey(ctx)
     await dropJunk(ctx) // 가방이 차 있으면 잡아도 고기를 줍지 못한다
     if (prey) { await attempt(hunt(ctx, prey)); continue }
-    if (explored >= (hurry ? 3 : MAX_EXPLORE) || trapped >= MAX_TRAPPED) {
+    // 한 번 더 둘러보는 데 7초, 네더 앞에서 모자라 지상까지 올라오는 데는 6분이 든다
+    if (explored >= (!hurry ? MAX_EXPLORE : rawCount(ctx) >= NETHER_FOOD ? 2 : 8) || trapped >= MAX_TRAPPED) {
       if (hurry && rawCount(ctx) >= 3) { memory.foodSecured = true; return } // 모자란 것은 네더에 가기 전에 채운다
       if (!hurry && rawCount(ctx) > 0) break // 모은 만큼이라도 굽는다
       const minutes = trapped >= MAX_TRAPPED || bot.health <= 10 ? 2 : bot.food <= 12 ? 5 : 10

@@ -51,7 +51,7 @@ export const STAGES: Record<Route, Stage[]> = {
 
 export const FOOD_TARGET = 6
 /** 네더에 들어갈 때 이보다 적으면 더 구하고, 구하는 김에 넉넉히 채운다. 블레이즈 한두 마리에 하나꼴로 먹는다 */
-const NETHER_FOOD = 8
+export const NETHER_FOOD = 8
 /** 요새를 여러 곳 뒤지면 돌 곡괭이를 스무 개까지도 쓴다. 막대기가 없으면 맨손으로 파게 된다 */
 export const NETHER_WOOD = 16
 /** 이만큼은 있으면 나무만 구하러 땅속에서 올라가지 않는다. 오가는 데 몇 분이 든다 */
