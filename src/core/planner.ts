@@ -31,15 +31,17 @@ export interface PlanMemory {
   nightsSurvived: number
   /** 짓고 있는 포탈 틀에 이미 놓은 흑요석 */
   obsidianPlaced?: number
+  /** 엔더의 눈을 던지거나 틀에 끼우기 시작했는가 */
+  eyesUsed?: boolean
   /** 흑요석을 만들려고 물을 부어 둔 상태인가 */
   waterPoured?: boolean
 }
 
-export type Stage = 'GET_WOOD' | 'STONE_TOOLS' | 'GET_FOOD' | 'GET_IRON' | 'SMELT_AND_GEAR' | 'NETHER_KIT' | 'DIAMOND_TOOLS' | 'DIAMOND_ARMOR' | 'OBSIDIAN' | 'ENTER_NETHER' | 'BLAZE_RODS' | 'SURVIVE_NIGHT' | 'CLEAR'
+export type Stage = 'GET_WOOD' | 'STONE_TOOLS' | 'GET_FOOD' | 'GET_IRON' | 'SMELT_AND_GEAR' | 'NETHER_KIT' | 'DIAMOND_TOOLS' | 'DIAMOND_ARMOR' | 'OBSIDIAN' | 'ENTER_NETHER' | 'BLAZE_RODS' | 'PEARLS' | 'LEAVE_NETHER' | 'STRONGHOLD' | 'SURVIVE_NIGHT' | 'CLEAR'
 /** 밤은 다이아를 캐며 땅속에서 넘기므로 SURVIVE_NIGHT은 대개 이미 끝나 있다. */
 export const STAGES: Record<Route, Stage[]> = {
   survival: ['GET_WOOD', 'STONE_TOOLS', 'GET_FOOD', 'GET_IRON', 'SMELT_AND_GEAR', 'DIAMOND_TOOLS', 'DIAMOND_ARMOR', 'SURVIVE_NIGHT', 'CLEAR'],
-  speedrun: ['GET_WOOD', 'STONE_TOOLS', 'GET_FOOD', 'GET_IRON', 'SMELT_AND_GEAR', 'NETHER_KIT', 'DIAMOND_TOOLS', 'OBSIDIAN', 'ENTER_NETHER', 'BLAZE_RODS', 'CLEAR'],
+  speedrun: ['GET_WOOD', 'STONE_TOOLS', 'GET_FOOD', 'GET_IRON', 'SMELT_AND_GEAR', 'NETHER_KIT', 'DIAMOND_TOOLS', 'OBSIDIAN', 'ENTER_NETHER', 'BLAZE_RODS', 'PEARLS', 'LEAVE_NETHER', 'STRONGHOLD', 'CLEAR'],
 }
 
 export const FOOD_TARGET = 6
@@ -55,6 +57,11 @@ export const START_LOGS = 12
 export const PORTAL_OBSIDIAN = 10
 /** 막대 하나가 눈 두 개. 포탈 틀 12칸에 던져서 방향을 찾을 몫 두 개를 더한다 */
 export const BLAZE_RODS = 7
+/** 엔드 포탈 틀 12칸 몫에 던지다 깨질 하나 */
+export const PEARLS = 13
+export const pearlCount = (s: Snapshot) => (s.items.ender_pearl ?? 0) + (s.items.ender_eye ?? 0)
+/** 눈을 만들며 막대가 줄어도 모은 것으로 친다 (가루 둘이 막대 하나) */
+export const rodCount = (s: Snapshot) => (s.items.blaze_rod ?? 0) + ((s.items.blaze_powder ?? 0) + (s.items.ender_eye ?? 0)) / 2
 const ARMOR_COST: Record<ArmorPiece, number> = { helmet: 5, chestplate: 8, leggings: 7, boots: 4 }
 
 const count = (s: Snapshot, pred: (n: string) => boolean) =>
@@ -183,7 +190,10 @@ export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
     case 'DIAMOND_ARMOR': return missingDiamond(s).length === 0
     case 'OBSIDIAN': return obsidianReady(s, m)
     case 'ENTER_NETHER': return s.dimension === 'the_nether'
-    case 'BLAZE_RODS': return (s.items.blaze_rod ?? 0) >= BLAZE_RODS
+    case 'BLAZE_RODS': return rodCount(s) >= BLAZE_RODS - 0.5
+    case 'PEARLS': return pearlCount(s) >= PEARLS
+    case 'LEAVE_NETHER': return s.dimension !== 'the_nether'
+    case 'STRONGHOLD': return s.dimension === 'the_end'
     case 'SURVIVE_NIGHT': return m.nightsSurvived >= 1
     case 'CLEAR': return false
   }
@@ -191,9 +201,11 @@ export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
 
 export function nextStage(s: Snapshot, m: PlanMemory, deferred: ReadonlySet<Stage> = new Set()): Stage {
   // 네더에는 나무도 동물도 없으므로 지상 단계로 되돌아가지 않는다
-  if (s.dimension === 'the_nether') return s.route === 'speedrun' && !isStageDone('BLAZE_RODS', s, m) ? 'BLAZE_RODS' : 'CLEAR'
-  // 막대를 다 모았으면 지상으로 돌아와도 포탈을 다시 짓지 않는다
-  if (s.route === 'speedrun' && isStageDone('BLAZE_RODS', s, m)) return 'CLEAR'
+  if (s.dimension === 'the_nether') return s.route !== 'speedrun' ? 'CLEAR' : (['BLAZE_RODS', 'PEARLS', 'LEAVE_NETHER'] as const).find((st) => !isStageDone(st, s, m)) ?? 'CLEAR'
+  if (s.dimension === 'the_end') return 'CLEAR'
+  // 눈은 요새를 찾을 때에야 만든다. 봇을 껐다 켜도 눈이 있으면 이어서 간다
+  // 막대와 진주를 다 모았으면 지상으로 돌아와도 포탈을 다시 짓지 않는다
+  if (s.route === 'speedrun' && (m.eyesUsed || has(s, 'ender_eye') || (isStageDone('BLAZE_RODS', s, m) && isStageDone('PEARLS', s, m)))) return 'STRONGHOLD'
   const next = STAGES[s.route ?? 'survival'].find((st) => !deferred.has(st) && !isStageDone(st, s, m)) ?? 'CLEAR'
   // 준비물은 지상에서 구해야 하므로, 밤이면 땅속 일인 다이아를 먼저 한다
   return next === 'NETHER_KIT' && s.night && !isStageDone('DIAMOND_TOOLS', s, m) ? 'DIAMOND_TOOLS' : next
@@ -201,7 +213,7 @@ export function nextStage(s: Snapshot, m: PlanMemory, deferred: ReadonlySet<Stag
 
 /** 밤에 지하에서 계속할 수 있는 단계인가 (나무·사냥은 지상이 필요) */
 export function worksUnderground(stage: Stage, s: Snapshot): boolean {
-  if (stage === 'SMELT_AND_GEAR' || stage === 'DIAMOND_TOOLS' || stage === 'DIAMOND_ARMOR' || stage === 'OBSIDIAN' || stage === 'ENTER_NETHER' || stage === 'SURVIVE_NIGHT' || stage === 'CLEAR') return true
+  if (stage === 'SMELT_AND_GEAR' || stage === 'DIAMOND_TOOLS' || stage === 'DIAMOND_ARMOR' || stage === 'OBSIDIAN' || stage === 'ENTER_NETHER' || stage === 'STRONGHOLD' || stage === 'SURVIVE_NIGHT' || stage === 'CLEAR') return true
   if (stage === 'NETHER_KIT') return bestTool(s, 'pickaxe') >= STONE_TIER
   return (stage === 'GET_IRON' || stage === 'STONE_TOOLS') && (bestTool(s, 'pickaxe') >= 0 || woodUnits(s) >= 8)
 }

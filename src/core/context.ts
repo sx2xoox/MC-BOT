@@ -52,7 +52,19 @@ export class Memory implements PlanMemory {
   course: number | null = null
   /** 블레이즈를 가둔 스포너 방 */
   den: { cell: Vec3; spawner: Vec3 } | null = null
+  /** 지나가며 본 뒤틀린 숲 */
+  forests: Vec3[] = []
+  /** 엔더맨을 불러들이는 자리 */
+  hide: Vec3 | null = null
+  /** 그 자리에서 진주를 못 얻고 지나간 횟수(1분 단위) */
+  dryLures = 0
+  /** 엔더맨이 보이지 않아 떠난 자리 */
+  usedHides: Vec3[] = []
   obsidianPlaced = 0
+  /** 엔더의 눈으로 알아낸 요새 시작 지점 */
+  stronghold: Vec3 | null = null
+  /** 눈을 던지거나 틀에 끼우기 시작했다. 그때부터는 진주가 줄어도 진주 단계로 돌아가지 않는다 */
+  eyesUsed = false
   /** 용암 위에 부어 둔 물. 흑요석을 캐는 동안에는 도로 떠 오지 않는다 */
   waterPoured = false
   /** 물을 부은 뒤 서 있던 마른 자리 */
@@ -60,8 +72,12 @@ export class Memory implements PlanMemory {
 
   /** 좌표에 묶인 기억은 다른 차원에서 의미가 없다 */
   onDimensionChange() {
+    if (this.portal) { this.portal = null; this.obsidianPlaced = 0 }
     this.den = null
     this.course = null
+    this.forests = []
+    this.hide = null
+    this.usedHides = []
     this.stations = []
     this.dangerZones = []
     this.waters = []
@@ -71,6 +87,8 @@ export class Memory implements PlanMemory {
     this.waterPoured = false
   }
   onDeath() {
+    this.stronghold = null
+    this.eyesUsed = false
     this.den = null
     this.foodSecured = false
     this.nightsSurvived = 0
@@ -80,6 +98,7 @@ export class Memory implements PlanMemory {
   }
   ban(pos: Vec3 | string, ms = 180_000) { this.blacklist.set(pos.toString(), Date.now() + ms) }
   noteWater(pos: Vec3) { this.waters = noted(this.waters, pos) }
+  noteForest(pos: Vec3) { this.forests = noted(this.forests, pos) }
   noteLava(pos: Vec3) { this.lavas = noted(this.lavas, pos) }
   /** from에서 가로로 가장 가까운, 아직 가 볼 만한 물 */
   knownWater(from: Vec3) { return this.nearestKnown(this.waters, from) }

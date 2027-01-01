@@ -17,6 +17,9 @@ const canKeepDigging = ({ bot, memory }: Ctx) => {
 const DEEP_Y = 40
 const outside = ({ bot }: Ctx) => reachesSky(bot) && bot.entity.position.y > DEEP_Y
 
+/** 요새로 가는 길은 밤을 새우며 기다리지 않는다. 덤비는 적만 상대하며 계속 간다 */
+const trekking = ({ bot, memory }: Ctx) => nextStage(snapshot(bot), memory, memory.deferredStages()) === 'STRONGHOLD'
+
 let exposures: number[] = []
 let outingUntil = 0
 
@@ -32,7 +35,7 @@ const geared = ({ bot }: Ctx) => armorPieces(bot) >= 1 && hasShield(bot) && bot.
 export const night: Interrupt = {
   name: '야간 대피',
   priority: 40,
-  should: (ctx) => isNight(ctx.bot) && ((outside(ctx) && !outing(ctx)) || !canKeepDigging(ctx)),
+  should: (ctx) => isNight(ctx.bot) && !trekking(ctx) && ((outside(ctx) && !outing(ctx)) || !canKeepDigging(ctx)),
   async run(ctx) {
     const { bot } = ctx
     const hid = outside(ctx) && !isEnclosed(bot)

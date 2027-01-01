@@ -1,6 +1,6 @@
 import type { Bot } from 'mineflayer'
 import { bump, type Ctx } from '../core/context.ts'
-import { BLAZE_RODS, diamondToolsReady, gearComplete, gearWorn, missingDiamond, PORTAL_OBSIDIAN, type Snapshot } from '../core/planner.ts'
+import { BLAZE_RODS, PEARLS, pearlCount, diamondToolsReady, gearComplete, gearWorn, missingDiamond, PORTAL_OBSIDIAN, type Snapshot } from '../core/planner.ts'
 import { attacked, isHostile } from '../skills/combat.ts'
 import type { Records } from './logger.ts'
 import { snapshot } from '../skills/inventory.ts'
@@ -19,6 +19,7 @@ const SPEEDRUN_MILESTONES: Milestone[] = [
   ['netherKitMs', '구간 2: 부싯돌과 부시·물 양동이', (s) => has(s, 'flint_and_steel') && has(s, 'water_bucket')],
   ['diamondPickaxeMs', '구간 3: 다이아 곡괭이', diamondToolsReady],
   ['blazeRodsMs', `구간 6: 블레이즈 막대 ${BLAZE_RODS}개`, (s) => has(s, 'blaze_rod', BLAZE_RODS)],
+  ['pearlsMs', `구간 7: 엔더 진주 ${PEARLS}개`, (s) => pearlCount(s) >= PEARLS],
   ['obsidianMs', '구간 4: 흑요석 10개', (s) => has(s, 'obsidian', PORTAL_OBSIDIAN)],
 ]
 
@@ -85,10 +86,13 @@ export function attachTracker(ctx: Ctx, onDeath: (cause: string) => void) {
   let dimension = dimensionOf(bot)
   bot.on('game', () => {
     if (dimensionOf(bot) === dimension) return
+    const from = dimension
     dimension = dimensionOf(bot)
     memory.onDimensionChange()
     log.event('dimension', { to: dimension }, dimension)
     if (dimension === 'the_nether' && speedrun) achieve('netherMs', '구간 5: 네더 입장')
+    if (from === 'the_nether' && bot.health > 0 && pearlCount(snapshot(bot)) >= PEARLS) achieve('returnMs', '구간 8: 지상 복귀')
+    if (dimension === 'the_end' && speedrun) achieve('endMs', '구간 9: 엔드 입장')
   })
 
   let wasNight = isNight(bot)

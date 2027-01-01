@@ -18,9 +18,9 @@ import { at, DIRS, feet, isSolid, openings, touchesLava } from '../skills/world.
 
 /** 기반암 천장(Y 123부터) 바로 아래는 거의 빈틈없는 바위라 공동·용암 바다·가스트를 피해 곧게 갈 수 있다 */
 const TRAVEL_Y = 118
-const SIGHT = 120
+export const SIGHT = 120
 /** 이 안이면 바위와 허공을 따져 길을 계산해 간다 */
-const ROUTE_RANGE = 40
+export const ROUTE_RANGE = 40
 const APPROACH = 16
 /** 엄폐하며 가는 데와 방을 두르는 데 쓸 블록 */
 const DEN_FILLER = 180
@@ -58,9 +58,9 @@ export function laneHeading(course: number, p: Vec3): number {
  * 천장 가까이까지 올라가 곧게 파며 나아간다. to가 있으면 그 위쪽(가로 32칸 안)까지, 없으면 정해 둔 방향으로 요새가 보일 때까지.
  * 용암에 막히면 돌아가고, 여러 번 막히면 방향을 바꾼다.
  */
-async function travel(ctx: Ctx, to?: Vec3) {
+export async function travel(ctx: Ctx, to?: Vec3, want = ['nether_bricks']) {
   const { bot, memory } = ctx
-  const seen = () => !to && findBlocks(ctx, ['nether_bricks'], SIGHT, undefined, 1).length > 0
+  const seen = () => { noteForest(ctx); return !to && findBlocks(ctx, want, SIGHT, undefined, 1).length > 0 }
   for (let i = 0, detours = 0; i < 40; i++) {
     const p = bot.entity.position.clone()
     const left = to?.minus(p)
@@ -92,6 +92,12 @@ async function travel(ctx: Ctx, to?: Vec3) {
 }
 let side: 1 | -1 = 1
 
+/** 지나가며 본 뒤틀린 숲. 막대를 모은 뒤 엔더맨을 잡으러 돌아올 곳이다 */
+function noteForest(ctx: Ctx) {
+  const p = findBlocks(ctx, ['warped_nylium'], SIGHT, undefined, 1)[0]
+  if (p) ctx.memory.noteForest(p)
+}
+
 /** 다리 놓을 블록이 모자라면 바위 속에서 채운다. 이미 허공 위라면 마지막으로 지나온 바위까지 되돌아간다. */
 /** 둘레가 진짜 바위인가. 다리를 두른 제 통로는 캐 봐야 블록이 늘지 않는다. */
 function rocky(bot: Bot): boolean {
@@ -101,7 +107,7 @@ function rocky(bot: Bot): boolean {
   return solid >= 38
 }
 
-async function stockUp(ctx: Ctx, want = 0) {
+export async function stockUp(ctx: Ctx, want = 0) {
   const { bot } = ctx
   const inside = () => rocky(bot)
   if (inside()) lastRock = feet(bot)

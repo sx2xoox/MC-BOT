@@ -1,0 +1,134 @@
+import type { Entity } from 'prismarine-entity'
+import type { Block } from 'prismarine-block'
+import { Vec3 } from 'vec3'
+import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
+import { locate, type Ray } from '../core/stronghold.ts'
+import { craftOnce } from '../skills/craft.ts'
+import { findBlocks } from '../skills/gather.ts'
+import { count, equip, find } from '../skills/inventory.ts'
+import { goals, goTo } from '../skills/move.ts'
+import { routeTo } from '../skills/route.ts'
+import { tunnelTo } from '../skills/tunnel.ts'
+import { ensureSurface } from './surface.ts'
+import { DIRS, at, dimensionOf, feet } from '../skills/world.ts'
+
+const SIGHT = 128
+const flat = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z)
+/** 두 번 던지는 사이에 옆으로 비키는 거리. 눈이 나는 방향은 아주 정확해서 이만큼이면 충분하다 */
+const SIDESTEP = 16
+const LEG = 48
+
+/** 눈을 만들어 요새를 찾고, 포탈 방까지 파고들어 틀을 채우고 엔드로 들어간다. */
+export async function stronghold(ctx: Ctx) {
+  const { bot, memory } = ctx
+  await makeEyes(ctx)
+  const frames = findBlocks(ctx, ['end_portal_frame'], SIGHT, undefined, 12)
+  if (frames.length) return openPortal(ctx, frames)
+  if (!memory.stronghold) memory.stronghold = await triangulate(ctx)
+  const target = memory.stronghold
+  if (flat(target, bot.entity.position) > 24) return trek(ctx, target)
+  // 바로 위까지 왔는데 포탈 방이 보이지 않으면 요새 깊이까지 내려가 둘레를 본다
+  await tunnelTo(ctx, new Vec3(target.x, 32, target.z), 3)
+  memory.stronghold = null
+}
+
+async function makeEyes(ctx: Ctx) {
+  const { bot } = ctx
+  const pearls = count(bot, 'ender_pearl')
+  if (!pearls) return
+  while (count(bot, 'blaze_powder') < pearls && count(bot, 'blaze_rod')) await craftOnce(ctx, 'blaze_powder')
+  while (count(bot, 'blaze_powder') && count(bot, 'ender_pearl')) await craftOnce(ctx, 'ender_eye')
+}
+
+async function triangulate(ctx: Ctx): Promise<Vec3> {
+  const { bot, log } = ctx
+  const a = await throwEye(ctx)
+  const start = bot.entity.position.clone(), n = Math.hypot(a.dx, a.dz)
+  for (const s of [1, -1]) {
+    await attempt(goTo(ctx, new goals.GoalNearXZ(start.x - (a.dz / n) * SIDESTEP * s, start.z + (a.dx / n) * SIDESTEP * s, 2), 12_000))
+    if (flat(start, bot.entity.position) > SIDESTEP / 2) break
+  }
+  const b = await throwEye(ctx)
+  const hit = locate(a, b)
+  if (!hit) throw new SkillFailed('던진 두 눈의 방향이 만나지 않음')
+  const found = new Vec3(hit.x, 32, hit.z)
+  log.event('stronghold', { pos: found }, `엔더 요새 @ (${hit.x}, ${hit.z}), ${Math.round(flat(found, bot.entity.position))}칸 앞`)
+  return found
+}
+
+/** 엔더의 눈을 던져 나는 방향을 잰다. 깨지지 않고 가까이 떨어지면 줍는다. */
+async function throwEye(ctx: Ctx): Promise<Ray> {
+  const { bot, memory } = ctx
+  const item = find(bot, 'ender_eye')
+  if (!item) throw new SkillFailed('엔더의 눈이 없음')
+  await equip(ctx, item)
+  const known = new Set(Object.keys(bot.entities))
+  await bot.look(0, Math.PI / 2, true) // 블록을 누르지 않게 하늘을 본다
+  await ctx.sleep(150)
+  memory.eyesUsed = true
+  bot.activateItem()
+  let eye: Entity | undefined
+  for (let t = 0; t < 40 && !eye; t++) {
+    await ctx.sleep(25)
+    eye = Object.values(bot.entities).find((e) => !known.has(String(e.id)) && /^(eye_of_ender|ender_eye)/.test(e.name ?? ''))
+  }
+  if (!eye) throw new SkillFailed('던진 눈이 보이지 않음')
+  const from = eye.position.clone()
+  let last = from
+  for (let t = 0; t < 120 && bot.entities[eye.id]; t++) { last = eye.position.clone(); ctx.progress(); if (flat(from, last) > 9) break; await ctx.sleep(25) }
+  if (flat(from, last) < 2) throw new SkillFailed('눈이 나아가지 않음')
+  if (process.env.DEBUG_BOT) console.debug(`  · 눈 ${from} → ${last}`)
+  return { x: from.x, z: from.z, dx: last.x - from.x, dz: last.z - from.z }
+}
+
+/** 지상을 걸어 target 위까지 간다. 막히면 비켜 가고, 그래도 안 되면 파고 간다. */
+async function trek(ctx: Ctx, target: Vec3) {
+  const { bot } = ctx
+  await ensureSurface(ctx) // 나온 포탈이 깊은 동굴 속이면 길찾기가 동굴을 헤맨다
+  const from = bot.entity.position.clone()
+  const left = flat(target, from), ahead = Math.atan2(target.z - from.z, target.x - from.x)
+  for (const turn of [0, 0.7, -0.7]) {
+    const d = Math.min(LEG, left)
+    await attempt(goTo(ctx, new goals.GoalNearXZ(from.x + Math.cos(ahead + turn) * d, from.z + Math.sin(ahead + turn) * d, 4), 30_000))
+    if (flat(from, bot.entity.position) > Math.min(12, left / 2)) return
+  }
+  await tunnelTo(ctx, new Vec3(Math.round(from.x + Math.cos(ahead) * 24), Math.round(from.y), Math.round(from.z + Math.sin(ahead) * 24)), 3)
+}
+
+const filled = (b: Block | null) => String(b?.getProperties().eye) === 'true'
+
+async function openPortal(ctx: Ctx, frames: Vec3[]) {
+  const { bot, memory, log } = ctx
+  if (frames.length < 12) { // 아직 다 불러오지 못했다. 더 다가간다
+    await tunnelTo(ctx, frames[0].offset(0, 4, 0), 6, { maxSteps: 160 })
+    return
+  }
+  const mid = frames.reduce((s, p) => s.plus(p), new Vec3(0, 0, 0)).scaled(1 / frames.length).floored()
+  /** 틀 바깥쪽, 틀 윗면 높이에서 설 칸. 허공이면 길을 내며 바닥을 깐다 */
+  const outside = (f: Vec3) => { const d = DIRS.find((v) => f.minus(mid).dot(v) === 2)!; return f.plus(d).offset(0, 1, 0) }
+  const reach = (f: Vec3) => bot.entity.position.offset(0, 1.62, 0).distanceTo(f.offset(0.5, 0.8, 0.5)) < 4.3
+  const empty = () => frames.filter((f) => !filled(at(bot, f))).sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position))
+  if (!memory.eyesUsed || empty().length === 12) log.event('stronghold', { pos: mid, left: empty().length }, `엔드 포탈 방 발견 @ ${mid}`)
+  for (let f = empty()[0], tries = 0; f && tries < 24; f = empty()[0], tries++) {
+    if (!reach(f)) await routeTo(ctx, outside(f))
+    const eye = find(bot, 'ender_eye')
+    if (!eye) throw new SkillFailed(`엔더의 눈이 ${empty().length}개 모자람`)
+    await equip(ctx, eye)
+    memory.eyesUsed = true
+    await bot.lookAt(f.offset(0.5, 0.8, 0.5), true)
+    await ctx.guard(bot.activateBlock(at(bot, f)!, new Vec3(0, 1, 0)), 3000, '눈 끼우기')
+    for (let t = 0; t < 10 && !filled(at(bot, f)); t++) await ctx.sleep(50)
+    ctx.progress()
+  }
+  if (empty().length) throw new SkillFailed('틀을 다 채우지 못함')
+  const side = frames.map(outside).sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position))[0]
+  if (!feet(bot).equals(side)) await attempt(routeTo(ctx, side))
+  for (const end = Date.now() + 8000; Date.now() < end && dimensionOf(bot) !== 'the_end';) {
+    await bot.lookAt(mid.offset(0.5, 1, 0.5), true)
+    bot.setControlState('forward', true)
+    ctx.progress()
+    await ctx.sleep(50)
+  }
+  bot.clearControlStates()
+  if (dimensionOf(bot) !== 'the_end') throw new SkillFailed('엔드 포탈에 들어가지 못함')
+}

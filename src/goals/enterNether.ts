@@ -30,6 +30,15 @@ export function framePlan(site: Site): { pos: Vec3; obsidian: boolean }[] {
 
 /** 포탈을 짓고 불을 붙여 네더로 들어간 뒤, 입구 옆에 몸을 숨긴다. */
 export async function enterNether(ctx: Ctx) {
+  await usePortal(ctx, 'the_nether')
+  const { bot } = ctx
+  const away = nearestStandable(bot, 6, (p) => findBlocks(ctx, ['nether_portal'], 8).every((q) => q.distanceTo(p) > 1.5))
+  if (away) await attempt(goTo(ctx, new goals.GoalBlock(away.x, away.y, away.z), 10_000))
+  await attempt(bunker(ctx))
+}
+
+/** 네더에서 나가는 포탈을 지상의 포탈과 헷갈리지 않게, 짓던 자리를 차원이 바뀌면 잊는다. */
+export async function usePortal(ctx: Ctx, dest: string) {
   const { bot, memory } = ctx
   const lit = () => !!memory.portal && at(bot, cell(memory.portal, 1, 1))?.name === 'nether_portal'
   if (!lit()) {
@@ -48,14 +57,11 @@ export async function enterNether(ctx: Ctx) {
   const site = memory.portal!
   await attempt(stepTo(ctx, cell(site, 1, 0, 1)))
   await attempt(stepTo(ctx, cell(site, 1, 1)))
-  for (let t = 0; t < 40 && dimensionOf(bot) !== 'the_nether'; t++) { ctx.progress(); await ctx.sleep(250) }
-  if (dimensionOf(bot) !== 'the_nether') throw new SkillFailed('포탈에 들어가지 못함')
+  for (let t = 0; t < 40 && dimensionOf(bot) !== dest; t++) { ctx.progress(); await ctx.sleep(250) }
+  if (dimensionOf(bot) !== dest) throw new SkillFailed('포탈에 들어가지 못함')
 
   for (let t = 0; t < 40 && !at(bot, feet(bot)); t++) { ctx.progress(); await ctx.sleep(250) }
   await ctx.sleep(1000)
-  const away = nearestStandable(bot, 6, (p) => findBlocks(ctx, ['nether_portal'], 8).every((q) => q.distanceTo(p) > 1.5))
-  if (away) await attempt(goTo(ctx, new goals.GoalBlock(away.x, away.y, away.z), 10_000))
-  await attempt(bunker(ctx))
 }
 
 async function approach(ctx: Ctx, site: Site) {

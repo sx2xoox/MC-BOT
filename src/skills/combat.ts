@@ -27,7 +27,11 @@ export const lowHp = (bot: Bot) => (armorPieces(bot) >= 2 ? 8 : 12)
 /** 삼지창 드라운드는 20칸 밖에서 한 번에 8을 깎는다. */
 const hasTrident = (e: Entity) => e.name === 'drowned' && e.heldItem?.name === 'trident'
 /** 엔더맨은 건드리지 않으면 무해하지만, 눈이 마주쳐 화나면 한 번에 6을 깎아 4초 만에 죽인다. 화난 것만 적으로 본다. */
-export const angryEnderman = (e: Entity) => e.name === 'enderman' && (e.metadata as unknown[])?.[17] === true
+/** 높은 기둥 위에서 일부러 화나게 한 엔더맨은 닿지 못하므로 위협으로 치지 않는다 */
+let luringUntil = 0
+export const setLuring = (ms: number) => { luringUntil = ms && Date.now() + ms }
+export const angryEnderman = (e: Entity) => Date.now() > luringUntil && enraged(e)
+export const enraged = (e: Entity) => e.name === 'enderman' && (e.metadata as unknown[])?.[17] === true
 const rangeOf = (e: Entity) => (hasTrident(e) ? 18 : angryEnderman(e) ? 16 : HOSTILE[e.name ?? ''] ?? 0)
 export const isHostile = (e: Entity) => (e.name ?? '') in HOSTILE || angryEnderman(e)
 
