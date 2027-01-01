@@ -29,7 +29,7 @@ const rods = (ctx: Ctx) => count(ctx.bot, 'blaze_rod')
 /** 네더 요새를 찾아 스포너 곁에서 블레이즈를 잡아 막대를 모은다. 싸움 자체는 적 대응 인터럽트가 맡는다. */
 export async function blazeRods(ctx: Ctx) {
   await armorUp(ctx)
-  const spawner = findBlocks(ctx, ['spawner'], SIGHT, (p) => ofFortress(bot, p))[0]
+  const spawner = findBlocks(ctx, ['spawner'], SIGHT, (p) => ofFortress(ctx.bot, p))[0]
   if (spawner) return farm(ctx, spawner)
   const bricks = findBlocks(ctx, ['nether_bricks'], SIGHT, undefined, 2000)
   if (bricks.length) return searchFortress(ctx, bricks)
