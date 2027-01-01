@@ -6,6 +6,7 @@ import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { FILLER_BLOCKS } from '../core/items.ts'
 import { DIRS, HARMFUL, at, dimensionOf, feet, isAir, isLava, isLiquid, isPassable, isSolid } from './world.ts'
+import { dig } from './blocks.ts'
 
 const { goals, Movements } = pathfinderPkg
 export { goals }
@@ -277,10 +278,48 @@ export async function explore(ctx: Ctx, legs = 1, toWater = false) {
     const z = bot.entity.position.z + Math.sin(memory.exploreHeading) * dist
     const start = bot.entity.position.clone()
     memory.explored = [...memory.explored.slice(-99), start]
-    await attempt(goTo(ctx, new goals.GoalNearXZ(x, z, 5), 40_000))
+    // 물에 떠 있으면 길찾기를 기다리는 사이 드라운드가 모여든다. 곧장 헤엄쳐 간다
+    const afloat = isWet(at(bot, feet(bot))) && !isSolid(at(bot, feet(bot).offset(0, -1, 0)))
+    if (!afloat || !(await attempt(crossWater(ctx, memory.exploreHeading)))) await attempt(goTo(ctx, new goals.GoalNearXZ(x, z, 5), 40_000))
     if (start.distanceTo(bot.entity.position) > dist * 0.5) { done++; memory.exploreHeading += Math.random() * 0.5 - 0.25 }
+    else if (underSea(bot) && await attempt(crossWater(ctx, memory.exploreHeading))) { if (start.distanceTo(bot.entity.position) > dist * 0.5) done++ }
     else memory.exploreHeading += Math.PI / 2 + Math.random() * 0.8
   }
+}
+
+/** 해초와 켈프도 물에 잠겨 있다 */
+const isWet = (b: Block | null) => isLiquid(b) || /^(kelp|kelp_plant|seagrass|tall_seagrass|bubble_column)$/.test(b?.name ?? '')
+/** 머리 위가 바다인가. 바다 밑에서 파고 올라오면 물과 바닥 사이에 갇혀 길찾기로는 나가지 못한다 */
+const underSea = (bot: Bot) => {
+  const head = feet(bot)
+  const columns = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]
+  return [0, 1, 2, 3, 4, 5, 6, 7, 8].some((y) => columns.filter(([x, z]) => isWet(at(bot, head.offset(x, y, z)))).length >= 3)
+}
+
+const CROSS_MS = 45_000
+/** 수면으로 떠올라 한 방향으로 헤엄친다. 충분히 간 뒤 뭍에 닿거나 시간이 다 되면 멈춘다 */
+async function crossWater(ctx: Ctx, heading: number) {
+  const { bot } = ctx
+  const from = bot.entity.position.clone()
+  const gone = () => Math.hypot(bot.entity.position.x - from.x, bot.entity.position.z - from.z)
+  let last = from.clone(), stuckAt = Date.now()
+  ctx.log.event('swim', { pos: from }, '바다 밑에서 떠올라 헤엄쳐 건넘')
+  try {
+    for (const end = Date.now() + CROSS_MS; Date.now() < end;) {
+      ctx.progress()
+      const f = feet(bot), above = f.offset(0, 2, 0)
+      const sunk = isWet(at(bot, f.offset(0, 1, 0))) || !isWet(at(bot, f))
+      if (gone() > 12 && bot.entity.onGround && !isWet(at(bot, f))) return
+      if (gone() < 3 && sunk && isSolid(at(bot, above))) { bot.clearControlStates(); if (!(await attempt(dig(ctx, above)))) return }
+      if (last.distanceTo(bot.entity.position) > 1) { last = bot.entity.position.clone(); stuckAt = Date.now() }
+      else if (Date.now() - stuckAt > 4000) return
+      await bot.look(Math.atan2(-Math.cos(heading), -Math.sin(heading)), 0, true)
+      bot.setControlState('jump', true)
+      bot.setControlState('forward', !(gone() < 1 && sunk) || Date.now() - stuckAt > 1500)
+      bot.setControlState('sprint', true)
+      await ctx.sleep(50)
+    }
+  } finally { bot.clearControlStates() }
 }
 
 /**
