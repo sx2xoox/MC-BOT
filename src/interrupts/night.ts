@@ -1,5 +1,5 @@
 import type { Interrupt } from '../core/engine.ts'
-import { eyesReady, nextStage, worksUnderground } from '../core/planner.ts'
+import { beforeNether, eyesReady, nextStage, worksUnderground } from '../core/planner.ts'
 import { attempt, type Ctx } from '../core/context.ts'
 import { armorPieces } from '../skills/combat.ts'
 import { isBed } from '../core/items.ts'
@@ -23,7 +23,7 @@ const outside = ({ bot }: Ctx) => reachesSky(bot) && !isEnclosed(bot) && bot.ent
 const trekking = ({ bot, memory }: Ctx) => {
   const s = snapshot(bot), stage = nextStage(s, memory, memory.deferredStages())
   // 먹을 것이 없어도 몸이 성하면 밤에 사냥을 나가고, 다쳤으면 아침까지 숨는다
-  return ['STRONGHOLD', 'BOW', 'BEDS'].includes(stage) || (stage === 'GET_FOOD' && eyesReady(s, memory) && bot.health >= 12)
+  return ['STRONGHOLD', 'BOW', 'BEDS'].includes(stage) || (stage === 'GET_FOOD' && (eyesReady(s, memory) || beforeNether(s, memory)) && bot.health >= 12)
 }
 
 /** 그래도 엔드에 가져갈 침대가 있으면 10초 들여 자고 낮에 가는 편이 낫다. 적이 가까워 못 자면 조금 더 가서 다시 해 본다 */

@@ -197,10 +197,10 @@ export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
       return bestTool(s, 'pickaxe') >= STONE_TIER && bestTool(s, 'sword') >= STONE_TIER &&
         bestTool(s, 'axe') >= STONE_TIER && has(s, 'furnace') && has(s, 'crafting_table')
     case 'GET_FOOD':
-      // 밤에는 사냥할 수 없으니 스피드런에서는 굴착을 이어 가고 아침에 구한다
-      if (s.route === 'speedrun' && s.night) return true
-      // 네더에는 먹을 것이 거의 없다. 다친 뒤 낫지 못해 죽으므로 들어가기 전에 채운다
+      // 네더에는 먹을 것이 거의 없다. 다친 뒤 낫지 못하고 굶어 죽으므로, 밤이어도 들어가기 전에 채운다
       if (beforeNether(s, m)) return cookedCount(s) >= NETHER_FOOD
+      // 그 전에는 밤이면 굴착을 이어 가고 아침에 구한다
+      if (s.route === 'speedrun' && s.night) return true
       // 철을 캐고 있었다면 식량은 이미 확보했던 것 (봇을 껐다 켜도 사냥으로 되돌아가지 않게)
       return m.foodSecured || ironCount(s) > 0 || bestTool(s, 'pickaxe') >= IRON_TIER ? foodCount(s) >= 1 : foodCount(s) >= foodTarget(s)
     case 'GET_IRON': return ironNeeded(s) === 0 || (ironCount(s) >= ironNeeded(s) && fuelReady(s))
