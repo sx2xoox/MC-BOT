@@ -14,8 +14,8 @@ import { getWood } from './getWood.ts'
 import { getFlint } from './netherKit.ts'
 import { ensureSurface } from './surface.ts'
 
-/** 엔드 수정을 쏠 활과 화살. 수정이 남아 있으면 침대로 깎은 체력이 다음에 앉기 전에 도로 차므로 넉넉히 들여서라도 모은다. */
-const TIME_LIMIT = 20 * 60_000
+/** 엔드 수정을 쏠 활과 화살. 모자라면 남은 수정은 기둥을 타고 올라가 칼로 깨면 되므로 오래 매달리지 않는다. */
+const TIME_LIMIT = 6 * 60_000, CONTENT_AFTER = 3 * 60_000, CONTENT_ARROWS = 6
 const RANGE = 40
 const DROPS = (n: string) => /^(string|arrow|bow|feather)$/.test(n)
 
@@ -26,7 +26,8 @@ export async function bow(ctx: Ctx) {
   const armed = () => hasBow(bot) && !batches()
   const giveUp = () => { memory.deferred.set('BOW', Date.now() + 60 * 60_000) }
   memory.bowSince ??= Date.now()
-  if (Date.now() - memory.bowSince > TIME_LIMIT) {
+  const spent = Date.now() - memory.bowSince
+  if (spent > TIME_LIMIT || (spent > CONTENT_AFTER && hasBow(bot) && have('arrow') >= CONTENT_ARROWS)) {
     log.event('bow', { bow: have('bow'), arrows: have('arrow') }, `활 준비를 그만둠 (활 ${have('bow')}, 화살 ${have('arrow')})`)
     memory.bowSince = undefined
     return giveUp()

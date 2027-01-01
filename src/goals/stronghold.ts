@@ -20,6 +20,7 @@ import { explore, goals, goTo, nearestStandable } from '../skills/move.ts'
 import { routeTo } from '../skills/route.ts'
 import { runStraight } from '../skills/run.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
+import { bedsOnTheWay } from './beds.ts'
 import { ensureSurface } from './surface.ts'
 import { isLiquid, isPassable, DIRS, at, dimensionOf, feet, isNight, reachesSky } from '../skills/world.ts'
 
@@ -179,6 +180,7 @@ async function trek(ctx: Ctx, target: Vec3) {
   const way = target.minus(bot.entity.position)
   ctx.memory.mineHeading = DIRS.reduce((best, v, i) => (v.dot(way) > DIRS[best].dot(way) ? i : best), 0)
   await ensureSurface(ctx) // 나온 포탈이 깊은 동굴 속이면 길찾기가 동굴을 헤맨다
+  await attempt(bedsOnTheWay(ctx))
   if (await runStraight(ctx, target) > 6) return
   const from = bot.entity.position.clone()
   const left = flat(target, from), ahead = Math.atan2(target.z - from.z, target.x - from.x)

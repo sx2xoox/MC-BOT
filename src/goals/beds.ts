@@ -1,6 +1,6 @@
 import type { Entity } from 'prismarine-entity'
 import { attempt, type Ctx } from '../core/context.ts'
-import { BEDS, bedCount } from '../core/planner.ts'
+import { BEDS, bedCount, woodUnits } from '../core/planner.ts'
 import { pickup } from '../skills/blocks.ts'
 import { craft, reclaimStations } from '../skills/craft.ts'
 import { hunt } from '../skills/hunt.ts'
@@ -18,7 +18,12 @@ const isWool = (n: string) => n.endsWith('_wool')
 /** 엔드에서 터뜨릴 침대를 마련한다. 가위가 있으면 양 한 마리에서 양털이 평균 두 개 나오고, 없으면 잡아서 하나씩 얻는다. */
 export async function beds(ctx: Ctx) {
   const { bot, memory, log } = ctx
-  const enough = () => bedCount(snapshot(bot)) >= BEDS
+  // 양이 드문 데서 여섯 개를 고집하면 20분도 쓴다. 네 번만 제대로 터져도 드래곤이 죽으므로 갈수록 적게 바란다
+  const since = memory.bedsSince ??= Date.now()
+  const enough = () => {
+    const have = bedCount(snapshot(bot)), spent = Date.now() - since
+    return have >= BEDS || (spent > 4 * 60_000 && have >= 4) || (spent > 7 * 60_000 && have >= 3)
+  }
   await shears(ctx)
   await ensureSurface(ctx)
   for (let explored = 0; !enough() && explored < MAX_EXPLORE;) {
@@ -30,11 +35,27 @@ export async function beds(ctx: Ctx) {
   // 양털만 모이고 나무가 없으면 침대가 되지 않아 이 단계를 헛돈다
   const makeable = COLORS.reduce((n, color) => n + Math.floor(wool(ctx, color) / 3), 0)
   if (makeable) await attempt(getWood(ctx, makeable * 3 + 4))
-  for (const color of COLORS) while (wool(ctx, color) >= 3) if (!(await attempt(craft(ctx, `${color}_bed`)))) break
-  await reclaimStations(ctx)
+  await sew(ctx)
   const have = count(bot, (n) => n.endsWith('_bed'))
   log.event('beds', { have }, `침대 ${have}개`)
-  if (!enough()) memory.deferred.set('BEDS', Date.now() + 60 * 60_000)
+  if (have < BEDS) memory.deferred.set('BEDS', Date.now() + 60 * 60_000)
+}
+
+async function sew(ctx: Ctx) {
+  for (const color of COLORS) while (wool(ctx, color) >= 3) if (!(await attempt(craft(ctx, `${color}_bed`)))) break
+  await reclaimStations(ctx)
+}
+
+const ROADSIDE = 24
+/** 모자란 침대를 가는 길에 보이는 양으로 채운다 */
+export async function bedsOnTheWay(ctx: Ctx) {
+  const { bot, memory } = ctx
+  for (let n = 0; n < 4 && bedCount(snapshot(bot)) < BEDS; n++) {
+    const sheep = findSheep(ctx)
+    if (!sheep || distance(bot, sheep.position) > ROADSIDE) break
+    if (!(await attempt(find(bot, 'shears') ? shear(ctx, sheep) : hunt(ctx, sheep)))) memory.ban(`prey${sheep.id}`, 120_000)
+  }
+  if (COLORS.some((color) => wool(ctx, color) >= 3) && woodUnits(snapshot(bot)) >= 7) await attempt(sew(ctx))
 }
 
 /** 남는 철이 있을 때만 만든다 */
