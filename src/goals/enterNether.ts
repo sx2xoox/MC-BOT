@@ -74,7 +74,7 @@ function findSite(ctx: Ctx): Site | undefined {
   const from = feet(bot)
   let best: Site | undefined
   let bestCost = Infinity
-  for (let y = -1; y <= 2; y++) for (let x = -SITE_RANGE; x <= SITE_RANGE; x++) for (let z = -SITE_RANGE; z <= SITE_RANGE; z++) for (const dir of DIRS) {
+  for (let y = -5; y <= 2; y++) for (let x = -SITE_RANGE; x <= SITE_RANGE; x++) for (let z = -SITE_RANGE; z <= SITE_RANGE; z++) for (const dir of DIRS) {
     const site = { origin: from.offset(x, y, z), dir }
     let cost = site.origin.distanceTo(from) * 2
     for (let across = 0; across < 4 && cost < bestCost; across++) for (let depth = 0; depth < 3; depth++) {
@@ -84,7 +84,7 @@ function findSite(ctx: Ctx): Site | undefined {
       for (let up = 0; up < 5; up++) {
         const p = cell(site, across, up, depth)
         if (isPassable(at(bot, p))) { if (touchesLava(bot, p)) cost = Infinity; continue }
-        cost += safeToOpen(ctx, p) ? 1 : Infinity
+        cost += at(bot, p)?.diggable && safeToOpen(ctx, p) ? 1 : Infinity // 네더 천장의 기반암은 캘 수 없다
       }
     }
     if (cost < bestCost) { best = site; bestCost = cost }
