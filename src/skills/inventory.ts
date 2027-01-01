@@ -25,10 +25,15 @@ export function usesLeft(item: Item): number {
 const routes = new WeakMap<Bot, Route>()
 export const setRoute = (bot: Bot, route: Route) => { routes.set(bot, route) }
 
+/** 수정 열 개를 다 쏠 만큼 성한 활만 활로 친다. 스켈레톤이 떨어뜨린 것은 한두 발에 부서지기도 한다 */
+const BOW_USES = 14
+export const bestBow = (bot: Bot) => bot.inventory.items().filter((i) => i.name === 'bow').sort((a, b) => usesLeft(b) - usesLeft(a))[0] as Item | undefined
+export const hasBow = (bot: Bot) => { const b = bestBow(bot); return !!b && usesLeft(b) >= BOW_USES }
+
 export function snapshot(bot: Bot): Snapshot {
   const s: Snapshot = { items: {}, tools: [], worn: [], route: routes.get(bot), dimension: dimensionOf(bot), night: isNight(bot) }
   bot.inventory.slots.forEach((item, slot) => {
-    if (!item || slot < 5) return
+    if (!item || slot < 5 || (item.name === 'bow' && usesLeft(item) < BOW_USES)) return
     s.items[item.name] = (s.items[item.name] ?? 0) + item.count
     if (item.maxDurability && usesLeft(item) > WORN_OUT) s.tools.push(item.name)
     if (slot <= 8 || slot === OFFHAND) s.worn.push(item.name)

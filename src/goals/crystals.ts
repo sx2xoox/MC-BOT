@@ -6,7 +6,7 @@ import { setLuring, threats } from '../skills/combat.ts'
 import { escapeSmoke, smokeNear } from '../skills/smoke.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { dig } from '../skills/blocks.ts'
-import { count, equip, equipWeapon, fillerCount, find, hasShield } from '../skills/inventory.ts'
+import { bestBow, count, equip, equipWeapon, fillerCount, hasShield } from '../skills/inventory.ts'
 import { goals, goTo } from '../skills/move.ts'
 import { pillar } from './pearls.ts'
 import { runStraight } from '../skills/run.ts'
@@ -119,6 +119,11 @@ async function dash(ctx: Ctx, to: Vec3, within: number): Promise<number> {
   return bot.entity.position.distanceTo(from)
 }
 
+/** 앉은 드래곤의 머리 가까이인가. 거기서 먹거나 숨으면 머리에 받혀 죽는다. 드래곤 단계가 알아서 물러나 쉰다 */
+export const underHead = (bot: Bot) => {
+  const d = dragonOf(bot)
+  return !!d && [5, 6, 7].includes(Number((d.metadata as unknown[])?.[16] ?? 0)) && Math.hypot(d.position.x - bot.entity.position.x, d.position.z - bot.entity.position.z) < 12
+}
 export const menaced = (bot: Bot) => charging(bot) || diving(bot)
 
 /** 드래곤이 지나갈 때까지 그쪽으로 방패를 든다. 활시위는 손에 든 칸을 바꿔야 쏘지 않고 풀린다. */
@@ -252,7 +257,7 @@ export async function shootCrystal(ctx: Ctx) {
     if (moved < 1 || off() > 3) await attempt(goTo(ctx, new goals.GoalNearXZ(spot.x, spot.z, 1), 15_000))
   }
   for (let miss = 0; miss < MAX_MISSES; miss++) {
-    const bow = find(bot, 'bow')
+    const bow = bestBow(bot)
     if (!bow || !count(bot, 'arrow') || smokeNear(bot, bot.entity.position)) return
     if (solve(bot, bot.entity.position.offset(0, EYE, 0), c) === undefined) { if (off() > 2) memory.ban(key(crystal), 30_000); break }
     await equip(ctx, bow)

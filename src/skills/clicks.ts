@@ -82,3 +82,12 @@ export async function craftByClicks(bot: Bot, recipe: Recipe, table?: Block) {
     else bot._client.write('close_window', { windowId: 0 })
   }
 }
+
+/** 낡은 것 둘을 겹쳐 하나로 고친다. 남은 내구도를 더하고 5%를 덤으로 받는다 */
+export async function mend(bot: Bot, type: number) {
+  try {
+    await deal(bot, bot.inventory, type, [1, 2])
+    if (bot.inventory.slots[0]?.type !== type) throw new SkillFailed('고친 것이 나오지 않음')
+    await takeAll(bot, bot.inventory, 0)
+  } finally { bot._client.write('close_window', { windowId: 0 }) }
+}

@@ -136,7 +136,7 @@ const TOUCH = 2
 /** 드래곤이 앞으로 나와 앉았으면 자리 안에서 그만큼 물러선다. 물러설 데가 모자라면 undefined */
 function stance(post: Post, d: Entity): Vec3 | undefined {
   const short = headOf(d).dot(post.dir) + TOUCH - post.stand.offset(0.5, 0, 0.5).dot(post.dir)
-  return short > 0.5 ? undefined : spotOf(post).plus(post.dir.scaled(Math.min(0.35, Math.max(0, short))))
+  return short > 0.5 ? undefined : spotOf(post).plus(post.dir.scaled(Math.min(0.35, Math.max(0, short + 0.15))))
 }
 /** 벽 두 칸. 폭발을 이만큼이 막는다 */
 const wallOf = ({ stand, dir }: Post) => [1, 2].map((up) => stand.minus(dir).offset(0, up, 0))
@@ -296,7 +296,9 @@ async function fight(ctx: Ctx, y: number) {
     if (phase === BREATH && smoky(bot.entity.position) && !(ready(bot, post) && Date.now() - phaseAt < LATE_MS && bot.health >= 15)) { await escapeSmoke(ctx); await ctx.sleep(50); continue }
     // 무기를 바꿔 쥐면 힘이 다시 차야 하므로 미리 들고 기다린다
     await equipWeapon(ctx)
-    if (!settled || !built(bot, post) || !stance(post, d) || off > ALIGNED || (!full && !last && hp > SIT_LIMIT)) {
+    // 포효하고서야 정면을 본 때도 몸이 성하면 달려든다. 불길이 퍼지기 전에 두세 개는 터뜨린다
+    const dash = (phase === ROAR || (phase === BREATH && settled)) && bot.health >= 17 && beds >= 2
+    if (!settled || bot.health <= 8 || !built(bot, post) || !stance(post, d) || off > ALIGNED || (!full && !last && !dash && hp > SIT_LIMIT)) {
       // 네 번째 불이 끝나면 머리 위로 날아오르며 받는다. 방패를 들고 맞는다
       if (phase === BREATH && flames >= 4 && hasShield(bot) && !smoky(bot.entity.position)) { guard(true); await bot.lookAt(d.position.offset(0, 1, 0), true); await ctx.sleep(50); continue }
       // 드래곤은 머리와 가까운 봇일수록 빨리 돌아본다(거리 제곱에 반비례). 불을 뿜는 동안 머리 옆으로 가서 조금씩 동쪽으로 끌고 온다
@@ -320,6 +322,8 @@ async function fight(ctx: Ctx, y: number) {
       await ctx.sleep(50)
       continue
     }
+    // 몇 초뿐인 기회를 먹거나 숨느라 끊지 않는다
+    if (bot.health > 8) setBracing(700)
     if (!ready(bot, post)) {
       if (!(await attempt(stepNear(ctx, post, d)))) { await ctx.sleep(50); continue }
       if (!built(bot, post)) await attempt(raise(ctx, post))
