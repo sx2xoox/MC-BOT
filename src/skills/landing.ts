@@ -9,6 +9,10 @@ const MIN_FALL = 6
 const REACH = 4.4, EYE = 1.62
 const HOTBAR = 36
 
+/** 물을 부으려고 떨어지는 중이면 그 시각. 이때 다른 일이 손에 든 것을 바꾸면 물을 붓지 못한다 */
+const catching = new WeakMap<Bot, number>()
+export const isCatching = (bot: Bot) => Date.now() - (catching.get(bot) ?? 0) < 200
+
 interface Landing { spot: Vec3; ticks: number }
 /** 지금 속도로 떨어지면 어느 블록 윗면에 몇 틱 뒤 닿는가 */
 export function predictLanding(solid: (p: Vec3) => boolean, from: Vec3, velocity: Vec3, maxTicks = 80): Landing | undefined {
@@ -54,6 +58,7 @@ export function attachWaterLanding(bot: Bot, note: (fell: number) => void): () =
     const land = predictLanding((p) => isSolid(at(bot, p)), e.position, e.velocity)
     const top = land?.spot.offset(0.5, 1, 0.5)
     if (!top || peak - top.y < MIN_FALL) return
+    catching.set(bot, Date.now())
     const slot = slotOf('water_bucket')
     if (slot < 0) {
       const inside = bot.inventory.items().find((i) => i.name === 'water_bucket')!

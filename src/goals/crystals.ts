@@ -2,7 +2,7 @@ import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { setLuring } from '../skills/combat.ts'
+import { setLuring, threats } from '../skills/combat.ts'
 import { escapeSmoke, smokeNear } from '../skills/smoke.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { dig } from '../skills/blocks.ts'
@@ -110,9 +110,12 @@ export function around(from: { x: number; z: number }, to: { x: number; z: numbe
 async function dash(ctx: Ctx, to: Vec3, within: number): Promise<number> {
   const { bot } = ctx
   const from = bot.entity.position.clone()
+  // 연기에 들어서면 1초에 6씩 깎인다
+  const stop = () => menaced(bot) || smokeNear(bot, bot.entity.position)
+  for (let t = 0; t < 80 && smokeNear(bot, to) && !stop(); t++) { ctx.progress(); await ctx.sleep(100) }
   const mid = around(from, to)
-  if (mid) await runStraight(ctx, new Vec3(mid.x, from.y, mid.z), 12_000, 3, () => menaced(bot))
-  if (!menaced(bot)) await runStraight(ctx, to, 15_000, within, () => menaced(bot))
+  if (mid) await runStraight(ctx, new Vec3(mid.x, from.y, mid.z), 12_000, 3, stop)
+  if (!stop()) await runStraight(ctx, to, 15_000, within, stop)
   return bot.entity.position.distanceTo(from)
 }
 
@@ -183,6 +186,10 @@ const holes = (c: Vec3, side: Vec3) => [0, 1].map((up) => c.floored().plus(side.
 
 /** 수정을 직접 치면 폭발에 죽는다. 창살만 뜯고 내려온다. */
 async function openCage(ctx: Ctx, c: Vec3) {
+  // 오르는 동안만 엔더맨을 못 본 체한다. 내려와서까지 그러면 등 뒤에서 맞고만 있게 된다
+  try { await climbCage(ctx, c) } finally { setLuring(0) }
+}
+async function climbCage(ctx: Ctx, c: Vec3) {
   const { bot, log } = ctx
   const side = cageSide(bot, c)!
   const base = c.floored().plus(side.scaled(CAGE + 1))
@@ -197,6 +204,7 @@ async function openCage(ctx: Ctx, c: Vec3) {
     if (bot.food < 18 && pickFood(bot)) await attempt(eat(ctx, 20)) // 오르다 배고파 멈추지 않게
     await dash(ctx, base.offset(0.5, 0, 0.5), 2)
     if (menaced(bot)) return evade(ctx)
+    if (bot.health < SAFE_HP || smokeNear(bot, bot.entity.position)) return // 몸부터 추스르고 오른다
     await goTo(ctx, new goals.GoalBlock(base.x, y, base.z), 20_000)
   }
   log.event('crystal', { pos: c, cage: true }, `창살을 뜯으러 올라감 @ ${base} (${top - y}칸)`)
@@ -221,7 +229,7 @@ export async function shootCrystal(ctx: Ctx) {
   }
   if (bot.health < SAFE_HP && pickFood(bot) && !smokeNear(bot, bot.entity.position)) {
     if (bot.food < 20) await attempt(eat(ctx, 20))
-    for (let t = 0; t < 60 && bot.health < SAFE_HP && !smokeNear(bot, bot.entity.position); t++) { ctx.progress(); await ctx.sleep(100) }
+    for (let t = 0; t < 200 && bot.health < SAFE_HP && !menaced(bot) && !threats(bot).length && !smokeNear(bot, bot.entity.position); t++) { ctx.progress(); await ctx.sleep(100) }
   }
   if (menaced(bot)) return evade(ctx)
   const shot = pick(ctx, alive)

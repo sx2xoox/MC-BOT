@@ -4,6 +4,7 @@ import type { Bot } from 'mineflayer'
 import { attempt, type Ctx } from '../core/context.ts'
 import { ARMOR_PIECES, armorTier, COOKABLE, COOKED, FILLER_BLOCKS, isUseful, JUNK_KEEP, toolTier } from '../core/items.ts'
 import { BEDS, type Route, type Snapshot } from '../core/planner.ts'
+import { isCatching } from './landing.ts'
 import { dimensionOf, isNight } from './world.ts'
 
 const ARMOR_SLOT = { helmet: ['head', 5], chestplate: ['torso', 6], leggings: ['legs', 7], boots: ['feet', 8] } as const
@@ -36,6 +37,7 @@ export function snapshot(bot: Bot): Snapshot {
 }
 
 export async function equip(ctx: Ctx, item: Item, dest: 'hand' | 'off-hand' | 'head' | 'torso' | 'legs' | 'feet' = 'hand') {
+  while (dest === 'hand' && isCatching(ctx.bot)) await ctx.sleep(50)
   if (dest === 'hand' && ctx.bot.heldItem?.slot === item.slot) return
   await ctx.guard(ctx.bot.equip(item, dest), 3000, `${item.name} 장착`)
 }

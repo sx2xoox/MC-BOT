@@ -4,7 +4,7 @@ import { inReach } from './blocks.ts'
 import { count, equip, find } from './inventory.ts'
 import { approachOre, findBlocks } from './gather.ts'
 import { goals, goTo, nearestStandable } from './move.ts'
-import { at, center, clearLine, isAir, isLiquid } from './world.ts'
+import { at, center, clearLine, dimensionOf, feet, isAir, isLiquid, isSolid } from './world.ts'
 
 /** 흐르는 물·용암이 아니라 양동이로 뜰 수 있는 원천 블록인가 */
 export const isSource = (ctx: Ctx, p: Vec3, liquid: 'water' | 'lava') => {
@@ -65,6 +65,21 @@ export async function fillBucket(ctx: Ctx): Promise<boolean> {
 function findNear(ctx: Ctx, p: Vec3, r: number): boolean {
   for (let x = -r; x <= r; x++) for (let y = -1; y <= r; y++) for (let z = -r; z <= r; z++) if (isLiquid(at(ctx.bot, p.offset(x, y, z)))) return true
   return false
+}
+
+/** 물을 붓고 들어앉을 수 있는가 */
+export const canPuddle = ({ bot }: Ctx) => dimensionOf(bot) !== 'the_nether' && bot.entity.onGround && count(bot, 'water_bucket') > 0 &&
+  isAir(at(bot, feet(bot))) && isSolid(at(bot, feet(bot).offset(0, -1, 0)))
+const PUDDLE_MS = 25_000
+/** 발밑에 물을 붓고 그 안에 선다. 엔더맨은 물에 닿으면 다치고 달아나므로 다가오지 못한다. 가라앉으면 물을 도로 담는다. */
+export async function puddle(ctx: Ctx, over: () => boolean, strike: () => Promise<void>) {
+  const { bot } = ctx
+  const cell = feet(bot)
+  await pourWater(ctx, cell)
+  ctx.log.event('puddle', { pos: cell }, '물을 붓고 엔더맨을 막음')
+  try {
+    for (const end = Date.now() + PUDDLE_MS; Date.now() < end && !over();) { ctx.check(); ctx.progress(); await strike(); await ctx.sleep(50) }
+  } finally { if (at(bot, cell)?.name === 'water') await attempt(useBucket(ctx, 'bucket', center(cell), () => count(bot, 'water_bucket') > 0)) }
 }
 
 /** 단단한 바닥 위의 빈칸에 물을 붓는다. */

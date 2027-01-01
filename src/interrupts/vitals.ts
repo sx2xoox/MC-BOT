@@ -4,7 +4,8 @@ import { attempt } from '../core/context.ts'
 import { sealSelf } from '../skills/blocks.ts'
 import { smokeNear } from '../skills/smoke.ts'
 import { menaced } from '../goals/crystals.ts'
-import { NEAR_CHARGE, blockVolley, canHeal, defend, incoming, lowHp, setLuring, threats } from '../skills/combat.ts'
+import { NEAR_CHARGE, blockVolley, canHeal, defend, incoming, lowHp, setLuring, strikeNear, threats } from '../skills/combat.ts'
+import { canPuddle, puddle } from '../skills/bucket.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { fleeFrom } from '../skills/move.ts'
 import { canPerch } from '../goals/pearls.ts'
@@ -47,6 +48,11 @@ export const threat: Interrupt = {
   async run(ctx) {
     // 진주를 모으는 중이면 화난 엔더맨은 피할 것이 아니라 잡을 것이다. 단계로 돌아가 그 자리에 발판을 쌓게 한다
     if (threats(ctx.bot).every((e) => e.name === 'enderman' && e.position.distanceTo(ctx.bot.entity.position) > 8) && canPerch(ctx)) { setLuring(5000); return }
+    if (dimensionOf(ctx.bot) === 'the_end' && canPuddle(ctx) && threats(ctx.bot).every((e) => e.name === 'enderman')) {
+      let seen = Date.now() // 순간이동으로 잠깐 안 보이는 것은 물러난 것이 아니다
+      const over = () => { if (threats(ctx.bot, 1.25).length) seen = Date.now(); return Date.now() - seen > 2500 || menaced(ctx.bot) || smokeNear(ctx.bot, ctx.bot.entity.position) }
+      if (await attempt(puddle(ctx, over, () => strikeNear(ctx)))) return
+    }
     await defend(ctx, (foes) => holding(ctx.bot, ctx.memory.den, foes))
   },
 }

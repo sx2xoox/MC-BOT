@@ -333,6 +333,18 @@ async function retreat(ctx: Ctx, foe: Entity) {
   await ctx.sleep(blink ? 150 : swingMs(bot))
 }
 
+/** 물웅덩이 안에서 팔이 닿는 화난 엔더맨을 친다 */
+export async function strikeNear(ctx: Ctx) {
+  const { bot } = ctx
+  const foe = threats(bot, 1.25).find((e) => dist(bot, e) <= 3.3)
+  if (!foe || Date.now() - lastSwing < swingMs(bot)) return
+  await equipWeapon(ctx)
+  await bot.lookAt(foe.position.offset(0, 0.8, 0), true)
+  bot.attack(foe)
+  lastSwing = Date.now()
+  attacked.set(foe.id, lastSwing)
+}
+
 const JAB_MS = 40_000, ARM = 2.9
 /**
  * 숨은 채로 발 높이 벽 한 칸만 열고, 밖에 붙어 선 화난 엔더맨의 다리를 친다.

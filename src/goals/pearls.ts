@@ -11,7 +11,7 @@ import { count, equipWeapon, fillerCount, hasShield, snapshot } from '../skills/
 import { centerOn, goals, goTo, nearestStandable, stepTo } from '../skills/move.ts'
 import { stockPicks } from '../skills/picks.ts'
 import { routeTo } from '../skills/route.ts'
-import { DIRS, at, clearLine, feet, isEnclosed, isPassable, isSolid } from '../skills/world.ts'
+import { DIRS, at, clearLine, feet, isEnclosed, isLava, isPassable, isSolid } from '../skills/world.ts'
 import { ROUTE_RANGE, SIGHT, stockUp, travel } from './blazeRods.ts'
 
 const FLOOR = 'warped_nylium'
@@ -76,6 +76,8 @@ const level = (bot: Bot, spot: Vec3) => [-1, 0, 1].flatMap((x) => [-1, 0, 1].map
 const clear = (bot: Bot, spot: Vec3) => level(bot, spot) && !steps(bot, spot).length
 /** 엔더맨이 걸어올 만큼 바닥이 이어져 있는가 */
 const open = (bot: Bot, spot: Vec3) => [-5, 0, 5].flatMap((x) => [-5, 0, 5].map((z) => [1, 0, -1, -2, -3, -4].some((y) => isSolid(at(bot, spot.offset(x, y, z)))))).filter(Boolean).length >= 7
+/** 맞으면 몇 칸씩 밀려나므로 그 안에 용암이 있으면 쓰지 않는다 */
+const lavaNear = (bot: Bot, spot: Vec3) => [-6, -4, -2, 0, 2, 4, 6].some((x) => [-6, -4, -2, 0, 2, 4, 6].some((z) => [1, 0, -1, -2, -3, -4].some((y) => isLava(at(bot, spot.offset(x, y, z))))))
 /** 이만큼까지는 자리를 옮기느니 치운다 */
 const MAX_STEPS = 14
 
@@ -97,7 +99,7 @@ async function pickSpot(ctx: Ctx, floor: Vec3[]): Promise<Vec3 | undefined> {
   let best: Vec3 | undefined, bestRate = 0
   for (const [i, { spot, secs }] of spots.slice(0, 1200).entries()) {
     if (i % 10 === 9) { ctx.progress(); await ctx.sleep(1) }
-    if (!clear(bot, spot) || !open(bot, spot)) continue
+    if (!clear(bot, spot) || !open(bot, spot) || lavaNear(bot, spot)) continue
     const eye = spot.offset(0.5, HEIGHT + 1.62, 0.5)
     // 지금은 안 보여도 같은 층에 있으면 곧 걸어 나오곤 한다
     const count = men.reduce((n, e) => n + (e.position.distanceTo(eye) > STARE_RANGE ? 0 : clearLine(bot, eye, face(e)) ? 1 : flat(e.position, spot) < 28 && Math.abs(e.position.y - spot.y) < 8 ? 0.3 : 0), 0.1)
@@ -113,8 +115,10 @@ async function pickSpot(ctx: Ctx, floor: Vec3[]): Promise<Vec3 | undefined> {
 export async function pillar(ctx: Ctx, top: number, last?: string) {
   const { bot } = ctx
   await centerOn(ctx, feet(bot))
+  const foot = feet(bot)
   for (let tries = top - feet(bot).y + 5; feet(bot).y < top && tries > 0; tries--) {
     const cell = feet(bot)
+    if (flat(cell, foot) > 1) throw new SkillFailed('기둥에서 튕겨 나감')
     for (const y of [2, 3]) if (!isPassable(at(bot, cell.offset(0, y, 0)))) await dig(ctx, cell.offset(0, y, 0))
     bot.setControlState('jump', true)
     try {
