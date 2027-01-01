@@ -143,6 +143,16 @@ const HEIGHT = 3
 let top: Vec3 | null = null
 const RIM = [...DIRS, ...DIRS.map((d, i) => d.plus(DIRS[(i + 1) % 4]))]
 
+/** 둘레 두 칸 밖의 땅에 서면 발이 놓일 높이. 여러 군데를 재어 가운데 값을 쓴다 */
+function groundAround(bot: Bot, from: Vec3): number {
+  const ys = RIM.map((d) => {
+    const p = from.offset(d.x * 2, 0, d.z * 2)
+    for (let y = 1; y >= -8; y--) if (isSolid(at(bot, p.offset(0, y, 0)))) return p.y + y + 1
+    return from.y - 8
+  }).sort((a, b) => a - b)
+  return Math.min(from.y, ys[ys.length >> 1])
+}
+
 /** 발판에 올라선다. 이미 있는 발판이면 빈 테두리 칸으로 올라가고, 없으면 기둥을 쌓고 둘레에 깐다. */
 async function climb(ctx: Ctx) {
   const { bot } = ctx
@@ -159,7 +169,13 @@ async function climb(ctx: Ctx) {
   }
   if (!old || !feet(bot).equals(old)) {
     top = null
-    await pillar(ctx, feet(bot).y + HEIGHT)
+    // 쌓다 만 기둥이나 숨으려고 올라선 데서 또 세 칸을 쌓으면 밑에 온 놈에게 검이 닿지 않는다. 둘레 땅에서부터 잰다
+    const want = Math.max(groundAround(bot, feet(bot)), feet(bot).y - 4) + HEIGHT
+    for (let n = 0; n < 4 && feet(bot).y > want && isSolid(at(bot, feet(bot).offset(0, -2, 0))); n++) {
+      if (!(await attempt(dig(ctx, feet(bot).offset(0, -1, 0))))) break
+      await ctx.sleep(350)
+    }
+    if (feet(bot).y < want) await pillar(ctx, want)
     top = feet(bot)
   }
   await rim(ctx)
@@ -276,5 +292,7 @@ async function lure(ctx: Ctx, cell: Vec3) {
   } finally { if (guarding) bot.deactivateItem(); if (!memory.hide) setLuring(0) } // 잠깐 끊긴 것이면 곧 돌아와 기둥에 다시 오른다
   if (have() === from) memory.dryLures = memory.dryLures + 1
   else memory.dryLures = 0
-  if (memory.dryLures >= 2) { memory.dryLures = 0; moveOn(memory, cell) }
+  // 화난 놈들이 밑에서 기다리는데 내려가면 둘러싸여 몇 초 만에 죽는다
+  const waiting = Object.values(bot.entities).some((e) => enraged(e) && flat(e.position, bot.entity.position) < 9 && Math.abs(e.position.y - bot.entity.position.y) < 8)
+  if (memory.dryLures >= (waiting ? 6 : 2)) { memory.dryLures = 0; moveOn(memory, cell) }
 }
