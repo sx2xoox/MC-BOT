@@ -1,7 +1,7 @@
 import type { Entity } from 'prismarine-entity'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { COOKABLE } from '../core/items.ts'
-import { ARROWS, cookedCount } from '../core/planner.ts'
+import { ARROWS, cookedCount, woodUnits } from '../core/planner.ts'
 import { pickup } from '../skills/blocks.ts'
 import { craft, ensureSticks, reclaimStations, uninterrupted } from '../skills/craft.ts'
 import { findPrey, hunt } from '../skills/hunt.ts'
@@ -10,6 +10,7 @@ import { count, dropJunk, hasBow, snapshot } from '../skills/inventory.ts'
 import { explore, leaveIsle } from '../skills/move.ts'
 import { stockPicks } from '../skills/picks.ts'
 import { isNight } from '../skills/world.ts'
+import { getWood } from './getWood.ts'
 import { getFlint } from './netherKit.ts'
 import { ensureSurface } from './surface.ts'
 
@@ -35,6 +36,7 @@ export async function bow(ctx: Ctx) {
   await pickup(ctx, 12, DROPS, 6000) // 덤벼 온 스켈레톤과 거미를 잡고 떨어진 것도 줍는다
   const ready = Math.min(batches(), have('flint'), have('feather'))
   if (!hasBow(bot) && have('bow') >= 2) await attempt(uninterrupted(mend(bot, bot.registry.itemsByName.bow.id), 8000, '활 고치기'))
+  if (((!hasBow(bot) && have('string') >= 3) || ready) && woodUnits(snapshot(bot)) < 6) await attempt(getWood(ctx, 8))
   if (!hasBow(bot) && have('string') >= 3) { await ensureSticks(ctx, 3); await craft(ctx, 'bow') }
   for (let n = 0; n < ready; n++) { await ensureSticks(ctx, 1); await craft(ctx, 'arrow') }
   await reclaimStations(ctx)

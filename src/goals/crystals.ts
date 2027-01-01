@@ -14,7 +14,7 @@ import { DIRS, at, feet, isPassable, isSolid } from '../skills/world.ts'
 
 /**
  * 엔드 수정을 활로 터뜨린다. 수정은 드래곤을 1초에 2씩 낫게 하고, 많이 남아 있을수록 드래곤이 내려앉지 않는다.
- * 쇠창살에 싸인 두 개는 탑 옆에 기둥을 쌓고 올라가 창살을 뜯은 다음, 내려와서 그 구멍으로 쏜다.
+ * 쇠창살에 싸인 두 개와 화살이 떨어진 뒤에 남은 것은 탑 옆에 기둥을 쌓고 올라가 칼로 친다.
  */
 const EYE = 1.62
 const SPEED = 3, DRAG = 0.99, GRAVITY = 0.05
@@ -174,35 +174,48 @@ function pick(ctx: Ctx, crystals: Entity[]): Shot | undefined {
 }
 
 const key = (c: Entity) => `crystal${c.position.floored()}`
-/** 지금 활로 노릴 수정이 남았는가 */
-export const shootable = ({ bot, memory }: Ctx) => count(bot, 'bow') > 0 && count(bot, 'arrow') > 0 && !memory.banned('crystals')
-  && Object.values(bot.entities).some((e) => e.name === 'end_crystal' && e.isValid && !memory.banned(key(e)))
+const canShoot = (bot: Bot) => count(bot, 'bow') > 0 && count(bot, 'arrow') > 0
+/** 탑 옆 기둥에 설 발 높이. 여기서는 수정을 받친 기반암과 탑이 폭발을 가려 준다 */
+const perchY = (c: Vec3) => Math.floor(c.y) - 3
+/** 섬 땅바닥 높이는 60 안팎이다 */
+const climbable = (ctx: Ctx, e: Entity) => !ctx.memory.banned(`cage${key(e)}`) && fillerCount(ctx.bot) >= perchY(e.position) - 58
+/** 지금 없앨 수 있는 수정이 남았는가 */
+export const shootable = (ctx: Ctx) => !ctx.memory.banned('crystals') && Object.values(ctx.bot.entities).some((e) => e.name === 'end_crystal' && e.isValid &&
+  ((canShoot(ctx.bot) && !ctx.memory.banned(key(e))) || climbable(ctx, e)))
 
 /** 창살은 수정을 가운데 둔 5x5의 테두리다 */
 const CAGE = 2
-/** 창살을 뜯을 면. 섬 안쪽에서 그 면을 똑바로 마주 보고 쏘게 된다. 창살이 없거나 이미 뜯었으면 undefined */
-function cageSide(bot: Bot, c: Vec3): Vec3 | undefined {
-  const inward = (d: Vec3) => -(d.x * c.x + d.z * c.z)
-  const side = [...DIRS].sort((a, b) => inward(b) - inward(a))[0]
-  return holes(c, side).some((p) => at(bot, p)?.name === 'iron_bars') ? side : undefined
-}
 /** 비스듬히 올라온 화살이 지나는 칸들 */
 const holes = (c: Vec3, side: Vec3) => [0, 1].map((up) => c.floored().plus(side.scaled(CAGE)).offset(0, up, 0))
 
-/** 수정을 직접 치면 폭발에 죽는다. 창살만 뜯고 내려온다. */
-async function openCage(ctx: Ctx, c: Vec3) {
-  // 오르는 동안만 엔더맨을 못 본 체한다. 내려와서까지 그러면 등 뒤에서 맞고만 있게 된다
-  try { await climbCage(ctx, c) } finally { setLuring(0) }
+/** 탑 바깥에 바짝 붙은 기둥 자리. 탑은 가운데에서 5칸까지 굵다 */
+function perch(bot: Bot, c: Vec3): Vec3 | undefined {
+  const inward = (d: Vec3) => -(d.x * c.x + d.z * c.z)
+  for (const d of [...DIRS].sort((a, b) => inward(b) - inward(a))) for (let k = CAGE + 1; k <= 6; k++) {
+    const p = c.floored().plus(d.scaled(k))
+    if (isPassable(at(bot, new Vec3(p.x, perchY(c), p.z))) && isPassable(at(bot, new Vec3(p.x, perchY(c) + 1, p.z)))) {
+      if (groundY(bot, p.x, p.z) !== undefined || groundY(bot, p.x + d.x, p.z + d.z) !== undefined) return p
+      break
+    }
+  }
+  return undefined
 }
-async function climbCage(ctx: Ctx, c: Vec3) {
+
+/** 수정과 같은 높이에서 치면 폭발에 죽지만, 탑에 가린 아래에서는 다치지 않는다. 서버는 거리만 보고 시야는 따지지 않는다. */
+async function smash(ctx: Ctx, crystal: Entity) {
+  // 오르는 동안만 엔더맨을 못 본 체한다. 내려와서까지 그러면 등 뒤에서 맞고만 있게 된다
+  try { await climb(ctx, crystal) } finally { setLuring(0) }
+}
+async function climb(ctx: Ctx, crystal: Entity) {
   const { bot, log } = ctx
-  const side = cageSide(bot, c)!
-  const base = c.floored().plus(side.scaled(CAGE + 1))
+  const c = crystal.position.clone(), base = perch(bot, c)
+  if (!base) throw new SkillFailed('탑 옆에 설 데가 없음')
+  const side = new Vec3(Math.sign(base.x - c.floored().x), 0, Math.sign(base.z - c.floored().z))
   // 오르다 끊겼으면 그 자리에 기둥이 서 있으므로 바닥은 옆 칸으로 잰다
   const climbing = feet(bot).x === base.x && feet(bot).z === base.z
   const y = groundY(bot, base.x, base.z) ?? groundY(bot, base.x + side.x, base.z + side.z)
   if (y === undefined) throw new SkillFailed('탑 옆에 설 데가 없음')
-  const top = Math.floor(c.y) - 3
+  const top = perchY(c)
   if (fillerCount(bot) < top - (climbing ? feet(bot).y : y) + 2) throw new SkillFailed('기둥을 쌓을 블록이 모자람')
   setLuring(60_000)
   if (!climbing) {
@@ -212,10 +225,18 @@ async function climbCage(ctx: Ctx, c: Vec3) {
     if (bot.health < SAFE_HP || smokeNear(bot, bot.entity.position)) return // 몸부터 추스르고 오른다
     await goTo(ctx, new goals.GoalBlock(base.x, y, base.z), 20_000)
   }
-  log.event('crystal', { pos: c, cage: true }, `창살을 뜯으러 올라감 @ ${base} (${top - y}칸)`)
+  log.event('crystal', { pos: c, climb: true }, `수정을 치러 올라감 @ ${base} (${top - y}칸)`)
   await pillar(ctx, top)
-  // 연기는 높이가 반 칸이라, 불덩이가 떨어지면 한두 칸만 내려가도 벗어난다
-  for (const p of holes(c, side)) { if (smokeNear(bot, bot.entity.position)) break; await dig(ctx, p) }
+  if (feet(bot).y < top) throw new SkillFailed('기둥을 다 쌓지 못함')
+  await equipWeapon(ctx)
+  for (let n = 0; n < 4 && crystal.isValid; n++) {
+    await bot.lookAt(c.offset(0, 0.5, 0), true)
+    bot.attack(crystal)
+    for (let t = 0; t < 14 && crystal.isValid; t++) await ctx.sleep(50)
+  }
+  log.event('crystal', { pos: c, hit: !crystal.isValid, climb: true }, `수정 ${c.floored()} ${crystal.isValid ? '을 기둥에서 치지 못함' : '을 기둥에서 깨뜨림'} (체력 ${Math.round(bot.health)})`)
+  // 창살에 싸였고 닿지도 않으면 뜯어 두고 내려와 쏜다. 연기는 높이가 반 칸이라 한두 칸만 내려가도 벗어난다
+  if (crystal.isValid && !smokeNear(bot, bot.entity.position)) for (const p of holes(c, side)) if (at(bot, p)?.name === 'iron_bars') await attempt(dig(ctx, p))
   // 발밑을 캐며 한 칸씩 내려온다
   while (feet(bot).y > y) {
     const under = feet(bot).offset(0, -1, 0)
@@ -227,7 +248,7 @@ async function climbCage(ctx: Ctx, c: Vec3) {
 
 export async function shootCrystal(ctx: Ctx) {
   const { bot, memory, log } = ctx
-  const alive = Object.values(bot.entities).filter((e) => e.name === 'end_crystal' && e.isValid && !memory.banned(key(e)))
+  const alive = Object.values(bot.entities).filter((e) => e.name === 'end_crystal' && e.isValid && (!memory.banned(key(e)) || climbable(ctx, e)))
   if (smokeNear(bot, bot.entity.position)) {
     await escapeSmoke(ctx) // 연기가 옅어지기를 기다리면 죽는다
     if (smokeNear(bot, bot.entity.position)) return
@@ -237,15 +258,14 @@ export async function shootCrystal(ctx: Ctx) {
     for (let t = 0; t < 200 && bot.health < SAFE_HP && !menaced(bot) && !threats(bot).length && !smokeNear(bot, bot.entity.position); t++) { ctx.progress(); await ctx.sleep(100) }
   }
   if (menaced(bot)) return evade(ctx)
-  const shot = pick(ctx, alive)
+  const shot = canShoot(bot) ? pick(ctx, alive.filter((e) => !memory.banned(key(e)))) : undefined
   if (!shot) {
-    const caged = alive.filter((e) => cageSide(bot, e.position) && !memory.banned(`cage${key(e)}`))
-      .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))[0]
-    if (caged) {
-      if (!(await attempt(openCage(ctx, caged.position)))) memory.ban(`cage${key(caged)}`, 90_000)
+    const next = alive.filter((e) => climbable(ctx, e)).sort((a, b) => a.position.y - b.position.y)[0]
+    if (next) {
+      if (!(await attempt(smash(ctx, next)))) memory.ban(`cage${key(next)}`, 60_000)
       return
     }
-    memory.ban('crystals', 15 * 60_000); log.event('crystal', { left: alive.length }, `쏠 수 있는 수정이 없음(${alive.length}개 남음)`)
+    memory.ban('crystals', 60_000); log.event('crystal', { left: alive.length }, `쏠 수 있는 수정이 없음(${alive.length}개 남음)`)
     return
   }
   const { crystal, spot } = shot

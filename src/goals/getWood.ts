@@ -9,10 +9,10 @@ import { at, isPassable } from '../skills/world.ts'
 import { ensureSurface } from './surface.ts'
 
 /** 원목 채집. 처음엔 14개, 중간 회귀 시엔 부족분 + 여유 2개. */
-export async function getWood(ctx: Ctx) {
+export async function getWood(ctx: Ctx, atLeast = 0) {
   const { bot } = ctx
   // 인벤토리 동기화가 잠깐 어긋나 나무가 없어 보였던 경우, 다시 보이는 즉시 하던 단계로 돌아간다
-  const need = Math.max(woodNeeded(snapshot(bot)), beforeNether(snapshot(bot), ctx.memory) ? NETHER_WOOD : 0)
+  const need = Math.max(atLeast, woodNeeded(snapshot(bot)), beforeNether(snapshot(bot), ctx.memory) ? NETHER_WOOD : 0)
   const enough = () => woodUnits(snapshot(bot)) >= need
   if (!enough()) await ensureSurface(ctx, enough)
   if (enough()) return

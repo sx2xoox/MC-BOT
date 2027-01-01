@@ -7,6 +7,7 @@ import { hunt } from '../skills/hunt.ts'
 import { count, dropJunk, equip, find, snapshot } from '../skills/inventory.ts'
 import { distance, explore, goNear, leaveIsle } from '../skills/move.ts'
 import { smelt } from '../skills/smelt.ts'
+import { getWood } from './getWood.ts'
 import { ensureSurface } from './surface.ts'
 
 const COLORS = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black']
@@ -26,6 +27,9 @@ export async function beds(ctx: Ctx) {
     if (!sheep) { if (!(await leaveIsle(ctx))) await explore(ctx); explored++; continue }
     if (!(await attempt(find(bot, 'shears') ? shear(ctx, sheep) : hunt(ctx, sheep)))) memory.ban(`prey${sheep.id}`, 120_000)
   }
+  // 양털만 모이고 나무가 없으면 침대가 되지 않아 이 단계를 헛돈다
+  const makeable = COLORS.reduce((n, color) => n + Math.floor(wool(ctx, color) / 3), 0)
+  if (makeable) await attempt(getWood(ctx, makeable * 3 + 4))
   for (const color of COLORS) while (wool(ctx, color) >= 3) if (!(await attempt(craft(ctx, `${color}_bed`)))) break
   await reclaimStations(ctx)
   const have = count(bot, (n) => n.endsWith('_bed'))
