@@ -5,7 +5,7 @@ import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { shootCrystal, shootable } from './crystals.ts'
 import { isBed } from '../core/items.ts'
 import { dig, placeAt, placeFiller } from '../skills/blocks.ts'
-import { enraged, setBracing, setLuring, swingMs } from '../skills/combat.ts'
+import { enraged, enragedAtMe, setBracing, setLuring, swingMs } from '../skills/combat.ts'
 import { escapeSmoke, smokeNear } from '../skills/smoke.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { findBlocks } from '../skills/gather.ts'
@@ -78,6 +78,30 @@ function lowerGaze(bot: Bot) {
   lowered.add(bot)
   const look = bot.look.bind(bot)
   bot.look = (yaw, pitch, force) => look(yaw, pitch === 0 && dimensionOf(bot) === 'the_end' ? -0.8 : pitch, force)
+  if (process.env.DEBUG_BOT) traceAnger(bot)
+}
+
+/** 엔더맨이 왜 화났는지: 화나기 직전 0.5초 동안 시선이 그 눈에서 얼마나 벗어나 있었나 */
+function traceAnger(bot: Bot) {
+  const history: { eye: Vec3; yaw: number; pitch: number }[] = []
+  const mad = new Set<number>()
+  bot.on('physicsTick', () => {
+    const e = bot.entity
+    if (!e || dimensionOf(bot) !== 'the_end') return
+    history.push({ eye: e.position.offset(0, 1.62, 0), yaw: e.yaw, pitch: e.pitch })
+    if (history.length > 12) history.shift()
+  })
+  bot.on('entityUpdate', (m: Entity) => {
+    if (m.name !== 'enderman' || enraged(m) === mad.has(m.id)) return
+    if (!enraged(m)) { mad.delete(m.id); return }
+    mad.add(m.id)
+    const off = history.map(({ eye, yaw, pitch }) => {
+      const d = m.position.offset(0, 2.55, 0).minus(eye), n = d.norm()
+      const dot = (-Math.sin(yaw) * Math.cos(pitch) * d.x + Math.sin(pitch) * d.y - Math.cos(yaw) * Math.cos(pitch) * d.z) / n
+      return `${Math.acos(Math.min(1, dot)).toFixed(2)}/${Math.sqrt(0.05 / n).toFixed(2)}`
+    })
+    console.debug(`  · 엔더맨 ${m.id} 화남${enragedAtMe(m) ? '(나에게)' : ''} ${m.position.distanceTo(bot.entity.position).toFixed(0)}칸 고개 ${bot.entity.pitch.toFixed(2)} 벗어난 각도/한계 ${off.join(' ')}`)
+  })
 }
 
 /** 분수의 테두리 높이. 가운데 기둥(4칸) 꼭대기에서 셈한다 */
@@ -225,7 +249,7 @@ async function fight(ctx: Ctx, y: number) {
     if (!d) { await ctx.sleep(200); continue }
     const phase = phaseOf(d), hp = healthOf(d), sitting = SITTING.has(phase)
     // 침대를 터뜨릴 기회에는 화난 엔더맨을 모른 척한다. 그 밖에 코앞까지 오면 물을 부어 막게 놓아둔다(적 대응)
-    const pest = !(phase === ROAR || (phase === SCAN && full)) && bot.nearestEntity((e) => e.name === 'enderman' && enraged(e) && e.position.distanceTo(bot.entity.position) < 5)
+    const pest = !(phase === ROAR || (phase === SCAN && full)) && bot.nearestEntity((e) => enragedAtMe(e) && e.position.distanceTo(bot.entity.position) < 5)
     setLuring(pest ? 0 : 3000)
     if (process.env.DEBUG_BOT && (sitting || phase === LANDING) && Date.now() - traced > 500) { traced = Date.now(); console.debug(`  · ${phase} 방향 ${d.yaw.toFixed(2)} 몸 ${d.position} 봇 ${bot.entity.position} 자리 ${post.dir} ${ready(bot, post)}`) }
     if (phase !== lastPhase) {

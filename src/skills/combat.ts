@@ -34,8 +34,23 @@ export const setLuring = (ms: number) => { luringUntil = ms && Date.now() + ms }
 let bracingUntil = 0
 export const setBracing = (ms: number) => { bracingUntil = Date.now() + ms }
 export const isBracing = () => Date.now() < bracingUntil
-export const angryEnderman = (e: Entity) => Date.now() > luringUntil && enraged(e)
+export const angryEnderman = (e: Entity) => Date.now() > luringUntil && enragedAtMe(e)
 export const enraged = (e: Entity) => e.name === 'enderman' && (e.metadata as unknown[])?.[17] === true
+/**
+ * 나에게 화난 엔더맨인가. 드래곤 날개에 맞아 드래곤에게 화난 놈도 겉보기는 같다. 그런 놈을 건드리면 그때부터 정말 나를 쫓는다.
+ * 쳐다봐서 화난 놈은 서버가 따로 표시해 주고, 나머지는 내가 때렸거나 나를 때린 놈만 친다.
+ */
+export const enragedAtMe = (e: Entity) => enraged(e) && (!tellsAssailant || (e.metadata as unknown[])?.[18] === true || attacked.has(e.id) || hitMe.has(e.id))
+const hitMe = new Set<number>()
+/** 누가 때렸는지 알려 주는 버전인가(1.19.4부터). 아니면 화난 놈은 다 나에게 화난 것으로 본다 */
+let tellsAssailant = false
+/** 누가 나를 때렸는지 적어 둔다 */
+export function attachAssailants(bot: Bot): () => void {
+  const note = (p: { entityId: number; sourceCauseId: number }) => { if (p.entityId === bot.entity?.id && p.sourceCauseId > 0) hitMe.add(p.sourceCauseId - 1) }
+  tellsAssailant = bot.registry.version['>=']('1.19.4')
+  bot._client.on('damage_event', note)
+  return () => { bot._client.removeListener('damage_event', note) }
+}
 /** 포탈 방의 좀벌레는 하나하나 상대하면 끝이 없다. 한 번에 1밖에 못 깎으므로 체력이 넉넉하면 무시하고 할 일을 한다 */
 let brushingUntil = 0
 export const brushOff = (bot: Bot, ms = 3000) => { brushingUntil = bot.health > 11 ? Date.now() + ms : 0 }
