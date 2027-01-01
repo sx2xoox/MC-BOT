@@ -240,7 +240,8 @@ async function lure(ctx: Ctx, cell: Vec3) {
       ctx.check(); ctx.progress(); setLuring(2000)
       const men = Object.values(bot.entities).filter((e) => e.name === 'enderman' && e.isValid)
       if (process.env.DEBUG_BOT && Date.now() > noted + 700) { noted = Date.now(); console.debug(`  · HP ${bot.health.toFixed(0)} ${feet(bot)} ` + men.filter((e) => enraged(e) || e.position.distanceTo(bot.entity.position) < 6).map((e) => `${enraged(e) ? '화남' : ''}${e.position.minus(bot.entity.position).toArray().map((n) => n.toFixed(1))}`).join(' ')) }
-      const close = men.filter((e) => gap(bot, e) <= REACH).sort((a, b) => (hits.get(b.id) ?? 0) - (hits.get(a.id) ?? 0) || gap(bot, a) - gap(bot, b))[0] // 치던 놈부터 마저 잡는다
+      // 발판을 벗어나 있을 때 얌전한 놈을 건드리면 맨땅에서 3초 만에 죽는다
+      const close = men.filter((e) => gap(bot, e) <= REACH && (aloft(bot) || enraged(e))).sort((a, b) => (hits.get(b.id) ?? 0) - (hits.get(a.id) ?? 0) || gap(bot, a) - gap(bot, b))[0] // 치던 놈부터 마저 잡는다
       if (close) {
         lastSeen = Date.now()
         // 발판 위로 순간이동해 온 놈은 이쪽도 때린다. 방패를 든 채 친다
