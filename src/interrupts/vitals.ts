@@ -53,7 +53,8 @@ export const threat: Interrupt = {
       const over = () => { if (threats(ctx.bot, 1.25).length) seen = Date.now(); return Date.now() - seen > 2500 || menaced(ctx.bot) || smokeNear(ctx.bot, ctx.bot.entity.position) }
       if (await attempt(puddle(ctx, over, () => strikeNear(ctx)))) return
     }
-    await defend(ctx, (foes) => holding(ctx.bot, ctx.memory.den, foes))
+    // 연기 속에서 싸움을 이어 가면 몇 초 만에 죽는다. 물러나는 일은 드래곤 단계가 맡는다
+    await defend(ctx, (foes) => holding(ctx.bot, ctx.memory.den, foes) || smokeNear(ctx.bot, ctx.bot.entity.position) || menaced(ctx.bot))
   },
 }
 
@@ -78,7 +79,7 @@ export const recover: Interrupt = {
   async run(ctx) {
     const { bot } = ctx
     if (fillerCount(bot) >= 4) await attempt(sealSelf(ctx))
-    while (bot.health < 15 && canHeal(bot)) {
+    while (bot.health < 15 && canHeal(bot) && !smokeNear(bot, bot.entity.position)) {
       if (bot.food < 18) await eat(ctx, 20)
       ctx.progress()
       await ctx.sleep(400)

@@ -175,7 +175,7 @@ async function ramp(ctx: Ctx, { stand, dir }: Post) {
 const ALIGNED = 0.9, STRAIGHT = 0.4
 /** 이보다 크게 등지고 앉으면 끌고 온다. 한 번에 머리보다 LEAD만큼 앞선 데에 선다 */
 const TURNED = 1.1, LEAD = 1.3, LURE_RADIUS = 10
-const MIN_BEDS = 1
+const MIN_BEDS = 1, UNSEEN_MS = 1700
 const EAST = new Vec3(1, 0, 0)
 
 async function fight(ctx: Ctx, y: number) {
@@ -275,6 +275,11 @@ async function fight(ctx: Ctx, y: number) {
       // 드래곤은 머리와 가까운 봇일수록 빨리 돌아본다(거리 제곱에 반비례). 불을 뿜는 동안 머리 옆으로 가서 조금씩 동쪽으로 끌고 온다
       const rest = Math.atan2(Math.sin(yawOf(post.dir) - d.yaw), Math.cos(yawOf(post.dir) - d.yaw))
       const lure = d.yaw + Math.sign(rest) * Math.min(Math.abs(rest), LEAD)
+      // 둘러보는데도 1.5초 넘게 포효하지 않으면 이쪽을 보지 못한 것이다. 그대로 두면 5초 뒤 그냥 날아가 버린다
+      if (phase === SCAN && Date.now() - phaseAt > UNSEEN_MS) {
+        const close = waitAt(post.dir, y).minus(post.dir.scaled(WAIT_RADIUS - 2 - LURE_RADIUS))
+        if (!smoky(close)) { await near(close, 1); await ctx.sleep(50); continue }
+      }
       const beside = new Vec3(0.5 + Math.sin(lure) * LURE_RADIUS, y, 0.5 + Math.cos(lure) * LURE_RADIUS)
       if (noticedBy === d.id && off > TURNED && !smoky(beside)) {
         if (Math.abs(rest) > LEAD || !built(bot, post)) await near(beside)

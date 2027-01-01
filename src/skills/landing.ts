@@ -13,6 +13,10 @@ const HOTBAR = 36
 const catching = new WeakMap<Bot, number>()
 export const isCatching = (bot: Bot) => Date.now() - (catching.get(bot) ?? 0) < 200
 
+/** cell에 부어 둔 물을 퍼 담게 맡긴다. 하던 일이 끊겨도 틱마다 이어서 퍼 담으므로 물을 잃지 않는다 */
+export const scoopLater = (bot: Bot, cell: Vec3) => { adopted.set(bot, cell) }
+const adopted = new WeakMap<Bot, Vec3>()
+
 interface Landing { spot: Vec3; ticks: number }
 /** 지금 속도로 떨어지면 어느 블록 윗면에 몇 틱 뒤 닿는가 */
 export function predictLanding(solid: (p: Vec3) => boolean, from: Vec3, velocity: Vec3, maxTicks = 80): Landing | undefined {
@@ -51,6 +55,8 @@ export function attachWaterLanding(bot: Bot, note: (fell: number) => void): () =
   const tick = () => {
     const e = bot.entity
     if (!e) return
+    const left = adopted.get(bot)
+    if (left) { adopted.delete(bot); poured = { cell: left, at: Date.now() - 150, tries: 0 } }
     if (poured) return scoop()
     if (e.onGround || isLiquid(at(bot, feet(bot)))) { peak = e.position.y; return }
     peak = Math.max(peak, e.position.y)
@@ -75,7 +81,9 @@ export function attachWaterLanding(bot: Bot, note: (fell: number) => void): () =
   const scoop = () => {
     if (!poured || Date.now() - poured.at < 150 + poured.tries * 300) return
     const gone = at(bot, poured.cell)?.name !== 'water' && poured.tries > 0
-    if (gone || slotOf('bucket') < 0 || ++poured.tries > 8) { poured = null; peak = bot.entity.position.y; return }
+    const inside = bot.inventory.items().find((i) => i.name === 'bucket')
+    if (gone || (!inside && slotOf('bucket') < 0) || ++poured.tries > 8) { poured = null; peak = bot.entity.position.y; return }
+    if (slotOf('bucket') < 0) { swapToHand(bot, inside!.slot); return }
     use('bucket', poured.cell.offset(0.5, 0.5, 0.5))
   }
   bot.on('physicsTick', tick)

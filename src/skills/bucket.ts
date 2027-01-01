@@ -3,6 +3,7 @@ import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { inReach } from './blocks.ts'
 import { count, equip, find } from './inventory.ts'
 import { approachOre, findBlocks } from './gather.ts'
+import { scoopLater } from './landing.ts'
 import { goals, goTo, nearestStandable } from './move.ts'
 import { at, center, clearLine, dimensionOf, feet, isAir, isLiquid, isSolid } from './world.ts'
 
@@ -79,7 +80,8 @@ export async function puddle(ctx: Ctx, over: () => boolean, strike: () => Promis
   ctx.log.event('puddle', { pos: cell }, '물을 붓고 엔더맨을 막음')
   try {
     for (const end = Date.now() + PUDDLE_MS; Date.now() < end && !over();) { ctx.check(); ctx.progress(); await strike(); await ctx.sleep(50) }
-  } finally { if (at(bot, cell)?.name === 'water') await attempt(useBucket(ctx, 'bucket', center(cell), () => count(bot, 'water_bucket') > 0)) }
+  } finally { scoopLater(bot, cell) }
+  for (let t = 0; t < 30 && !count(bot, 'water_bucket'); t++) await ctx.sleep(50)
 }
 
 /** 단단한 바닥 위의 빈칸에 물을 붓는다. */
