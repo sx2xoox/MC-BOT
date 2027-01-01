@@ -14,7 +14,7 @@ import { dig, pickup } from '../skills/blocks.ts'
 import { stockPicks } from '../skills/picks.ts'
 import { count, dropJunk, equip, equipToolFor, find, snapshot } from '../skills/inventory.ts'
 import { fillBucket, findWater } from '../skills/bucket.ts'
-import { goals, goTo, nearestStandable } from '../skills/move.ts'
+import { explore, goals, goTo, nearestStandable } from '../skills/move.ts'
 import { routeTo } from '../skills/route.ts'
 import { runStraight } from '../skills/run.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
@@ -70,17 +70,24 @@ async function makeEyes(ctx: Ctx) {
   while (count(bot, 'blaze_powder') && count(bot, 'ender_pearl')) await craftOnce(ctx, 'ender_eye')
 }
 
+/** 첫 번째로 던진 방향. 옆으로 비키다 적을 만나 끊겨도 눈을 다시 던지지 않게 기억해 둔다 */
+let first: Ray | null = null
 async function triangulate(ctx: Ctx): Promise<Vec3> {
   const { bot, log } = ctx
-  const a = await throwEye(ctx)
-  const start = bot.entity.position.clone(), n = Math.hypot(a.dx, a.dz)
-  for (const s of [1, -1]) {
-    await attempt(goTo(ctx, new goals.GoalNearXZ(start.x - (a.dz / n) * SIDESTEP * s, start.z + (a.dx / n) * SIDESTEP * s, 2), 12_000))
-    if (flat(start, bot.entity.position) > SIDESTEP / 2) break
+  const a = first ??= await throwEye(ctx)
+  const n = Math.hypot(a.dx, a.dz)
+  /** 첫 방향의 직선에서 옆으로 벗어난 거리 */
+  const aside = () => Math.abs((bot.entity.position.x - a.x) * a.dz - (bot.entity.position.z - a.z) * a.dx) / n
+  if (flat(new Vec3(a.x, 0, a.z), bot.entity.position) > 300) { first = null; throw new SkillFailed('첫 눈을 던진 데서 너무 멀어짐') }
+  for (const s of [1, -1, 2, -2]) {
+    if (aside() > SIDESTEP / 2) break
+    await attempt(goTo(ctx, new goals.GoalNearXZ(a.x - (a.dz / n) * SIDESTEP * s, a.z + (a.dx / n) * SIDESTEP * s, 2), 12_000))
   }
+  if (aside() <= SIDESTEP / 2) { await explore(ctx); throw new SkillFailed('옆으로 비켜설 수 없음') }
   const b = await throwEye(ctx)
   const hit = locate(a, b)
-  if (!hit) throw new SkillFailed('던진 두 눈의 방향이 만나지 않음')
+  first = null
+  if (!hit) { first = b; throw new SkillFailed('던진 두 눈의 방향이 만나지 않음') }
   const found = new Vec3(hit.x, 32, hit.z)
   log.event('stronghold', { pos: found }, `엔더 요새 @ (${hit.x}, ${hit.z}), ${Math.round(flat(found, bot.entity.position))}칸 앞`)
   return found

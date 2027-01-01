@@ -139,11 +139,12 @@ export const swingMs = (bot: Bot) => {
 export async function defend(ctx: Ctx, enough: (foes: Entity[]) => boolean = () => false) {
   const { bot } = ctx
   let lastHit = 0
-  let shielding = false
+  let shielding = false, raisedAt = 0
   let chasing: number | null = null
   const shield = (on: boolean) => {
-    if (on === shielding || (on && !hasShield(bot))) return
-    if (on) bot.activateItem(true); else bot.deactivateItem()
+    if ((on === shielding && !(on && Date.now() - raisedAt > 400)) || (on && !hasShield(bot))) return
+    // 다른 동작이 끼면 들었다고 여기는 사이 방패가 내려가 있다. 이미 들고 있으면 서버가 무시하므로 거듭 든다
+    if (on) { bot.activateItem(true); raisedAt = Date.now() } else bot.deactivateItem()
     shielding = on
   }
   const stopChase = () => { if (chasing !== null) { bot.pathfinder.setGoal(null); chasing = null } }
