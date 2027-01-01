@@ -28,6 +28,17 @@ export function safeToBuild(block: (p: Vec3) => Block | null, from: Vec3, to: Ve
 const lavaside = new WeakSet<Bot>()
 export const setLavaside = (bot: Bot, on: boolean) => { if (on) lavaside.add(bot); else lavaside.delete(bot) }
 
+const EDGE_COST = 6, ABYSS = 6
+/** 발을 헛디디면 크게 떨어지는 칸인가 */
+function abyss(bot: Bot, p: Vec3): boolean {
+  for (let d = 0; d <= ABYSS; d++) {
+    const b = at(bot, p.offset(0, -d, 0))
+    if (!b || isLava(b)) return true
+    if (isSolid(b)) return false
+  }
+  return true
+}
+
 export function createMovements(bot: Bot) {
   const ids = (names: Iterable<string>) => [...names].map((n) => bot.registry.blocksByName[n]?.id).filter((id) => id !== undefined)
   const make = (lavasideCost: number) => {
@@ -46,6 +57,8 @@ export function createMovements(bot: Bot) {
       if (!b.position || (!care && dimensionOf(bot) === 'overworld' && b.position.y > 12)) return 0
       return DIRS.some((d) => isLava(at(bot, b.position.plus(d))) || isLava(at(bot, b.position.plus(d).offset(0, -1, 0)))) ? (care ? lavasideCost : 8) : 0
     })
+    // 네더의 벼랑 밑은 대개 용암 바다다. 한 번 헛디디면 끝이므로 둘러 갈 수 있으면 가장자리를 밟지 않는다
+    m.exclusionAreasStep.push((b) => b.position && dimensionOf(bot) === 'the_nether' && DIRS.some((d) => abyss(bot, b.position.plus(d))) ? EDGE_COST : 0)
     // pathfinder는 onGround일 때만 블록을 캐서, 물속에서 캐는 경로를 받으면 멈춘 채 가라앉는다
     const neighbors = m.getNeighbors.bind(m)
     m.getNeighbors = (node) => {

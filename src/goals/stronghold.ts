@@ -13,12 +13,12 @@ import { smelt } from '../skills/smelt.ts'
 import { dig } from '../skills/blocks.ts'
 import { stockPicks } from '../skills/picks.ts'
 import { count, dropJunk, equip, equipToolFor, find, snapshot } from '../skills/inventory.ts'
-import { goals, goTo } from '../skills/move.ts'
+import { goals, goTo, nearestStandable } from '../skills/move.ts'
 import { routeTo } from '../skills/route.ts'
 import { runStraight } from '../skills/run.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
 import { ensureSurface } from './surface.ts'
-import { isPassable, DIRS, at, dimensionOf, feet, isNight, reachesSky } from '../skills/world.ts'
+import { isLiquid, isPassable, DIRS, at, dimensionOf, feet, isNight, reachesSky } from '../skills/world.ts'
 
 const SIGHT = 128
 const flat = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z)
@@ -131,6 +131,9 @@ async function smash(ctx: Ctx, nest: Vec3) {
 
 const filled = (b: Block | null) => String(b?.getProperties().eye) === 'true'
 
+/** 밑으로 파 내려가면 물이 따라 들어올 자리인가 */
+const wet = (bot: Ctx['bot'], p: Vec3) => [-2, 0, 2].some((x) => [-2, 0, 2].some((z) => [0, -1, -2].some((y) => isLiquid(at(bot, p.offset(x, y, z))))))
+
 async function openPortal(ctx: Ctx, frames: Vec3[]) {
   const { bot, memory, log } = ctx
   if (frames.length < 12) { // 아직 다 불러오지 못했다. 더 다가간다
@@ -142,6 +145,11 @@ async function openPortal(ctx: Ctx, frames: Vec3[]) {
   const outside = (f: Vec3) => { const d = DIRS.find((v) => f.minus(mid).dot(v) === 2)!; return f.plus(d).offset(0, 1, 0) }
   const reach = (f: Vec3) => bot.entity.position.offset(0, 1.62, 0).distanceTo(f.offset(0.5, 0.8, 0.5)) < 4.3
   const empty = () => frames.filter((f) => !filled(at(bot, f))).sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position))
+  // 물속에서 파고들면 다섯 배 느리고 숨이 차서 자꾸 되올라온다. 뭍으로 나와 거기서 내려간다
+  if (bot.entity.position.y - mid.y > 20 && wet(bot, feet(bot))) {
+    const land = nearestStandable(bot, 40, (p) => !wet(bot, p))
+    if (land) await attempt(goTo(ctx, new goals.GoalBlock(land.x, land.y, land.z), 20_000))
+  }
   if (!memory.eyesUsed || empty().length === 12) log.event('stronghold', { pos: mid, left: empty().length }, `엔드 포탈 방 발견 @ ${mid}`)
   // 스포너를 그냥 두면 좀벌레가 끝없이 나온다
   const nest = findBlocks(ctx, ['spawner'], 48, (p) => p.distanceTo(mid) < 12, 1)[0]
