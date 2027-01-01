@@ -1,9 +1,10 @@
 import { attempt, type Ctx } from '../core/context.ts'
+import { COOKABLE } from '../core/items.ts'
 import { canBurnPlanks, coalCount, missingGear } from '../core/planner.ts'
 import { craft, reclaimStations } from '../skills/craft.ts'
 import { count, equipBestGear, snapshot } from '../skills/inventory.ts'
 import { bunker } from '../skills/shelter.ts'
-import { plankFuel, smelt } from '../skills/smelt.ts'
+import { plankFuel, smelt, smeltTogether } from '../skills/smelt.ts'
 
 /** 이만큼 모일 때마다 중간 제작을 한다 (방패 1 + 흉갑 8) */
 export const BATCH_IRON = 9
@@ -12,9 +13,12 @@ export const BATCH_IRON = 9
 export async function smeltAndGear(ctx: Ctx) {
   const { bot } = ctx
   if (missingGear(snapshot(bot)).length) await attempt(bunker(ctx))
-  if (count(bot, 'raw_iron') && coalCount(snapshot(bot))) await smelt(ctx, 'raw_iron')
-  const left = count(bot, 'raw_iron')
-  if (left && canBurnPlanks(snapshot(bot), left)) await smelt(ctx, 'raw_iron', left, await plankFuel(ctx, left))
+  // 사냥해 온 고기도 이때 같이 굽는다
+  const raw = () => ['raw_iron', ...Object.keys(COOKABLE)].filter((n) => count(bot, n) > 0)
+  const amount = () => raw().reduce((n, name) => n + count(bot, name), 0)
+  if (raw().length && coalCount(snapshot(bot)) >= raw().length) await smeltTogether(ctx, raw())
+  if (amount() && canBurnPlanks(snapshot(bot), amount())) await smeltTogether(ctx, raw(), await plankFuel(ctx, amount()))
+  else if (count(bot, 'raw_iron') && canBurnPlanks(snapshot(bot), count(bot, 'raw_iron'))) await smelt(ctx, 'raw_iron', 64, await plankFuel(ctx, count(bot, 'raw_iron')))
   for (const { item, iron } of missingGear(snapshot(bot))) {
     if (count(bot, 'iron_ingot') < iron) continue
     await craft(ctx, item)

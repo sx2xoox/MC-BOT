@@ -1,6 +1,6 @@
 import { attempt, type Ctx } from '../core/context.ts'
 import { COOKABLE } from '../core/items.ts'
-import { cookedCount, foodTarget } from '../core/planner.ts'
+import { cookedCount, foodTarget, gearComplete } from '../core/planner.ts'
 import { count, dropJunk, snapshot } from '../skills/inventory.ts'
 import { findPrey, hunt } from '../skills/hunt.ts'
 import { explore } from '../skills/move.ts'
@@ -38,6 +38,9 @@ export async function getFood(ctx: Ctx) {
     trapped++
     await attempt(tunnelAlong(ctx, 16, () => 1, () => !!findPrey(ctx) && reachesSky(bot)))
   }
+
+  const s = snapshot(bot)
+  if (s.route === 'speedrun' && !gearComplete(s)) { if (missing() <= 0) memory.foodSecured = true; return } // 철을 구울 때 함께 굽는다
 
   // 연료: 석탄 → 원목으로 만든 목탄 → 판자
   await attempt(ensureFuel(ctx, rawTypes(ctx).length))

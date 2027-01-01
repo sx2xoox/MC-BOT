@@ -12,6 +12,7 @@ import { loadConfig } from '../src/config.ts'
 import { formatMs, RunLogger } from '../src/ops/logger.ts'
 import { fixCollisions } from '../src/core/physicsFix.ts'
 import { fixPickaxeBlocks, scaffoldCell } from '../src/skills/blocks.ts'
+import { allot } from '../src/skills/smelt.ts'
 import { around } from '../src/goals/crystals.ts'
 import { threats } from '../src/skills/combat.ts'
 import { fitRecipe } from '../src/skills/craft.ts'
@@ -149,4 +150,12 @@ test('수정을 쏘러 다닐 때 섬 한가운데를 가로지르지 않는다'
   assert.ok(Math.hypot(mid.x, mid.z) > 25)
   assert.equal(around({ x: 39, z: 0 }, { x: 25, z: 30 }), undefined) // 둘레를 따라가는 길은 그대로 둔다
   assert.equal(around({ x: 30, z: 0 }, { x: 60, z: 0 }), undefined)
+})
+
+test('굽는 재료를 화로에 고르게 나눈다', () => {
+  const jobs = allot([17, 8, 2], 6)
+  assert.ok(jobs.length <= 6)
+  for (const [kind, n] of [17, 8, 2].entries()) assert.equal(jobs.filter((j) => j.kind === kind).reduce((a, j) => a + j.amount, 0), n)
+  assert.ok(Math.max(...jobs.map((j) => j.amount)) <= 6)
+  assert.deepEqual(allot([0, 3], 6), [{ kind: 1, amount: 3 }])
 })

@@ -1,5 +1,5 @@
 import {
-  ARMOR_PIECES, armorTier, COOKED, DIAMOND_ARMOR_TIER, DIAMOND_TIER, IRON_ARMOR_TIER, IRON_TIER, isBed, isLog, isPlanks, STONE_MATERIALS, STONE_TIER,
+  ARMOR_PIECES, armorTier, COOKABLE, COOKED, DIAMOND_ARMOR_TIER, DIAMOND_TIER, IRON_ARMOR_TIER, IRON_TIER, isBed, isLog, isPlanks, STONE_MATERIALS, STONE_TIER,
   toolTier, type ArmorPiece, type ToolKind,
 } from './items.ts'
 
@@ -84,6 +84,7 @@ export const logCount = (s: Snapshot) => count(s, isLog)
 export const stoneCount = (s: Snapshot) => count(s, (n) => STONE_MATERIALS.includes(n))
 export const coalCount = (s: Snapshot) => (s.items.coal ?? 0) + (s.items.charcoal ?? 0)
 export const cookedCount = (s: Snapshot) => count(s, (n) => COOKED.includes(n) || n === 'bread')
+export const rawFoodCount = (s: Snapshot) => count(s, (n) => n in COOKABLE)
 export const ironCount = (s: Snapshot) => (s.items.raw_iron ?? 0) + (s.items.iron_ingot ?? 0)
 
 const hasBucket = (s: Snapshot) => ['bucket', 'water_bucket', 'lava_bucket'].some((n) => has(s, n))
@@ -151,6 +152,9 @@ export function woodNeeded(s: Snapshot): number {
   return pick < 0 && !has(s, 'crafting_table') ? Math.max(need, START_LOGS * 4) : need
 }
 
+/** 스피드런은 고기를 들고 다니다 철과 함께 굽는다 */
+const foodCount = (s: Snapshot) => cookedCount(s) + (s.route === 'speedrun' ? rawFoodCount(s) : 0)
+
 export const gearComplete = (s: Snapshot) => missingGear(s).length === 0
 export function gearWorn(s: Snapshot): boolean {
   return s.worn.includes('shield') && (s.route === 'speedrun' ? ['chestplate'] as const : ARMOR_PIECES).every((p) => s.worn.some((n) => armorTier(n, p) >= IRON_ARMOR_TIER))
@@ -173,7 +177,7 @@ export function canBurnPlanks(s: Snapshot, n: number): boolean {
 
 /** 남은 원철을 전부 제련할 연료가 있는가 */
 function fuelReady(s: Snapshot): boolean {
-  const left = (s.items.raw_iron ?? 0) - coalCount(s) * 8
+  const left = (s.items.raw_iron ?? 0) + rawFoodCount(s) - coalCount(s) * 8
   return left <= 0 || canBurnPlanks(s, left)
 }
 
@@ -198,7 +202,7 @@ export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
       // 네더에는 먹을 것이 거의 없다. 다친 뒤 낫지 못해 죽으므로 들어가기 전에 채운다
       if (beforeNether(s, m)) return cookedCount(s) >= NETHER_FOOD
       // 철을 캐고 있었다면 식량은 이미 확보했던 것 (봇을 껐다 켜도 사냥으로 되돌아가지 않게)
-      return m.foodSecured || ironCount(s) > 0 || bestTool(s, 'pickaxe') >= IRON_TIER ? cookedCount(s) >= 1 : cookedCount(s) >= foodTarget(s)
+      return m.foodSecured || ironCount(s) > 0 || bestTool(s, 'pickaxe') >= IRON_TIER ? foodCount(s) >= 1 : foodCount(s) >= foodTarget(s)
     case 'GET_IRON': return ironNeeded(s) === 0 || (ironCount(s) >= ironNeeded(s) && fuelReady(s))
     case 'SMELT_AND_GEAR': return gearComplete(s) && gearWorn(s)
     case 'NETHER_KIT': return has(s, 'flint_and_steel') && (has(s, 'water_bucket') || !!m.waterPoured || obsidianReady(s, m))
