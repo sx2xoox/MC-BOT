@@ -1,8 +1,9 @@
 import type { Bot } from 'mineflayer'
+import type { Block } from 'prismarine-block'
 import type { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { dig, gatherFiller, placeFiller, safeToOpen } from './blocks.ts'
-import { equipToolFor, fillerCount } from './inventory.ts'
+import { dig, gatherFiller, inReach, placeFiller, safeToOpen } from './blocks.ts'
+import { equipToolFor, fillerCount, usesLeft, WORN_OUT } from './inventory.ts'
 import { centerOn, stepTo } from './move.ts'
 import { DIRS, FACES, HARMFUL, at, feet, isLava, isLiquid, isPassable, isSolid, touchesLava } from './world.ts'
 
@@ -36,7 +37,7 @@ export async function tunnelStep(ctx: Ctx, dir: Vec3, dy: -1 | 0 | 1): Promise<b
     }
     else if (HARMFUL.has(ground.name)) return false
     if (!isSolid(at(bot, floor))) return false
-    for (const c of clear) await dig(ctx, c)
+    await digAll(ctx, clear)
     await stepTo(ctx, to)
     return true
   } catch (err) {
@@ -168,8 +169,56 @@ export function inRock(bot: Bot, from: Vec3, dir: Vec3, dy: -1 | 0 | 1): boolean
     [to, to.offset(0, 1, 0)].every((c) => FACES.every((f) => back.has(String(c.plus(f))) || clear.some((k) => k.equals(c.plus(f))) || isSolid(at(bot, c.plus(f)))))
 }
 
+/** 이만큼 앞까지 미리 캔다. 서버는 눈에서 5.5칸까지 받아 준다 */
+const AHEAD = 4
+const SLOW_TICKS = 16
+const ticksFor = (bot: Bot, b: Block) => Math.ceil(b.digTime(bot.heldItem?.type ?? null, false, false, false, [], bot.entity.effects) / 50)
+/** 캤다고 알린 칸이 이만큼 지나도 그대로면 서버가 받아 주지 않은 것이니 다시 캔다 */
+const ACK_MS = 400
+
 /**
- * 같은 높이로 곧게 달리면서 세 칸 앞까지 미리 캔다. 한 칸씩 파고 서는 것보다 몇 배 빠르다.
+ * 겨눈 칸들을 차례로 틱에 맞춰 캔다. bot.dig은 한 칸마다 서버의 답을 기다렸다 다음으로 넘어가 네더랙처럼 무른 바위에서는 기다리는 시간이 더 길다.
+ * 캐는 데 드는 틱은 그대로 지킨다.
+ */
+function startDrill(bot: Bot) {
+  let queue: Vec3[] = [], current: { p: Vec3; left: number } | undefined
+  const sent = new Map<string, number>()
+  const send = (status: number, location: Vec3) => bot._client.write('block_dig', { status, location, face: 1, sequence: 0 })
+  const tick = () => {
+    if (current && --current.left <= 0) { send(2, current.p); sent.set(String(current.p), Date.now()); current = undefined }
+    if (current) return
+    const p = queue.find((c) => isSolid(at(bot, c)) && Date.now() - (sent.get(String(c)) ?? 0) > ACK_MS)
+    if (!p) return
+    current = { p, left: ticksFor(bot, at(bot, p)!) }
+    send(0, p)
+    bot.swingArm('right')
+  }
+  bot.on('physicsTick', tick)
+  return {
+    aim: (cells: Vec3[]) => { queue = cells },
+    stop: () => { bot.removeListener('physicsTick', tick); if (current) send(1, current.p) },
+  }
+}
+
+/** 칸들을 이어서 캔다. 무르지 않은 칸이나 답이 없는 칸은 하나씩 확실히 캔다 */
+async function digAll(ctx: Ctx, cells: Vec3[]) {
+  const { bot } = ctx
+  const left = () => cells.filter((c) => isSolid(at(bot, c)))
+  const first = left()[0]
+  if (first && left().length > 1) {
+    await equipToolFor(ctx, at(bot, first)!)
+    const ticks = left().map((c) => ticksFor(bot, at(bot, c)!))
+    if (bot.heldItem?.name.endsWith('_pickaxe') && usesLeft(bot.heldItem) > WORN_OUT + cells.length && ticks.every((t) => t <= SLOW_TICKS) && left().every((c) => at(bot, c)!.diggable && inReach(ctx, c))) {
+      const drill = startDrill(bot)
+      drill.aim(left())
+      try { for (const end = Date.now() + ticks.reduce((a, b) => a + b, 0) * 50 + 500; left().length && Date.now() < end;) { ctx.check(); await ctx.sleep(25) } } finally { drill.stop() }
+    }
+  }
+  for (const c of cells) await dig(ctx, c) // 모래나 자갈이 쏟아진 칸까지
+}
+
+/**
+ * 같은 높이로 곧게 달리면서 네 칸 앞까지 미리 캔다. 한 칸씩 파고 서는 것보다 몇 배 빠르다.
  * 앞에 용암·물·빈 바닥이 있으면 그 앞 칸에서 멈춘다. 나아간 칸 수를 돌려준다.
  */
 export async function dash(ctx: Ctx, dir: Vec3, steps: number, stop: () => boolean): Promise<number> {
@@ -187,6 +236,8 @@ export async function dash(ctx: Ctx, dir: Vec3, steps: number, stop: () => boole
   const from = progress()
   let limit = steps
   let lastMove = Date.now(), last = from
+  const drill = startDrill(bot)
+  const began = Date.now()
   try {
     await stepTo(ctx, start) // 가운데에서 출발해야 벽에 쓸리지 않는다
     while (Date.now() - lastMove < 2500) {
@@ -194,20 +245,28 @@ export async function dash(ctx: Ctx, dir: Vec3, steps: number, stop: () => boole
       const here = progress()
       if (here > last + 0.3) { last = here; lastMove = Date.now(); ctx.progress() }
       const next = Math.floor(here + 0.5) + 1
-      for (let n = next; n < next + 3 && n <= limit; n++) if (!ok(n)) limit = n - 1
+      for (let n = next; n < next + AHEAD && n <= limit; n++) if (!ok(n)) limit = n - 1
       if (stop()) limit = Math.min(limit, next)
       if (here > limit - 0.15 || feet(bot).y !== start.y) break
       await bot.look(yaw, 0, true)
       bot.setControlState('forward', open(next) || here < next - 1)
-      const target = [next, next + 1, next + 2].filter((n) => n <= limit).flatMap(column).find((c) => !isPassable(at(bot, c)))
-      if (target) {
-        const block = at(bot, target)!
-        await equipToolFor(ctx, block)
-        await ctx.guard(bot.dig(block, 'ignore' as never), 8000, `${block.name} 캐기`)
-      } else await ctx.sleep(30)
+      bot.setControlState('sprint', open(next) && limit - here > 2)
+      const cells = Array.from({ length: AHEAD }, (_, k) => next + k).filter((n) => n <= limit).flatMap(column).filter((c) => !isPassable(at(bot, c)))
+      if (cells[0]) {
+        const held = bot.heldItem
+        if (!held?.name.endsWith('_pickaxe') || usesLeft(held) <= WORN_OUT || ticksFor(bot, at(bot, cells[0])!) > SLOW_TICKS) {
+          drill.aim([])
+          await equipToolFor(ctx, at(bot, cells[0])!)
+          // 도구로도 오래 걸리는 블록은 한 번에 하나씩 확실히 캔다
+          if (ticksFor(bot, at(bot, cells[0])!) > SLOW_TICKS) { await ctx.guard(bot.dig(at(bot, cells[0])!, 'ignore' as never), 8000, '캐기'); continue }
+        }
+      }
+      drill.aim(cells)
+      await ctx.sleep(25)
     }
   } catch (err) {
     if (!(err instanceof SkillFailed)) throw err
-  } finally { bot.clearControlStates() }
+  } finally { drill.stop(); bot.clearControlStates() }
+  if (process.env.DEBUG_BOT) console.debug(`  · 달려 팜 ${(progress() - from).toFixed(0)}칸 ${((Date.now() - began) / 1000).toFixed(1)}초`)
   return Math.max(0, Math.round(progress() - from))
 }
