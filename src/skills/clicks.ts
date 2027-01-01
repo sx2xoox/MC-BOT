@@ -53,8 +53,19 @@ export async function deal(bot: Bot, window: Window, type: number, dests: number
 
 export const takeAll = (bot: Bot, window: Window, slot: number) => click(bot, window, slot, LEFT, SHIFT)
 
+/**
+ * 웅크린 채로는 작업대도 화로도 열리지 않고, 손에 든 블록을 놓으려 든다.
+ * 봇은 일어섰다고 여기는데 서버에는 웅크린 것으로 남아 있을 때가 있어, 열기 전에 일어섰다고 다시 알린다.
+ */
+export function standUp(bot: Bot) {
+  if (process.env.DEBUG_BOT && bot.getControlState('sneak')) console.debug('  · 웅크린 채 창을 열려 함')
+  bot.setControlState('sneak', false)
+  if (!bot.supportFeature('newPlayerInputPacket')) bot._client.write('entity_action', { entityId: bot.entity.id, actionId: 'stop_sneaking', jumpBoost: 0 })
+}
+
 /** 레시피대로 제작 칸을 채우고 결과를 꺼낸다. table이 없으면 인벤토리의 2x2 칸을 쓴다. */
 export async function craftByClicks(bot: Bot, recipe: Recipe, table?: Block) {
+  if (table) standUp(bot)
   const window = (table ? await bot.openBlock(table) : bot.inventory) as Window
   const width = table ? 3 : 2
   try {

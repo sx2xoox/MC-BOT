@@ -3,7 +3,7 @@ import type { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { isLog, isPlanks } from '../core/items.ts'
 import { stoneCount } from '../core/planner.ts'
-import { deal, takeAll } from './clicks.ts'
+import { deal, standUp, takeAll } from './clicks.ts'
 import { craft, craftOnce, openStation, reclaimStations, uninterrupted } from './craft.ts'
 import { count, snapshot } from './inventory.ts'
 import { at } from './world.ts'
@@ -14,6 +14,7 @@ const [INPUT_SLOT, FUEL_SLOT, OUTPUT_SLOT] = [0, 1, 2]
 async function withFurnace(ctx: Ctx, pos: Vec3, fn: (f: Furnace) => Promise<void>) {
   const block = at(ctx.bot, pos)
   if (block?.name !== 'furnace') throw new SkillFailed('화로가 사라짐')
+  standUp(ctx.bot)
   const furnace = await ctx.guard(ctx.bot.openFurnace(block), 5000, '화로 열기')
   try { await uninterrupted(fn(furnace), 15_000, '화로 조작') } finally { furnace.close() }
   ctx.check()
