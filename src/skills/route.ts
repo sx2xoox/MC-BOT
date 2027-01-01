@@ -1,10 +1,12 @@
 import type { Bot } from 'mineflayer'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { gatherFiller, placeFiller, sealSelf } from './blocks.ts'
+import { FILLER_BLOCKS } from '../core/items.ts'
+import { dig, gatherFiller, inReach, pickup, placeFiller, safeToOpen, sealSelf } from './blocks.ts'
 import { isHostile } from './combat.ts'
 import { findBlocks } from './gather.ts'
 import { fillerCount } from './inventory.ts'
+import { goNear } from './move.ts'
 import { hasPick, stockPicks } from './picks.ts'
 import { inRock, stepPlan, tunnelStep } from './tunnel.ts'
 import { DIRS, FACES, HARMFUL, at, feet, isLiquid, isSolid, openings } from './world.ts'
@@ -194,6 +196,24 @@ async function quarry(ctx: Ctx, want: number) {
   if (process.env.DEBUG_BOT) console.debug(`  · 블록 ${fillerCount(bot)}/${want}개까지 캠`)
 }
 
+/** 둘레에 바위가 없으면 요새 벽돌이든 쌓아 둔 길이든 드러난 블록을 걸어 다니며 캔다. 하나도 못 늘리면 false */
+export async function scavenge(ctx: Ctx, want: number): Promise<boolean> {
+  const { bot, memory } = ctx
+  const before = fillerCount(bot), end = Date.now() + 90_000
+  // 캔 것이 밑으로 떨어져 버리지 않게 바로 밑이 막힌 것만 캔다
+  const usable = (p: Vec3) => !memory.banned(p) && p.y >= feet(bot).y - 12 && isSolid(at(bot, p.offset(0, -1, 0))) && !isSolid(at(bot, p.offset(0, 1, 0))) && safeToOpen(ctx, p)
+  for (let fails = 0; fillerCount(bot) < want && fails < 6 && Date.now() < end;) {
+    const under = feet(bot).offset(0, -1, 0)
+    const p = findBlocks(ctx, [...FILLER_BLOCKS], 32, (q) => !q.equals(under) && usable(q), 1500)[0]
+    if (!p) break
+    if (!((inReach(ctx, p) || await attempt(goNear(ctx, p, 3, 10_000))) && await attempt(dig(ctx, p)))) { memory.ban(p, 120_000); fails++; continue }
+    await attempt(pickup(ctx, 4, undefined, 1500))
+    ctx.progress()
+  }
+  if (process.env.DEBUG_BOT) console.debug(`  · 둘레에서 블록 ${before} → ${fillerCount(bot)}개`)
+  return fillerCount(bot) > before
+}
+
 /** 마지막으로 바위였던 자리나 가까운 네더랙 속으로 가서 막을 블록을 want개까지 채운다. */
 export async function restock(ctx: Ctx, want: number) {
   const { bot } = ctx
@@ -236,7 +256,10 @@ export async function routeTo(ctx: Ctx, goal: Vec3, threat?: Vec3, tries = 6) {
       // 허공에 떠서 디딤돌이 다 떨어졌다. 온 길을 되짚어 바위로 돌아가 캐 온다
       const rock = lastRock
       lastRock = null
-      if (!rock || rock.distanceTo(from) > 96) throw new SkillFailed('디딤돌이 모자라고 돌아갈 바위도 모름')
+      if (!rock || rock.distanceTo(from) > 96) {
+        if (await scavenge(ctx, stones + REFILL_BELOW)) continue
+        throw new SkillFailed('디딤돌이 모자라고 돌아갈 바위도 모름')
+      }
       await routeTo(ctx, rock, threat, 3)
       await quarry(ctx, stones + REFILL_BELOW * 2)
       t--

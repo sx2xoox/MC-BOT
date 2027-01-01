@@ -12,7 +12,7 @@ import { smelt } from '../skills/smelt.ts'
 import { goals, goTo } from '../skills/move.ts'
 import { atCell, buildDen, denGaps, denReady, findDen, holdDen, inDen } from '../skills/den.ts'
 import { stockPicks } from '../skills/picks.ts'
-import { restock, routeTo, safeStep } from '../skills/route.ts'
+import { scavenge, restock, routeTo, safeStep } from '../skills/route.ts'
 import { dash, inRock, tunnelTo } from '../skills/tunnel.ts'
 import { at, DIRS, feet, isSolid, openings, touchesLava } from '../skills/world.ts'
 
@@ -113,7 +113,7 @@ export async function stockUp(ctx: Ctx, want = 0) {
   if (inside()) lastRock = feet(bot)
   if (fillerCount(bot) >= (inside() ? Math.max(want, FILLER_LOW) : 12)) return
   if (!inside()) {
-    if (!lastRock || !(await attempt(goTo(ctx, new goals.GoalBlock(lastRock.x, lastRock.y, lastRock.z), 20_000)))) return
+    if (!lastRock || !(await attempt(goTo(ctx, new goals.GoalBlock(lastRock.x, lastRock.y, lastRock.z), 20_000)))) { await scavenge(ctx, Math.max(want, FILLER_LOW)); return }
   }
   for (let n = 0, had = -1; n < 8 && fillerCount(bot) < Math.max(want, FILLER_WANT) && fillerCount(bot) > had; n++) {
     had = fillerCount(bot)
