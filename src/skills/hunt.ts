@@ -12,7 +12,8 @@ const PREY: Record<string, number> = { cow: 2, pig: 2, sheep: 2, chicken: 1, moo
 export function findPrey(ctx: Ctx, radius = 64): Entity | undefined {
   const { bot, memory } = ctx
   const wool = count(bot, (n) => n.endsWith('_wool'))
-  const cost = (e: Entity) => e.position.distanceTo(bot.entity.position) - 6 * PREY[e.name!] - (e.name === 'sheep' && wool < 18 ? 12 : 0)
+  const feathers = count(bot, 'feather') // 화살 깃은 여기서 모아 두지 않으면 나중에 닭을 따로 찾아야 한다
+  const cost = (e: Entity) => e.position.distanceTo(bot.entity.position) - 6 * PREY[e.name!] - (e.name === 'sheep' && wool < 18 ? 12 : 0) - (e.name === 'chicken' && feathers < 3 ? 20 : 0)
   return Object.values(bot.entities)
     // 새끼는 고기를 주지 않는다 (히트박스가 성체의 절반)
     .filter((e) => PREY[e.name ?? ''] && !isBaby(ctx, e) && !memory.banned(`prey${e.id}`) && e.position.distanceTo(bot.entity.position) < radius)

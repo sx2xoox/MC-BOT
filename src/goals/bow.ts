@@ -11,8 +11,8 @@ import { isNight } from '../skills/world.ts'
 import { getFlint } from './netherKit.ts'
 import { ensureSurface } from './surface.ts'
 
-/** 엔드 수정을 쏠 활과 화살. 오래 걸리면 포기하고 간다. 없어도 침대로 드래곤을 잡을 수는 있다. */
-const TIME_LIMIT = 8 * 60_000
+/** 엔드 수정을 쏠 활과 화살. 수정이 남아 있으면 침대로 깎은 체력이 다음에 앉기 전에 도로 차므로 넉넉히 들여서라도 모은다. */
+const TIME_LIMIT = 20 * 60_000
 const RANGE = 40
 const DROPS = (n: string) => /^(string|arrow|bow|feather)$/.test(n)
 

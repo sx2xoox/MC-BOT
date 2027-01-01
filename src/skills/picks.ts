@@ -3,6 +3,7 @@ import { attempt, type Ctx } from '../core/context.ts'
 import { stoneCount, woodUnits } from '../core/planner.ts'
 import { craft, reclaimStations } from './craft.ts'
 import { count, dropJunk, snapshot, usesLeft, WORN_OUT } from './inventory.ts'
+import { collect, findBlocks } from './gather.ts'
 import { dimensionOf, openings } from './world.ts'
 
 /** 바위를 헤쳐 갈 곡괭이가 남아 있는가. 네더에서는 아껴 둘 데가 없으니 철·다이아 곡괭이도 친다 */
@@ -28,6 +29,7 @@ export async function stockPicks(ctx: Ctx) {
   // 네더 허공에서 작업대를 펴면 떨어뜨린다
   if ((dimensionOf(bot) === 'the_nether' && openings(bot).length >= 6) || Date.now() < picksRetryAt) return
   await dropJunk(ctx)
+  await stockStems(ctx)
   await stockBlades(ctx)
   if (hasPick(bot)) return
   const s = snapshot(bot)
@@ -40,3 +42,16 @@ export async function stockPicks(ctx: Ctx) {
   await reclaimStations(ctx)
 }
 let picksRetryAt = 0
+
+/** 네더에서 나무가 떨어져 가면 숲의 줄기를 몇 개 캔다. 자루가 없으면 바위가 아무리 많아도 곡괭이도 검도 못 만든다 */
+const STEMS = 4
+async function stockStems(ctx: Ctx) {
+  const { bot } = ctx
+  if (dimensionOf(bot) !== 'the_nether' || woodUnits(snapshot(bot)) >= 6 || Date.now() < stemsRetryAt) return
+  for (let i = 0; i < STEMS; i++) {
+    const stem = findBlocks(ctx, ['warped_stem', 'crimson_stem'], 32, (p) => p.y <= bot.entity.position.y + 3 && !ctx.memory.dangerous(p))[0]
+    if (!stem || !(await attempt(collect(ctx, stem)))) break
+  }
+  stemsRetryAt = Date.now() + 60_000
+}
+let stemsRetryAt = 0

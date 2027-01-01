@@ -199,7 +199,7 @@ async function ramp(ctx: Ctx, { stand, dir }: Post) {
 const ALIGNED = 0.9, STRAIGHT = 0.4
 /** 이보다 크게 등지고 앉으면 끌고 온다. 한 번에 머리보다 LEAD만큼 앞선 데에 선다 */
 const TURNED = 1.1, LEAD = 1.3, LURE_RADIUS = 10
-const MIN_BEDS = 1, UNSEEN_MS = 1800
+const MIN_BEDS = 1, UNSEEN_MS = 1800, LATE_MS = 1500
 const EAST = new Vec3(1, 0, 0)
 let rejoined = 0
 
@@ -291,9 +291,9 @@ async function fight(ctx: Ctx, y: number) {
 
     const off = between(d.yaw, yawOf(post.dir))
     // 비스듬히 앉았을 때 머리 가까이 서 있으면 봇을 좇아 홱 돌아 버린다. 고개를 다 돌리고 포효할 때 다가간다
-    const settled = phase === ROAR || (phase === SCAN && full)
+    const settled = phase === ROAR || (phase === SCAN && full) || (phase === BREATH && Date.now() - phaseAt < LATE_MS && ready(bot, post))
     guard(false)
-    if (phase === BREATH && smoky(bot.entity.position)) { await escapeSmoke(ctx); await ctx.sleep(50); continue }
+    if (phase === BREATH && smoky(bot.entity.position) && !(ready(bot, post) && Date.now() - phaseAt < LATE_MS && bot.health >= 15)) { await escapeSmoke(ctx); await ctx.sleep(50); continue }
     // 무기를 바꿔 쥐면 힘이 다시 차야 하므로 미리 들고 기다린다
     await equipWeapon(ctx)
     if (!settled || !built(bot, post) || !stance(post, d) || off > ALIGNED || (!full && !last && hp > SIT_LIMIT)) {
@@ -325,7 +325,9 @@ async function fight(ctx: Ctx, y: number) {
       if (!built(bot, post)) await attempt(raise(ctx, post))
     }
     const spent = dealt + SWORD_DAMAGE > SIT_LIMIT
-    const now = spent || (phase === ROAR && Date.now() - phaseAt > ROAR_MS)
+    // 포효가 끝난 직후에 닿았으면 불길이 자리까지 퍼지기 전에 터뜨린다. 조금 데더라도 기회를 통째로 버리는 것보다 낫다
+    const late = phase === BREATH && Date.now() - phaseAt < LATE_MS && bot.health >= 15 && beds >= 2
+    const now = spent || late || (phase === ROAR && Date.now() - phaseAt > ROAR_MS)
     if (now && beds >= MIN_BEDS && ready(bot, post)) { await burst(ctx, post); continue }
     // 머리가 아닌 데를 때리면 피해가 4분의 1이다. 서버는 머리에 드래곤 바로 다음 번호를 준다
     if (!spent || hp <= SIT_LIMIT) await swing({ ...d, id: d.id + 1, position: d.position } as Entity, post.stand.minus(post.dir.scaled(3)).offset(0.5, 2, 0.5))

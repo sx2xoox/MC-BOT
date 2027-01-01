@@ -4,18 +4,23 @@ import { dig, findStationSpot, inReach, pickup, placeAt } from '../skills/blocks
 import { fillBucket, findWater } from '../skills/bucket.ts'
 import { craft, reclaimStations } from '../skills/craft.ts'
 import { approachOre, findBlocks } from '../skills/gather.ts'
-import { count } from '../skills/inventory.ts'
+import { count, snapshot } from '../skills/inventory.ts'
+import { ARROWS } from '../core/planner.ts'
 import { explore, goals, goTo } from '../skills/move.ts'
 import { smelt } from '../skills/smelt.ts'
 import { tunnelAlong, tunnelTo } from '../skills/tunnel.ts'
 import { DIRS, feet, exposed, at, isNight, reachesSky } from '../skills/world.ts'
 import { ensureSurface } from './surface.ts'
 
+/** 화살 열두 발 몫 */
+const ARROW_FLINT = Math.ceil(ARROWS / 4)
+
 /** 네더 준비물: 부싯돌과 부시, 물 양동이 */
 export async function netherKit(ctx: Ctx) {
   const { bot } = ctx
   if (!count(bot, 'flint_and_steel')) {
-    if (!count(bot, 'flint')) await getFlint(ctx)
+    // 화살촉까지 여기서 챙긴다. 엔드에 가기 직전에는 자갈을 찾아 헤매느라 몇 배가 든다
+    if (!count(bot, 'flint')) await getFlint(ctx, snapshot(bot).route === 'speedrun' ? 1 + ARROW_FLINT : 1)
     if (!count(bot, 'iron_ingot')) await smelt(ctx, 'raw_iron', 1)
     await craft(ctx, 'flint_and_steel')
     await reclaimStations(ctx)
