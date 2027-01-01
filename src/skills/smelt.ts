@@ -37,7 +37,9 @@ export async function plankFuel(ctx: Ctx, items: number): Promise<Fuel> {
   const best = species.map((sp) => ({ sp, total: count(bot, `${sp}_planks`) + logs(sp) * 4 })).sort((a, b) => b.total - a.total)[0]
   if (!best || best.total < n) throw new SkillFailed('연료로 쓸 나무 부족')
   const item = `${best.sp}_planks`
-  while (count(bot, item) < n) await craftOnce(ctx, item)
+  // 화로마다 끝수를 올림하므로, 여러 화로에 나눠 구울 몫까지 만든다
+  const spread = Math.min(best.total, n + MAX_FURNACES - 1)
+  while (count(bot, item) < spread && (count(bot, item) < n || logs(best.sp) > 0)) await craftOnce(ctx, item)
   return { item, perItem: 1.5 }
 }
 

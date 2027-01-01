@@ -135,14 +135,20 @@ const holes = (c: Vec3, side: Vec3) => [0, 1].map((up) => c.floored().plus(side.
 async function openCage(ctx: Ctx, c: Vec3) {
   const { bot, log } = ctx
   const side = cageSide(bot, c)!
-  const base = c.floored().plus(side.scaled(CAGE + 1)), y = groundY(bot, base.x, base.z)
+  const base = c.floored().plus(side.scaled(CAGE + 1))
+  // 오르다 끊겼으면 그 자리에 기둥이 서 있으므로 바닥은 옆 칸으로 잰다
+  const climbing = feet(bot).x === base.x && feet(bot).z === base.z
+  const y = groundY(bot, base.x, base.z) ?? groundY(bot, base.x + side.x, base.z + side.z)
   if (y === undefined) throw new SkillFailed('탑 옆에 설 데가 없음')
   const top = Math.floor(c.y) - 3
-  if (fillerCount(bot) < top - y + 2) throw new SkillFailed('기둥을 쌓을 블록이 모자람')
+  if (fillerCount(bot) < top - (climbing ? feet(bot).y : y) + 2) throw new SkillFailed('기둥을 쌓을 블록이 모자람')
   setLuring(60_000)
-  await runStraight(ctx, base.offset(0.5, 0, 0.5), 15_000, 2, () => diving(bot))
-  if (diving(bot)) return shieldUp(ctx)
-  await goTo(ctx, new goals.GoalBlock(base.x, y, base.z), 20_000)
+  if (!climbing) {
+    if (bot.food < 18 && pickFood(bot)) await attempt(eat(ctx, 20)) // 오르다 배고파 멈추지 않게
+    await runStraight(ctx, base.offset(0.5, 0, 0.5), 15_000, 2, () => diving(bot))
+    if (diving(bot)) return shieldUp(ctx)
+    await goTo(ctx, new goals.GoalBlock(base.x, y, base.z), 20_000)
+  }
   log.event('crystal', { pos: c, cage: true }, `창살을 뜯으러 올라감 @ ${base} (${top - y}칸)`)
   await pillar(ctx, top)
   for (const p of holes(c, side)) await dig(ctx, p)

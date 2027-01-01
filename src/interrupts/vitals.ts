@@ -3,6 +3,7 @@ import type { Interrupt } from '../core/engine.ts'
 import { attempt } from '../core/context.ts'
 import { sealSelf } from '../skills/blocks.ts'
 import { smokeNear } from '../skills/smoke.ts'
+import { diving } from '../goals/crystals.ts'
 import { NEAR_CHARGE, blockVolley, canHeal, defend, incoming, lowHp, setLuring, threats } from '../skills/combat.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { fleeFrom } from '../skills/move.ts'
@@ -41,7 +42,8 @@ export const threat: Interrupt = {
   name: '적 대응',
   priority: 80,
   // 스포너로 다가가 방을 두르는 동안은 멀리 있는 적을 쫓지 않는다
-  should: ({ bot, memory }) => { const list = threats(bot); return list.length > 0 && !holding(bot, memory.den, list) },
+  // 드래곤이 덮쳐 오는 동안은 엔더맨보다 그쪽으로 방패를 드는 것이 먼저다
+  should: ({ bot, memory }) => { const list = threats(bot); return list.length > 0 && !diving(bot) && !holding(bot, memory.den, list) },
   async run(ctx) {
     // 진주를 모으는 중이면 화난 엔더맨은 피할 것이 아니라 잡을 것이다. 단계로 돌아가 그 자리에 발판을 쌓게 한다
     if (threats(ctx.bot).every((e) => e.name === 'enderman' && e.position.distanceTo(ctx.bot.entity.position) > 8) && canPerch(ctx)) { setLuring(5000); return }
