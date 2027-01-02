@@ -186,6 +186,7 @@ export async function quarry(ctx: Ctx, want: number) {
   let last: Vec3 | undefined
   const start = feet(bot)
   for (let n = 0; n < want && fillerCount(bot) < want; n++) {
+    if (!hasPick(bot)) { await stockPicks(ctx); if (!hasPick(bot)) break } // 맨손으로는 한 칸에 십오 초가 걸린다
     const from = feet(bot)
     const back = last?.scaled(-1)
     // 곧게만 파면 포탈에서 백 칸 넘게 멀어진다. 어느 정도 나갔으면 시작한 자리에 가까워지는 쪽부터 본다
