@@ -438,6 +438,13 @@ async function fight(ctx: Ctx, y: number) {
       continue
     }
 
+    // 자리 없이 앉았으면 불길이 걷힌 몇 초에라도 세운다. 드래곤은 네 번 불을 뿜도록 앉아 있으므로 다음 틈에 쓴다
+    if (hp > SWORD_FINISH && beds && phase !== BREATH && bot.health >= HARDY && !built(bot, post) && fillerCount(bot) >= 3 && !smoky(post.stand) && !ctx.memory.banned('sitRaise')) {
+      guard(false)
+      if (!(await attempt(raise(ctx, post))) || !built(bot, post)) ctx.memory.ban('sitRaise', 1500)
+      await ctx.sleep(50)
+      continue
+    }
     // 거의 잡았으면 침대 자리를 다시 짓느라 기다리지 않고 머리 앞으로 가서 검으로 끝낸다. 이때 놓치면 날아올라 몇 분을 더 쓴다
     if (hp <= SWORD_FINISH && phase !== BREATH && bot.health >= 12 && !ready(bot, post) && !inSmoke(bot)) {
       guard(false)
