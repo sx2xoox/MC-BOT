@@ -5,6 +5,7 @@ import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { dig, gatherFiller, inReach, placeFiller, safeToOpen } from './blocks.ts'
 import { equipToolFor, fillerCount, usesLeft, WORN_OUT } from './inventory.ts'
 import { centerOn, stepTo } from './move.ts'
+import { hasPick, stockPicks } from './picks.ts'
 import { DIRS, FACES, HARMFUL, at, dimensionOf, falls, feet, isLava, isLiquid, isPassable, isSolid, provokes, touchesLava } from './world.ts'
 
 /** 발 위치에서 수평 1칸 + 수직 dy(-1·0·1)로 나아갈 때 비워야 할 칸과 바닥 */
@@ -86,10 +87,15 @@ export interface TunnelOptions {
 }
 
 /** 맨손으로는 돌 한 칸에 7초가 넘게 걸린다. 도중에 곡괭이가 부러졌으면 멈추고 도구 단계로 돌아가 새로 만들게 한다. */
-function pickaxeGuard(ctx: Ctx): () => void {
+function pickaxeGuard(ctx: Ctx): () => Promise<void> {
   const has = () => ctx.bot.inventory.items().some((i) => i.name.endsWith('_pickaxe'))
   const started = has()
-  return () => { if (started && !has()) throw new SkillFailed('곡괭이가 부러짐') }
+  return async () => {
+    if (!started) return
+    // 철과 나무를 지고도 맨손으로 열다섯 칸을 2분 동안 판 적이 있다. 부러지면 그 자리에서 새로 만든다
+    if (!hasPick(ctx.bot) && ctx.bot.entity.onGround) await stockPicks(ctx)
+    if (!has()) throw new SkillFailed('곡괭이가 부러짐')
+  }
 }
 
 /** 디딤돌이 떨어지면 허공 앞에서 한 칸도 못 나아가고 같은 자리를 맴돈다. 거의 다 썼으면 곁의 벽에서 채운다. */
@@ -132,7 +138,7 @@ export async function sink(ctx: Ctx, toY: number, stop: () => boolean = () => fa
   try {
     await centerOn(ctx, start)
     for (let y = feet(bot).y; y > toY && !stop(); y = feet(bot).y) {
-      checkPickaxe()
+      await checkPickaxe()
       const f = feet(bot)
       if (f.x !== x || f.z !== z || !ok(y - 1)) break
       const under = at(bot, cell(y - 1))!
@@ -164,7 +170,7 @@ export async function tunnelTo(ctx: Ctx, pos: Vec3, range = 2, opts: TunnelOptio
   const checkPickaxe = pickaxeGuard(ctx)
   const checkFiller = fillerGuard(ctx)
   for (let i = 0, blocked = 0; i < (opts.maxSteps ?? 120); i++) {
-    checkPickaxe()
+    await checkPickaxe()
     await checkFiller()
     const p = feet(bot)
     const d = pos.minus(p)
@@ -200,7 +206,7 @@ export async function tunnelAlong(ctx: Ctx, steps: number, dyFor: () => -1 | 0 |
   const checkPickaxe = pickaxeGuard(ctx)
   const checkFiller = fillerGuard(ctx)
   for (let i = 0; i < steps; i++) {
-    checkPickaxe()
+    await checkPickaxe()
     await checkFiller()
     const dy = dyFor()
     const advance = async (options: (-1 | 0 | 1)[]) => {

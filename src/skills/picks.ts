@@ -29,7 +29,7 @@ let bladesRetryAt = 0
 export async function stockPicks(ctx: Ctx) {
   const { bot } = ctx
   // 네더 허공에서 작업대를 펴면 떨어뜨린다
-  if ((dimensionOf(bot) === 'the_nether' && openings(bot).length >= 6) || Date.now() < picksRetryAt) return
+  if ((dimensionOf(bot) === 'the_nether' && openings(bot).length >= 6) || Date.now() < picksRetryAt - (hasPick(bot) ? 0 : 50_000)) return
   await dropJunk(ctx)
   await stockStems(ctx)
   await stockBlades(ctx)
