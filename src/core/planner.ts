@@ -212,7 +212,8 @@ export const canCast = (s: Snapshot) => s.route === 'speedrun' && !!s.barter && 
 
 /** 포탈을 굳힐 준비물이 있는가. 다이아와 용암은 땅속에 있으므로, 낮이면 내려가기 전에 지상의 것을 챙긴다 */
 const castable = (s: Snapshot) => bucketCount(s) >= 2 && has(s, 'water_bucket') && has(s, 'flint_and_steel') && (!s.night || diamondToolsReady(s))
-const obsidianReady = (s: Snapshot, m: PlanMemory) => (s.items.obsidian ?? 0) + (m.obsidianPlaced ?? 0) >= PORTAL_OBSIDIAN
+// 거푸집에서 굳히는 중이면 가방 속 흑요석으로는 남은 칸을 메우지 못한다
+const obsidianReady = (s: Snapshot, m: PlanMemory) => (m.castSite ? 0 : s.items.obsidian ?? 0) + (m.obsidianPlaced ?? 0) >= PORTAL_OBSIDIAN
 
 export const beforeNether = (s: Snapshot, m: PlanMemory) => s.route === 'speedrun' && !m.castSite && (obsidianReady(s, m) || castable(s)) && !m.obsidianPlaced && s.dimension !== 'the_nether'
 

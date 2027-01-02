@@ -62,7 +62,7 @@ export function attachTracker(ctx: Ctx, onDeath: (cause: string) => void) {
         .map((e) => `${e.name}(${Math.round(e.position.distanceTo(bot.entity.position))})`)
       const blocks = [bot.blockAt(p)?.name, bot.blockAt(p.offset(0, 1, 0))?.name]
       log.event('damage', { hp: bot.health, lost: hp - bot.health, pos: p, near, blocks, oxygen: bot.oxygenLevel },
-        `-${(hp - bot.health).toFixed(1)} → HP ${bot.health.toFixed(1)} @ ${p} [${blocks}] 산소 ${bot.oxygenLevel ?? '-'} 근처: ${near.join(' ') || '없음'}`)
+        `-${(hp - bot.health).toFixed(1)} → HP ${bot.health.toFixed(1)} @ ${p} [${blocks}] 산소 ${bot.oxygenLevel ?? '-'} 근처: ${near.join(' ') || '없음'}${dimension === 'the_nether' && near.some((n) => n.startsWith('piglin')) ? ` 걸친 것 ${[5, 6, 7, 8].map((n) => bot.inventory.slots[n]).map((i) => i ? `${i.name}:${i.maxDurability - i.durabilityUsed}` : '-').join(' ')}` : ''}`)
     }
     hp = bot.health
   })
