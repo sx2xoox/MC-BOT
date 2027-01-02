@@ -2,7 +2,7 @@ import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { fillerShort, menaced, shootCrystal, shootable, sitOut } from './crystals.ts'
+import { crystalsLeft, fillerShort, menaced, shootCrystal, shootable, sitOut } from './crystals.ts'
 import { cookRaw, rawCount } from './getFood.ts'
 import { isBed } from '../core/items.ts'
 import { dig, inReach, placeAt, placeFiller } from '../skills/blocks.ts'
@@ -382,10 +382,11 @@ async function fight(ctx: Ctx, y: number) {
 
     if (!(built(bot, post) && (sitting || phase === LANDING)) && shootable(ctx)) return
     // 남은 수정이 있으면 침대로 깎아도 1분이면 도로 찬다. 침대를 아끼고 블록부터 모으러 간다
-    const healing = hp > SIT_LIMIT && fillerShort(ctx) > 0
+    // 한 번 앉은 동안 세 개까지 터뜨릴 수 있으니, 그것으로 끝나면 쓴다
+    const healing = crystalsLeft(bot) > 0 && hp > Math.min(beds, 3) * 40
     // 길을 이을 블록이 없으면 몇 번을 내려앉아도 들어가지 못한다
     const broke = fillerCount(bot) < 8 && !(built(bot, post) && paved(bot, post))
-    if ((healing || broke) && !sitting && phase !== LANDING && !ctx.memory.banned('scavenge') && !menaced(bot) && !smoky(bot.entity.position)) return
+    if (((healing && fillerShort(ctx) > 0) || broke) && !sitting && phase !== LANDING && !ctx.memory.banned('scavenge') && !menaced(bot) && !smoky(bot.entity.position)) return
     if (!sitting) {
       if (inSmoke(bot)) { guard(false); await escapeSmoke(ctx, bot.health > RUN_HP); await ctx.sleep(50); continue }
       if (smoky(bot.entity.position)) { guard(false); await sitOut(ctx); await ctx.sleep(50); continue }

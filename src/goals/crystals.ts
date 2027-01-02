@@ -326,3 +326,6 @@ export async function shootCrystal(ctx: Ctx) {
   }
   if (crystal.isValid) memory.ban(key(crystal), 60_000)
 }
+
+/** 살아 있는 수정. 하나라도 있으면 드래곤은 침대 세 개로 깎은 것을 2분이면 도로 채운다 */
+export const crystalsLeft = (bot: Bot) => Object.values(bot.entities).filter((e) => e.name === 'end_crystal' && e.isValid).length
