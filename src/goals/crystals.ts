@@ -4,7 +4,7 @@ import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { setLuring, threats } from '../skills/combat.ts'
 import { leap } from '../skills/leap.ts'
-import { escapeSmoke, smokeNear } from '../skills/smoke.ts'
+import { escapeSmoke, smokeNear, inSmoke } from '../skills/smoke.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { dig } from '../skills/blocks.ts'
 import { bestBow, count, equip, equipWeapon, fillerCount, hasShield } from '../skills/inventory.ts'
@@ -112,7 +112,7 @@ async function dash(ctx: Ctx, to: Vec3, within: number): Promise<number> {
   const { bot } = ctx
   const from = bot.entity.position.clone()
   // 연기에 들어서면 1초에 6씩 깎인다
-  const stop = () => menaced(bot) || smokeNear(bot, bot.entity.position)
+  const stop = () => menaced(bot) || inSmoke(bot)
   for (let t = 0; t < 80 && smokeNear(bot, to) && !stop(); t++) { ctx.progress(); await ctx.sleep(100) }
   const mid = around(from, to)
   if (mid) await runStraight(ctx, new Vec3(mid.x, from.y, mid.z), 12_000, 3, stop)
@@ -134,7 +134,7 @@ async function shieldUp(ctx: Ctx) {
   await equipWeapon(ctx)
   bot.activateItem(true)
   try {
-    for (let t = 0; t < 60 && diving(bot) && !smokeNear(bot, bot.entity.position); t++) { ctx.progress(); await bot.lookAt(dragonOf(bot)!.position.offset(0, 1, 0), true); await ctx.sleep(50) }
+    for (let t = 0; t < 60 && diving(bot) && !inSmoke(bot); t++) { ctx.progress(); await bot.lookAt(dragonOf(bot)!.position.offset(0, 1, 0), true); await ctx.sleep(50) }
   } finally { bot.deactivateItem() }
 }
 
@@ -227,7 +227,7 @@ async function climb(ctx: Ctx, crystal: Entity) {
     if (bot.food < 18 && pickFood(bot)) await attempt(eat(ctx, 20)) // 오르다 배고파 멈추지 않게
     await dash(ctx, base.offset(0.5, 0, 0.5), 2)
     if (menaced(bot)) return evade(ctx)
-    if (bot.health < SAFE_HP || smokeNear(bot, bot.entity.position)) return // 몸부터 추스르고 오른다
+    if (bot.health < SAFE_HP || inSmoke(bot)) return // 몸부터 추스르고 오른다
     await goTo(ctx, new goals.GoalBlock(base.x, y, base.z), 20_000)
   }
   log.event('crystal', { pos: c, climb: true }, `수정을 치러 올라감 @ ${base} (${top - y}칸)`)
@@ -241,7 +241,7 @@ async function climb(ctx: Ctx, crystal: Entity) {
   }
   log.event('crystal', { pos: c, hit: !crystal.isValid, climb: true }, `수정 ${c.floored()} ${crystal.isValid ? '을 기둥에서 치지 못함' : '을 기둥에서 깨뜨림'} (체력 ${Math.round(bot.health)})`)
   // 창살에 싸였고 닿지도 않으면 뜯어 두고 내려와 쏜다. 연기는 높이가 반 칸이라 한두 칸만 내려가도 벗어난다
-  if (crystal.isValid && !smokeNear(bot, bot.entity.position)) for (const p of holes(c, side)) if (at(bot, p)?.name === 'iron_bars') await attempt(dig(ctx, p))
+  if (crystal.isValid && !inSmoke(bot)) for (const p of holes(c, side)) if (at(bot, p)?.name === 'iron_bars') await attempt(dig(ctx, p))
   // 물이 있으면 뛰어내리고, 없으면 발밑을 캐며 한 칸씩 내려온다. 맞아서 기둥에서 떨어졌으면 땅을 파고 있지 않는다
   if (feet(bot).y - y >= 4 && await leap(ctx, side)) return
   while (feet(bot).y > y && feet(bot).x === base.x && feet(bot).z === base.z) {
@@ -255,13 +255,23 @@ async function climb(ctx: Ctx, crystal: Entity) {
 export async function shootCrystal(ctx: Ctx) {
   const { bot, memory, log } = ctx
   const alive = Object.values(bot.entities).filter((e) => e.name === 'end_crystal' && e.isValid && (!memory.banned(key(e)) || climbable(ctx, e)))
-  if (smokeNear(bot, bot.entity.position)) {
+  if (inSmoke(bot)) {
     await escapeSmoke(ctx) // 연기가 옅어지기를 기다리면 죽는다
-    if (smokeNear(bot, bot.entity.position)) return
+    if (inSmoke(bot)) return
   }
-  if (bot.health < SAFE_HP && pickFood(bot) && !smokeNear(bot, bot.entity.position)) {
+  // 연기 위에 올라서 있으면 걷힐 때까지 그대로 선다. 내려서면 다시 맞는다
+  if (smokeNear(bot, bot.entity.position)) {
+    if (bot.food < 20 && bot.health < 20 && pickFood(bot)) await attempt(eat(ctx, 20))
+    for (let t = 0; t < 100 && smokeNear(bot, bot.entity.position) && !inSmoke(bot); t++) {
+      ctx.progress()
+      if (diving(bot)) await shieldUp(ctx)
+      await ctx.sleep(100)
+    }
+    return
+  }
+  if (bot.health < SAFE_HP && pickFood(bot) && !inSmoke(bot)) {
     if (bot.food < 20) await attempt(eat(ctx, 20))
-    for (let t = 0; t < 200 && bot.health < SAFE_HP && !menaced(bot) && !threats(bot).length && !smokeNear(bot, bot.entity.position); t++) { ctx.progress(); await ctx.sleep(100) }
+    for (let t = 0; t < 200 && bot.health < SAFE_HP && !menaced(bot) && !threats(bot).length && !inSmoke(bot); t++) { ctx.progress(); await ctx.sleep(100) }
   }
   if (menaced(bot)) return evade(ctx)
   const shot = canShoot(bot) ? pick(ctx, alive.filter((e) => !memory.banned(key(e)))) : undefined
@@ -284,12 +294,12 @@ export async function shootCrystal(ctx: Ctx) {
   }
   for (let miss = 0; miss < MAX_MISSES; miss++) {
     const bow = bestBow(bot)
-    if (!bow || !count(bot, 'arrow') || smokeNear(bot, bot.entity.position)) return
+    if (!bow || !count(bot, 'arrow') || inSmoke(bot)) return
     if (solve(bot, bot.entity.position.offset(0, EYE, 0), c) === undefined) { if (off() > 2) memory.ban(key(crystal), 30_000); break }
     await equip(ctx, bow)
     bot.activateItem()
     try {
-      for (const end = Date.now() + 1100; Date.now() < end;) { ctx.check(); ctx.progress(); await ctx.sleep(50); if (smokeNear(bot, bot.entity.position)) return; if (menaced(bot)) { await evade(ctx); return } }
+      for (const end = Date.now() + 1100; Date.now() < end;) { ctx.check(); ctx.progress(); await ctx.sleep(50); if (inSmoke(bot)) return; if (menaced(bot)) { await evade(ctx); return } }
       const eye = bot.entity.position.offset(0, EYE - 0.1, 0), target = aimAt(c)
       const pitch = aimPitch(Math.hypot(target.x - eye.x, target.z - eye.z), target.y - eye.y)
       if (pitch === undefined) break

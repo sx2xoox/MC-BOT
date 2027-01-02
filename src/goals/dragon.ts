@@ -7,7 +7,7 @@ import { isBed } from '../core/items.ts'
 import { dig, placeAt, placeFiller } from '../skills/blocks.ts'
 import { enraged, enragedAtMe, setBracing, setLuring, swingMs } from '../skills/combat.ts'
 import { leap } from '../skills/leap.ts'
-import { escapeSmoke, smokeNear } from '../skills/smoke.ts'
+import { escapeSmoke, smokeNear, inSmoke } from '../skills/smoke.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { count, equip, equipToolFor, equipWeapon, fillerCount, find, hasShield } from '../skills/inventory.ts'
@@ -73,6 +73,7 @@ const MIN_FILLER = 24
 export async function dragon(ctx: Ctx) {
   const { bot, memory } = ctx
   lowerGaze(bot)
+  if (inSmoke(bot)) { await escapeSmoke(ctx, bot.health > RUN_HP && Math.hypot(bot.entity.position.x, bot.entity.position.z) < WAIT_RADIUS + 6); return }
   await getDown(ctx, !shootable(ctx))
   const rim = fountain(ctx)
   // 드래곤이 내려앉은 동안은 드래곤이 먼저다. 그 밖에는 수정부터 없앤다
@@ -80,8 +81,8 @@ export async function dragon(ctx: Ctx) {
   // 칠 자리가 아직 없으면 내려앉아 있는 동안에도 수정을 쏘는 편이 낫다
   const down = !!d && (SITTING.has(phaseOf(d)) || phaseOf(d) === LANDING)
   // 쌓을 블록이 없으면 탑에 오르지도 벽을 세우지도 못해, 드래곤이 앉아도 구경만 한다
-  if (rim && !down && fillerCount(bot) < MIN_FILLER && !memory.banned('scavenge') && !menaced(bot) && !smokeNear(bot, bot.entity.position)) {
-    if (!(await scavenge(ctx, MIN_FILLER * 2, () => menaced(bot) || smokeNear(bot, bot.entity.position)))) memory.ban('scavenge', 30_000)
+  if (rim && !down && fillerCount(bot) < MIN_FILLER && !memory.banned('scavenge') && !menaced(bot) && !inSmoke(bot)) {
+    if (!(await scavenge(ctx, MIN_FILLER * 2, () => menaced(bot) || inSmoke(bot)))) memory.ban('scavenge', 30_000)
     return
   }
   if (rim && shootable(ctx) && !(down && built(bot, postFor(EAST, rim.y + 2)))) return shootCrystal(ctx)
@@ -233,6 +234,8 @@ const ALIGNED = 0.9, STRAIGHT = 0.4
 const TURNED = 1.1, LEAD = 1.3, LURE_RADIUS = 10
 /** 머리에 한 번 닿고(8) 불을 두 번 맞아도(6) 물러날 수 있는 체력 */
 const HARDY = 15
+/** 분수 둘레에는 되도록 기둥을 남기지 않게 달아나되, 이보다 다쳤으면 그 자리에서 올라선다 */
+const RUN_HP = 14
 const MIN_BEDS = 1, UNSEEN_MS = 1800, LATE_MS = 1500
 const EAST = new Vec3(1, 0, 0)
 let rejoined = 0
@@ -256,6 +259,7 @@ async function fight(ctx: Ctx, y: number) {
   const near = async (to: Vec3, within = 1.5) => {
     if (flat(bot, to) <= within) return
     const here = bot.entity.position
+    if (smoky(here) && !inSmoke(bot)) return // 연기 위에 올라서 있다. 걷힐 때까지 내려서지 않는다
     if (!smoky(here) && [0.25, 0.5, 0.75, 1].some((t) => smoky(here.plus(to.minus(here).scaled(t))))) return // 연기를 가로질러 가지 않는다
     if (!(await circle(ctx, to)) || flat(bot, to) > within) if (await runStraight(ctx, to, 1500, within * 0.7) < 1) await attempt(goTo(ctx, new goals.GoalNearXZ(to.x, to.z, 1), 3000))
   }
@@ -299,7 +303,7 @@ async function fight(ctx: Ctx, y: number) {
 
     if (!(built(bot, post) && (sitting || phase === LANDING)) && shootable(ctx)) return
     if (!sitting) {
-      if (smoky(bot.entity.position)) { guard(false); await escapeSmoke(ctx); await ctx.sleep(50); continue }
+      if (inSmoke(bot)) { guard(false); await escapeSmoke(ctx, bot.health > RUN_HP); await ctx.sleep(50); continue }
       // 날아다니는 몸에 부딪히면 9씩 깎이고 밀려난다
       const charging = d.position.distanceTo(bot.entity.position) < 16 && hasShield(bot)
       guard(charging)
@@ -329,7 +333,7 @@ async function fight(ctx: Ctx, y: number) {
     // 비스듬히 앉았을 때 머리 가까이 서 있으면 봇을 좇아 홱 돌아 버린다. 고개를 다 돌리고 포효할 때 다가간다
     const settled = phase === ROAR || (phase === SCAN && full) || (phase === BREATH && Date.now() - phaseAt < LATE_MS && ready(bot, post))
     guard(false)
-    if (phase === BREATH && smoky(bot.entity.position) && !(ready(bot, post) && Date.now() - phaseAt < LATE_MS && bot.health >= 15)) { await escapeSmoke(ctx); await ctx.sleep(50); continue }
+    if (phase === BREATH && inSmoke(bot) && !(ready(bot, post) && Date.now() - phaseAt < LATE_MS && bot.health >= 15)) { await escapeSmoke(ctx, bot.health > RUN_HP); await ctx.sleep(50); continue }
     // 무기를 바꿔 쥐면 힘이 다시 차야 하므로 미리 들고 기다린다
     await equipWeapon(ctx)
     // 포효하고서야 정면을 본 때도 몸이 성하면 달려든다. 불길이 퍼지기 전에 두세 개는 터뜨린다

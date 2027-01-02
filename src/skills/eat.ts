@@ -3,7 +3,7 @@ import type { Bot } from 'mineflayer'
 import { SkillFailed, type Ctx } from '../core/context.ts'
 import { EDIBLE, RISKY_FOOD } from '../core/items.ts'
 import { equip } from './inventory.ts'
-import { smokeNear } from './smoke.ts'
+import { inSmoke } from './smoke.ts'
 
 /** 먹을 음식을 고른다. 식중독 위험 음식은 굶기 직전에만. */
 export function pickFood(bot: Bot): Item | undefined {
@@ -25,7 +25,7 @@ export async function eat(ctx: Ctx, until = 18) {
     // 먹는 동안은 걸음이 느려, 드래곤의 연기가 깔렸는데 마저 먹으면 1초에 6씩 깎인다
     let done = false, choking = false
     const meal = ctx.guard(bot.consume(), 4000, `${food.name} 먹기`).finally(() => { done = true })
-    const watch = (async () => { while (!done && !choking) { if (smokeNear(bot, bot.entity.position)) { choking = true; bot.deactivateItem(); return } await new Promise((r) => setTimeout(r, 50)) } })()
+    const watch = (async () => { while (!done && !choking) { if (inSmoke(bot)) { choking = true; bot.deactivateItem(); return } await new Promise((r) => setTimeout(r, 50)) } })()
     await Promise.race([meal, watch])
     if (choking) { meal.catch(() => {}); throw new SkillFailed('연기 때문에 먹기를 그만둠') }
     await meal

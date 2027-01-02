@@ -1,20 +1,49 @@
 import type { Bot } from 'mineflayer'
 import { attempt, type Ctx } from '../core/context.ts'
+import { placeFiller } from './blocks.ts'
+import { fillerCount } from './inventory.ts'
 import { goals, goTo } from './move.ts'
 import { runStraight } from './run.ts'
 import { at, DIRS, feet, isPassable } from './world.ts'
 
 /** 드래곤의 연기는 반지름 3에서 7까지 점점 퍼지며 1초에 6씩 깎는다. 지금 반지름은 메타데이터 8번에 있다 */
 const SMOKE_RADIUS = 3, SMOKE_MARGIN = 1.5
-export const smokeNear = (bot: Bot, p: { x: number; z: number }) => Object.values(bot.entities).some((e) => {
+/** 연기의 높이는 반 칸이라 그 위에 올라서 있으면 닿지 않는다 */
+const SMOKE_HEIGHT = 0.5
+const cloudsAt = (bot: Bot, p: { x: number; z: number }) => Object.values(bot.entities).filter((e) => {
   if (!e.isValid || !/^(area_effect_cloud|dragon_fireball)$/.test(e.name ?? '')) return false
   const radius = e.name === 'area_effect_cloud' ? Number((e.metadata as unknown[])?.[8] ?? SMOKE_RADIUS) : SMOKE_RADIUS
   return Math.hypot(e.position.x - p.x, e.position.z - p.z) < radius + SMOKE_MARGIN
 })
+/** 그 자리에 연기가 깔렸거나 곧 깔리는가. 높이는 따지지 않는다 */
+export const smokeNear = (bot: Bot, p: { x: number; z: number }) => cloudsAt(bot, p).length > 0
+/** 지금 몸이 연기에 닿는가. 블록을 밟고 그 위에 올라서 있으면 아니다 */
+export const inSmoke = (bot: Bot) => cloudsAt(bot, bot.entity.position).some((e) => e.name !== 'area_effect_cloud' || bot.entity.position.y < e.position.y + SMOKE_HEIGHT + 0.1)
 
-/** 연기 밖으로 곧장 뛰어나간다. 가운데서 먼 쪽부터 트인 방향을 찾는다. */
-export async function escapeSmoke(ctx: Ctx) {
+/** 발밑에 블록을 놓아 연기 위로 올라선다. 밖으로 달아나는 데는 2초 넘게 걸려 그사이 두세 번 맞지만, 이것은 반 초면 된다. */
+async function rise(ctx: Ctx): Promise<boolean> {
   const { bot } = ctx
+  const over = () => Math.max(...cloudsAt(bot, bot.entity.position).filter((e) => e.name === 'area_effect_cloud').map((e) => e.position.y), -Infinity) + SMOKE_HEIGHT + 0.1
+  for (let n = 0; n < 4 && bot.entity.position.y < over(); n++) {
+    const cell = feet(bot)
+    if (fillerCount(bot) < 1 || ![2, 3].every((y) => isPassable(at(bot, cell.offset(0, y, 0))))) return false
+    bot.setControlState('jump', true)
+    try {
+      for (let t = 0; t < 30 && bot.entity.position.y < cell.y + 1.02; t++) await ctx.sleep(25)
+      if (feet(bot).x !== cell.x || feet(bot).z !== cell.z) continue // 밀려났으면 새 자리에서 다시 쌓는다
+      await attempt(placeFiller(ctx, cell))
+    } finally { bot.setControlState('jump', false) }
+    for (let t = 0; t < 12 && !bot.entity.onGround; t++) await ctx.sleep(25)
+  }
+  return !inSmoke(bot)
+}
+
+/** 연기에서 벗어난다. 블록이 있으면 그 자리에서 올라서고, 없거나 run이면 가운데서 먼 쪽부터 트인 방향으로 뛰어나간다. */
+export async function escapeSmoke(ctx: Ctx, run = false) {
+  const { bot } = ctx
+  // 떨어지는 중이면 발이 닿고 나서
+  for (let t = 0; t < 60 && !bot.entity.onGround && !bot.entity.isInWater; t++) await ctx.sleep(25)
+  if (!run && await rise(ctx)) return
   const here = bot.entity.position.clone()
   const cloud = Object.values(bot.entities).filter((e) => e.isValid && /^(area_effect_cloud|dragon_fireball)$/.test(e.name ?? '')).sort((a, b) => a.position.distanceTo(here) - b.position.distanceTo(here))[0]
   if (!cloud) return
