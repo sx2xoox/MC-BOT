@@ -4,7 +4,7 @@ import { Vec3 } from 'vec3'
 import type { Interrupt } from '../core/engine.ts'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { dig, inReach, placeFiller } from '../skills/blocks.ts'
-import { fillBucket, pourWater } from '../skills/bucket.ts'
+import { fillBucket, pourWater, useBucket } from '../skills/bucket.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { isBracing, threats } from '../skills/combat.ts'
 import { findBlocks } from '../skills/gather.ts'
@@ -50,6 +50,22 @@ export const lava: Interrupt = {
   },
 }
 
+/** 몸이 든 칸에 물을 부어 용암을 밀어낸다. 둘레는 굳고 몸의 불도 꺼진다. 기댈 벽이나 바닥이 바로 곁에 있어야 그 칸에 부어진다 */
+async function douseLava(ctx: Ctx): Promise<boolean> {
+  const { bot } = ctx
+  if (dimensionOf(bot) === 'the_nether' || !count(bot, 'water_bucket')) return false
+  for (let t = 0; t < 2; t++) {
+    const f = feet(bot), wet = () => at(bot, f)?.name === 'water' || at(bot, f.offset(0, 1, 0))?.name === 'water'
+    const mid = new Vec3(0.5, 0.5, 0.5)
+    const on = [new Vec3(0, -1, 0), ...DIRS].map((d) => ({ d, p: f.plus(d) })).find(({ p }) => isSolid(at(bot, p)))
+      ?? DIRS.map((d) => ({ d, p: f.plus(d).offset(0, 1, 0) })).find(({ p }) => isSolid(at(bot, p)))
+    if (!on) return false
+    await attempt(useBucket(ctx, 'water_bucket', on.p.plus(mid).minus(on.d.scaled(0.45)), wet))
+    if (!count(bot, 'water_bucket')) { ctx.log.event('lava', { pos: f }, '용암에 물을 부어 굳힘'); return true }
+  }
+  return false
+}
+
 /**
  * 용암 속에서는 길찾기 계산을 기다릴 여유가 없다. 보이는 뭍으로 점프하며 직진하고,
  * 바로 못 나가면 발밑과 진행 방향의 용암을 블록으로 메워 딛고 올라선다.
@@ -60,6 +76,7 @@ async function escapeLava(ctx: Ctx) {
   // 점프를 누르고 있어 onGround는 믿을 수 없다(물속이면 영원히 false). 발밑이 단단한 블록이면 나온 것이다
   const out = () => { const f = feet(bot); return !isLava(at(bot, f)) && (isSolid(at(bot, f.offset(0, -1, 0))) || at(bot, f)?.name === 'water') }
   let nextFill = started + 300
+  const doused = await douseLava(ctx)
   try {
     while (Date.now() - started < 12_000 && !out()) {
       const refuge = liquidRefuge(bot, 'lava')
@@ -85,6 +102,7 @@ async function escapeLava(ctx: Ctx) {
     }
   } finally { bot.clearControlStates(); ctx.progress() }
   if (!out()) throw new SkillFailed('용암에서 나오지 못함')
+  if (doused) { await ctx.sleep(300); await attempt(fillBucket(ctx)); return }
   // 메운 블록 위는 여전히 용암 한가운데이므로 뭍까지 건너간다
   const nearLava = (p: Vec3) => [-1, 0, 1].some((x) => [-1, 0, 1].some((z) => isLava(at(bot, p.offset(x, -1, z)))))
   const dry = nearestStandable(bot, 16, (p) => !nearLava(p))
