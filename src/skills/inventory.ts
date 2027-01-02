@@ -6,7 +6,7 @@ import { attempt, type Ctx } from '../core/context.ts'
 import { ARMOR_PIECES, armorTier, COOKABLE, COOKED, FILLER_BLOCKS, isUseful, JUNK_KEEP, STONE_MATERIALS, toolTier } from '../core/items.ts'
 import { BEDS, BLAZE_RODS, PEARLS, rodCount, type Route, type Snapshot } from '../core/planner.ts'
 import { isCatching } from './landing.ts'
-import { dimensionOf, isNight } from './world.ts'
+import { dimensionOf, isNight, piglinWithin } from './world.ts'
 
 const ARMOR_SLOT = { helmet: ['head', 5], chestplate: ['torso', 6], leggings: ['legs', 7], boots: ['feet', 8] } as const
 const OFFHAND = 45
@@ -76,8 +76,10 @@ export function bestWeapon(bot: Bot): Item | undefined {
   const score = (n: string) => Math.max(toolTier(n, 'sword') * 2 + 2, toolTier(n, 'axe') * 2 + 1)
   return bot.inventory.items().filter((i) => score(i.name) > 0).sort((a, b) => score(b.name) - score(a.name))[0]
 }
+const bestAxe = (bot: Bot) => ['diamond_axe', 'iron_axe', 'stone_axe', 'wooden_axe'].map((n) => find(bot, n)).find(Boolean)
 export async function equipWeapon(ctx: Ctx) {
-  const w = bestWeapon(ctx.bot)
+  // 검은 옆에 선 것까지 휩쓸어 벤다. 얌전한 피글린이 함께 맞으면 온 무리가 덤비므로 그 곁에서는 도끼로 친다
+  const w = (piglinWithin(ctx.bot, 5) ? bestAxe(ctx.bot) : undefined) ?? bestWeapon(ctx.bot)
   if (w) await equip(ctx, w)
 }
 

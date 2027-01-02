@@ -141,7 +141,7 @@ export async function dragon(ctx: Ctx) {
   const d = dragonOf(ctx)
   // 칠 자리가 아직 없으면 내려앉아 있는 동안에도 수정을 쏘는 편이 낫다
   // 침대를 아낄 때는 드래곤이 앉아 있는 50초가 수정을 깨고 블록을 모으기에 가장 안전하다
-  const down = !!d && !sparing(bot, d) && (SITTING.has(phaseOf(d)) || phaseOf(d) === LANDING)
+  const down = !!d && !sparing(bot, d) && (SITTING.has(phaseOf(d)) || phaseOf(d) === LANDING) && !(rim && fillerCount(bot) < 3 && !built(bot, postFor(EAST, rim.y + 2)))
   // 쌓을 블록이 없으면 탑에 오르지도 벽을 세우지도 못해, 드래곤이 앉아도 구경만 한다
   const short = shootable(ctx) ? 0 : fillerShort(ctx)
   if (rim && !down && (fillerCount(bot) < MIN_FILLER || short) && !memory.banned('scavenge') && !menaced(bot) && !inSmoke(bot)) {
@@ -405,7 +405,7 @@ async function fight(ctx: Ctx, y: number) {
     const healing = sparing(bot, d)
     // 길을 이을 블록이 없으면 몇 번을 내려앉아도 들어가지 못한다
     const broke = fillerCount(bot) < 8 && !(built(bot, post) && paved(bot, post))
-    if (((healing && fillerShort(ctx) > 0) || (broke && !sitting && phase !== LANDING)) && !ctx.memory.banned('scavenge') && !menaced(bot) && !smoky(bot.entity.position)) return
+    if (((healing && fillerShort(ctx) > 0) || (broke && (sitting ? fillerCount(bot) < 3 && !built(bot, post) && phase === BREATH : phase !== LANDING))) && !ctx.memory.banned('scavenge') && !menaced(bot) && !smoky(bot.entity.position)) return
     if (!sitting) {
       if (inSmoke(bot)) { guard(false); await escapeSmoke(ctx, bot.health > RUN_HP); await ctx.sleep(50); continue }
       if (smoky(bot.entity.position)) { guard(false); await sitOut(ctx); await ctx.sleep(50); continue }
