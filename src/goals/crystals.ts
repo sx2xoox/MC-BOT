@@ -180,12 +180,16 @@ const canShoot = (bot: Bot) => count(bot, 'bow') > 0 && count(bot, 'arrow') > 0
 /** 탑 옆 기둥에 설 발 높이. 여기서는 수정을 받친 기반암과 탑이 폭발을 가려 준다 */
 const perchY = (c: Vec3) => Math.floor(c.y) - 3
 /** 섬 땅바닥 높이는 60 안팎이다 */
-const climbable = (ctx: Ctx, e: Entity) => !ctx.memory.banned(`cage${key(e)}`) && fillerCount(ctx.bot) >= perchY(e.position) - 58
+/** 수정이 한둘 남고 침대가 넉넉하면 오르지 않는다. 가운데 내려앉은 드래곤에게는 먼 탑의 수정이 닿지 않고, 마흔 칸을 오르내리는 데 1분 반이 든다 */
+const FEW = 2, PLENTY = 4
+export const fewLeft = (bot: Bot) => crystalsLeft(bot) <= FEW && count(bot, (n) => n.endsWith('_bed')) >= PLENTY
+const climbable = (ctx: Ctx, e: Entity) => !fewLeft(ctx.bot) && !ctx.memory.banned(`cage${key(e)}`) && fillerCount(ctx.bot) >= perchY(e.position) - 58
 /**
  * 블록이 모자라 오르지 못하는 수정까지 다 없애려면 몇 개가 더 있어야 하는가. 하나라도 남으면 드래곤이 침대로 깎은 체력을 도로 채운다.
  * 가장 높은 탑 둘에는 마흔 개쯤씩 든다.
  */
 export function fillerShort(ctx: Ctx): number {
+  if (fewLeft(ctx.bot)) return 0
   const have = fillerCount(ctx.bot)
   const needs = Object.values(ctx.bot.entities).filter((e) => e.name === 'end_crystal' && e.isValid && !ctx.memory.banned(`cage${key(e)}`)).map((e) => perchY(e.position) - 58)
   return needs.some((n) => n > have) ? Math.min(...needs.filter((n) => n > have)) + 4 : 0
