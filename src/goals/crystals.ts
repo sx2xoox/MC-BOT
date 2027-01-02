@@ -201,16 +201,17 @@ const CAGE = 2
 const holes = (c: Vec3, side: Vec3) => [0, 1].map((up) => c.floored().plus(side.scaled(CAGE)).offset(0, up, 0))
 
 /** 탑 바깥에 바짝 붙은 기둥 자리. 탑은 가운데에서 5칸까지 굵다 */
-function perch(bot: Bot, c: Vec3): Vec3 | undefined {
+function perch(bot: Bot, c: Vec3): { base: Vec3; side: Vec3 } | undefined {
   const inward = (d: Vec3) => -(d.x * c.x + d.z * c.z)
-  for (const d of [...DIRS].sort((a, b) => inward(b) - inward(a))) for (let k = CAGE + 1; k <= 6; k++) {
-    const p = c.floored().plus(d.scaled(k))
+  // 쌓다 만 기둥이 남았으면 그 바로 옆 줄로 오른다
+  for (const off of [0, 1, -1]) for (const d of [...DIRS].sort((a, b) => inward(b) - inward(a))) for (let k = CAGE + 1; k <= 6; k++) {
+    const p = c.floored().plus(d.scaled(k)).offset(d.z * off, 0, d.x * off)
     if (isPassable(at(bot, new Vec3(p.x, perchY(c), p.z))) && isPassable(at(bot, new Vec3(p.x, perchY(c) + 1, p.z)))) {
       const ground = groundY(bot, p.x, p.z) ?? groundY(bot, p.x + d.x, p.z + d.z)
       // 전에 쌓다 만 기둥이 남은 자리에서 다시 오르면 한 칸마다 그것을 캐느라 곡괭이를 다 쓰고 몇 분을 매달린다
       const mine = feet(bot).x === p.x && feet(bot).z === p.z
       const clear = ground !== undefined && !Array.from({ length: Math.max(0, perchY(c) - Math.max(ground + 1, mine ? feet(bot).y : 0)) }, (_, n) => perchY(c) - 1 - n).some((y) => isSolid(at(bot, new Vec3(p.x, y, p.z))))
-      if (clear) return p
+      if (clear) return { base: p, side: d }
       break
     }
   }
@@ -224,9 +225,9 @@ async function smash(ctx: Ctx, crystal: Entity) {
 }
 async function climb(ctx: Ctx, crystal: Entity) {
   const { bot, log } = ctx
-  const c = crystal.position.clone(), base = perch(bot, c)
-  if (!base) throw new SkillFailed('탑 옆에 설 데가 없음')
-  const side = new Vec3(Math.sign(base.x - c.floored().x), 0, Math.sign(base.z - c.floored().z))
+  const c = crystal.position.clone(), found = perch(bot, c)
+  if (!found) throw new SkillFailed('탑 옆에 설 데가 없음')
+  const { base, side } = found
   // 오르다 끊겼으면 그 자리에 기둥이 서 있으므로 바닥은 옆 칸으로 잰다
   const climbing = feet(bot).x === base.x && feet(bot).z === base.z
   const y = groundY(bot, base.x, base.z) ?? groundY(bot, base.x + side.x, base.z + side.z)
