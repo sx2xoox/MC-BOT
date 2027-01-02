@@ -22,7 +22,8 @@ export function fixPickaxeBlocks(registry: { blocksArray: { material?: string }[
   for (const b of registry.blocksArray) if (b.material?.startsWith('incorrect_for_')) b.material = 'mineable/pickaxe'
 }
 
-export async function dig(ctx: Ctx, pos: Vec3) {
+/** bold면 피글린이 화내는 것을 무릅쓴다. 사방을 막고서만 쓴다 */
+export async function dig(ctx: Ctx, pos: Vec3, bold = false) {
   const { bot } = ctx
   const open = (b: ReturnType<typeof at>) => !b || isAir(b) || isLiquid(b) || b.boundingBox === 'empty'
   for (let i = 0, poured = false; i < 24; i++) {
@@ -33,7 +34,7 @@ export async function dig(ctx: Ctx, pos: Vec3) {
     // 서버는 이보다 먼 채굴을 말없이 되돌리므로, 캤다고 착각하지 않게 미리 막는다
     if (bot.entity.position.offset(0, 1.62, 0).distanceTo(center(pos)) > 6) throw new SkillFailed('손이 닿지 않음')
     if (!block.diggable || block.name === 'spawner') throw new SkillFailed(`${block.name}은 캘 수 없음`)
-    if (provokes(bot, pos)) throw new SkillFailed('피글린 곁에서 금광석을 캐지 않음')
+    if (!bold && provokes(bot, pos)) throw new SkillFailed('피글린 곁에서 금광석을 캐지 않음')
     if (pos.equals(feet(bot).offset(0, -1, 0)) && badDrop(bot, pos.offset(0, -1, 0))) throw new SkillFailed('발밑을 캐면 떨어짐')
     await equipToolFor(ctx, block)
     await ctx.guard(bot.dig(block, true), bot.digTime(block) + 4000, `${block.name} 캐기`)

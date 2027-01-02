@@ -76,6 +76,8 @@ export const gilded = (bot: Bot) => [5, 6, 7, 8].some((slot) => bot.inventory?.s
 /** 금을 신기 전에 화난 피글린은 30초 동안 금을 보고도 덤빈다 */
 const GRUDGE_MS = 35_000
 let gildedAt: number | null = null
+/** 금을 캐서 피글린을 화나게 했다. 그때부터 다시 센다 */
+export const offend = () => { gildedAt = Date.now() }
 export const truced = () => gildedAt !== null && Date.now() - gildedAt > GRUDGE_MS
 /** 금을 걸친 채로 있는지 살핀다. 다시 접속했을 때 이미 신고 있었으면 화난 놈이 없는 것으로 본다 */
 let watched = false

@@ -12,7 +12,8 @@ import { findBlocks, mineVein } from '../skills/gather.ts'
 import { count, dropJunk, equipBestGear, find, snapshot } from '../skills/inventory.ts'
 import { goNear } from '../skills/move.ts'
 import { routeTo } from '../skills/route.ts'
-import { DIRS, at, piglinWithin, isLava, touchesLava } from '../skills/world.ts'
+import { DIRS, at, isEnclosed, piglinWithin, isLava, touchesLava } from '../skills/world.ts'
+import { coolOff, melt, raidVault } from './vault.ts'
 import { SIGHT, stockUp, travel } from './blazeRods.ts'
 import { stockPicks, stockStems } from '../skills/picks.ts'
 
@@ -40,7 +41,7 @@ const ORE = 'nether_gold_ore'
 /** 네더의 용암 바다는 y 31까지 찬다. 그보다 밑의 광석을 캐러 들어가면 터진 벽으로 바다가 쏟아진다 */
 const ABOVE_SEA = 34
 
-const gold = (ctx: Ctx) => count(ctx.bot, 'gold_ingot') + Math.floor(count(ctx.bot, 'gold_nugget') / 9)
+const gold = (ctx: Ctx) => count(ctx.bot, 'gold_ingot') + Math.floor(count(ctx.bot, 'gold_nugget') / 9) + 9 * count(ctx.bot, 'gold_block')
 const baby = (e: Entity) => meta(e, 16) === true || meta(e, 17) === true
 const piglins = ({ bot, memory }: Ctx, range = PIGLIN_RANGE) => Object.values(bot.entities)
   .filter((e) => e.name === 'piglin' && e.isValid && !baby(e) && !memory.banned(`piglin${e.id}`) && (range === PIGLIN_RANGE ? Math.hypot(e.position.x - bot.entity.position.x, e.position.z - bot.entity.position.z) : e.position.distanceTo(bot.entity.position)) < range)
@@ -56,6 +57,8 @@ export async function barter(ctx: Ctx) {
   const { bot, log } = ctx
   const short = PEARLS - pearlCount(snapshot(bot))
   const want = Math.min(MAX_GOLD, Math.max(MIN_GOLD, Math.ceil((short / PEARLS_PER_INGOT) * 1.1))) + (gilded(bot) ? 0 : BOOTS)
+  if (count(bot, 'gold_block')) await melt(ctx)
+  if (gilded(bot) && !truced() && isEnclosed(bot)) await coolOff(ctx)
   if (!threats(bot).length) await glean(ctx)
   // 이미 거래를 시작했으면 금이 떨어질 때까지 한다
   // 한 번 다 모았으면 거의 쓸 때까지는 무리를 찾아간다. 한두 개 모자란다고 피글린 곁에서 광석을 캐다 맞아 죽었다
@@ -118,6 +121,7 @@ async function seekHome(ctx: Ctx) {
 async function mineGold(ctx: Ctx, want: number) {
   const { bot, memory, log } = ctx
   homeland(ctx)
+  if (gilded(bot) && await raidVault(ctx)) return
   await stockUp(ctx)
   await stockPicks(ctx) // 금을 찾아 오래 돌아다니면 나무부터 떨어진다. 숲에 있을 때 줄기를 캐 둔다
   const watchers = piglins(ctx, 40)
