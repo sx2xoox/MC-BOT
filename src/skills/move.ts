@@ -89,7 +89,16 @@ export function createMovements(bot: Bot) {
   combat.canDig = false
   combat.scafoldingBlocks = []
   combat.allow1by1towers = false
-  return { travel, combat }
+  // 집을 드나들 때는 나무 문을 빈칸으로 치고, 다가서면 openDoors가 연다
+  const town = make(30)
+  town.scafoldingBlocks = travel.scafoldingBlocks
+  const plain = town.getBlock.bind(town)
+  town.getBlock = (pos, dx, dy, dz) => {
+    const b = plain(pos, dx, dy, dz)
+    if (!WOOD_DOOR.test(b.name ?? '')) return b
+    return Object.assign(b, { safe: true, physical: false, height: pos.y + dy })
+  }
+  return { travel, combat, town }
 }
 
 /**
@@ -140,7 +149,26 @@ export function attachPathWatchdog(bot: Bot): () => void {
   return () => clearInterval(timer)
 }
 
-export async function goTo(ctx: Ctx, goal: InstanceType<typeof goals.Goal>, timeoutMs = 45_000, mode: 'travel' | 'combat' = 'travel') {
+const WOOD_DOOR = /^(?!iron_).*_door$/
+/** 마을 안을 다닌다. 앞을 막은 문은 손으로 부수지 않고 연다 */
+export async function goInTown(ctx: Ctx, p: Vec3, range: number, timeoutMs: number) {
+  const { bot } = ctx
+  let busy = false
+  const timer = setInterval(() => {
+    if (busy) return
+    // 길찾기는 걸음을 미리 셈해 보는데 닫힌 문은 거기서 벽이라, 문 두 칸 앞에서 멈춰 선다. 손이 닿으면 미리 연다
+    const here = bot.entity.position
+    const door = bot.findBlocks({ matching: (b) => WOOD_DOOR.test(b.name), maxDistance: 5, count: 8 }).map((q) => at(bot, q))
+      .find((b) => b && String(b.getProperties().open) === 'false' && String(b.getProperties().half) === 'lower' && b.position.offset(0.5, 0, 0.5).distanceTo(here) < 3.5)
+    if (!door) return
+    busy = true
+    if (process.env.DEBUG_BOT) console.debug(`  · 문 ${door.name} ${door.position} 염 봇 ${here} 땅 ${bot.entity.onGround}`)
+    bot.activateBlock(door).catch(() => {}).finally(() => setTimeout(() => { busy = false }, 500))
+  }, 100)
+  try { await goTo(ctx, new goals.GoalNear(p.x, p.y, p.z, range), timeoutMs, 'town') } finally { clearInterval(timer) }
+}
+
+export async function goTo(ctx: Ctx, goal: InstanceType<typeof goals.Goal>, timeoutMs = 45_000, mode: 'travel' | 'combat' | 'town' = 'travel') {
   ctx.check()
   ctx.bot.pathfinder.setMovements(ctx.moves[mode])
   ctx.bot.pathfinder.thinkTimeout = 4000

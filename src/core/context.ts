@@ -152,11 +152,11 @@ export const bump = (r: Record<string, number>, k: string, n = 1) => { r[k] = (r
 export class Ctx {
   signal: AbortSignal = new AbortController().signal
   lastProgress = Date.now()
-  readonly moves: { travel: Movements; combat: Movements }
+  readonly moves: { travel: Movements; combat: Movements; town: Movements }
 
   constructor(
     readonly bot: Bot, readonly config: Config, readonly log: RunLogger,
-    readonly memory: Memory, readonly stats: Stats, moves: { travel: Movements; combat: Movements },
+    readonly memory: Memory, readonly stats: Stats, moves: { travel: Movements; combat: Movements; town: Movements },
   ) { this.moves = moves }
 
   /** 제자리 작업(제련 대기 등)이 정상 진행 중임을 스턱 감지기에 알린다. */

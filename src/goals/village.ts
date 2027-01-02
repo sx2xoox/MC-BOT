@@ -6,7 +6,7 @@ import { dig, pickup } from '../skills/blocks.ts'
 import { standUp, takeAll } from '../skills/clicks.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { count, equipBestGear, snapshot } from '../skills/inventory.ts'
-import { goNear } from '../skills/move.ts'
+import { goInTown } from '../skills/move.ts'
 import { at } from '../skills/world.ts'
 
 const SIGHT = 128, MAX_MS = 150_000, HAY = 4, MAX_CHESTS = 5
@@ -34,7 +34,10 @@ export async function village(ctx: Ctx) {
       ctx.check(); ctx.progress()
       const p = next()
       if (!p) break
-      if (!(await attempt(goNear(ctx, p, 2, 12_000)))) { memory.ban(p, missed.has(String(p)) ? 600_000 : 15_000); missed.add(String(p)); continue } // 집을 돌아 들어가야 하는 것은 다른 쪽에서 한 번 더 가 본다
+      const t0 = Date.now()
+      const went = await attempt(goInTown(ctx, p, /_bed$/.test(at(bot, p)?.name ?? '') ? 3 : 2, 8_000 + bot.entity.position.distanceTo(p) * 300))
+      if (process.env.DEBUG_BOT) console.debug(`  · 마을 ${at(bot, p)?.name} ${p} ${went ? '닿음' : '못 감'} ${Date.now() - t0}ms 지금 ${bot.entity.position.floored()}`)
+      if (!went) { memory.ban(p, missed.has(String(p)) ? 600_000 : 15_000); missed.add(String(p)); continue } // 집을 돌아 들어가야 하는 것은 다른 쪽에서 한 번 더 가 본다
       if (at(bot, p)?.name === 'chest') { memory.ban(p, 600_000); memory.chests++; await attempt(loot(ctx, p)); continue }
       if (!(await attempt(dig(ctx, p)))) { memory.ban(p, 600_000); continue }
       await pickup(ctx, 4, (n) => isBed(n) || n === 'hay_block', 2500)
