@@ -8,6 +8,7 @@ import { findDen, inDen, slipAway } from '../skills/den.ts'
 import { count, fillerCount } from '../skills/inventory.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { restock } from '../skills/route.ts'
+import { offPerch } from '../skills/leap.ts'
 import { leavePortal } from '../skills/move.ts'
 
 const WALL_OBSIDIAN = 4, TRIP_BLOCKS = 32
@@ -32,4 +33,5 @@ export async function leaveNether(ctx: Ctx) {
   await leavePortal(ctx)
   // 드래곤 앞의 벽은 침대 폭발을 견뎌야 한다. 나온 포탈의 틀에서 모자란 만큼만 캔다
   if (count(bot, 'obsidian') < WALL_OBSIDIAN) await attempt(salvage(ctx, WALL_OBSIDIAN))
+  await offPerch(ctx)
 }

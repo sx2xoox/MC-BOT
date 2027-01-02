@@ -3,7 +3,8 @@ import type { Interrupt } from '../core/engine.ts'
 import { attempt, type Ctx } from '../core/context.ts'
 import { dig, safeToOpen } from '../skills/blocks.ts'
 import { explore } from '../skills/move.ts'
-import { DIRS, HARMFUL, at, feet, isLiquid, isSolid } from '../skills/world.ts'
+import { offPerch } from '../skills/leap.ts'
+import { DIRS, HARMFUL, at, dimensionOf, feet, isLiquid, isSolid } from '../skills/world.ts'
 
 const STUCK_MS = 10_000
 
@@ -32,6 +33,7 @@ export function stuck(): Interrupt {
       ctx.log.event('stuck', { level, pos: feet(bot), action }, `${action} (${level}회차)`)
       // 이 시점에 기존 태스크는 이미 중단되었으므로, 1회차는 돌아가기만 해도 경로를 새로 짠다
       await freeBody(ctx)
+      if (dimensionOf(bot) === 'overworld' && await attempt(offPerch(ctx)) && feet(bot).y < escapedFrom.y - 3) { ctx.progress(); return }
       if (level === 2) await digAround(ctx)
       if (level >= 3) { await digAround(ctx); await wiggle(ctx); await explore(ctx); if (level >= 5) level = 0 }
       ctx.progress()
