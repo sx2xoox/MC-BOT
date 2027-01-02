@@ -127,7 +127,7 @@ function surplus(bot: Bot): Item[] {
 }
 const ENOUGH_COOKED = 6
 
-const SPENT = ['gold_nugget', 'gold_ingot', 'raw_gold', 'golden_sword', 'golden_boots', 'golden_helmet', 'blackstone', 'netherrack', 'obsidian', 'flint_and_steel', 'lava_bucket']
+const SPENT = ['gold_nugget', 'gold_ingot', 'raw_gold', 'golden_sword', 'golden_boots', 'golden_helmet', 'blackstone', 'netherrack', 'flint_and_steel', 'lava_bucket']
 /** 빈 칸이 부족하면 잡동사니를 버린다. */
 const FILLER_STACKS = 3, LAST_FILLER_STACKS = 1
 export async function dropJunk(ctx: Ctx, minFree = 4) {

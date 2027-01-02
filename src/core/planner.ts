@@ -201,6 +201,9 @@ export const ARROWS = 12
 const armed = (s: Snapshot) => has(s, 'bow') && (s.items.arrow ?? 0) >= ARROWS
 export const eyesReady = (s: Snapshot, m: PlanMemory) => m.eyesUsed || has(s, 'ender_eye') || (has(s, 'ender_pearl') && has(s, 'blaze_powder')) || (isStageDone('BLAZE_RODS', s, m) && isStageDone('PEARLS', s, m))
 
+/** 다이아 없이도 포탈을 굳혀 들어갈 수 있는가 */
+export const canCast = (s: Snapshot) => s.route === 'speedrun' && !!s.barter && bucketCount(s) >= 2 && has(s, 'water_bucket') && has(s, 'flint_and_steel')
+
 /** 포탈을 굳힐 준비물이 있는가. 다이아와 용암은 땅속에 있으므로, 낮이면 내려가기 전에 지상의 것을 챙긴다 */
 const castable = (s: Snapshot) => bucketCount(s) >= 2 && has(s, 'water_bucket') && has(s, 'flint_and_steel') && (!s.night || diamondToolsReady(s))
 const obsidianReady = (s: Snapshot, m: PlanMemory) => (s.items.obsidian ?? 0) + (m.obsidianPlaced ?? 0) >= PORTAL_OBSIDIAN

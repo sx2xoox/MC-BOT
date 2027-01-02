@@ -1,15 +1,18 @@
 import { Vec3 } from 'vec3'
-import { attempt, type Ctx } from '../core/context.ts'
+import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { exitPoint } from '../core/stronghold.ts'
+import { PORTAL_OBSIDIAN } from '../core/planner.ts'
 import { travel } from './blazeRods.ts'
 import { usePortal } from './enterNether.ts'
 import { salvage } from './salvage.ts'
 import { findDen, inDen, slipAway } from '../skills/den.ts'
 import { count, fillerCount } from '../skills/inventory.ts'
 import { findBlocks } from '../skills/gather.ts'
-import { restock } from '../skills/route.ts'
+import { restock, routeTo } from '../skills/route.ts'
+import { tunnelTo } from '../skills/tunnel.ts'
+import { at, DIRS, dimensionOf, feet, isSolid } from '../skills/world.ts'
 import { offPerch } from '../skills/leap.ts'
-import { leavePortal } from '../skills/move.ts'
+import { leavePortal, stepTo } from '../skills/move.ts'
 
 const WALL_OBSIDIAN = 4, TRIP_BLOCKS = 32
 
@@ -22,6 +25,8 @@ export async function leaveNether(ctx: Ctx) {
   memory.den = null
   if (den && (inDen(bot, den) || spawner)) await slipAway(ctx, den)
   const p = bot.entity.position
+  if (count(bot, 'obsidian') < PORTAL_OBSIDIAN) memory.entry ??= findBlocks(ctx, ['nether_portal'], 64, undefined, 1)[0] ?? null // 다시 접속해 잊었어도 보이면 그리로 간다
+  if (!memory.portal && count(bot, 'obsidian') < PORTAL_OBSIDIAN && memory.entry) return goBack(ctx, memory.entry)
   const to = exitPoint(p.x, p.z)
   // 엔더맨 사냥에 블록을 다 쓰고 길을 나서면 낭떠러지도 못 건너고, 적이 몰려도 숨지 못한다
   if (!memory.portal && fillerCount(bot) < TRIP_BLOCKS && !memory.banned('restock')) {
@@ -34,4 +39,24 @@ export async function leaveNether(ctx: Ctx) {
   // 드래곤 앞의 벽은 침대 폭발을 견뎌야 한다. 나온 포탈의 틀에서 모자란 만큼만 캔다
   if (count(bot, 'obsidian') < WALL_OBSIDIAN) await attempt(salvage(ctx, WALL_OBSIDIAN))
   await offPerch(ctx)
+}
+
+/** 흑요석이 없으면 들어온 포탈로 돌아가 나간다 */
+async function goBack(ctx: Ctx, entry: Vec3) {
+  const { bot, memory, log } = ctx
+  const flat = () => Math.hypot(entry.x - bot.entity.position.x, entry.z - bot.entity.position.z)
+  // 백 칸 안쪽이면 높은 데로 올라갔다 내려오지 않고 곧장 간다
+  if (flat() > 24 && flat() <= 100 && !memory.banned('goBack')) { memory.ban('goBack', 120_000); await attempt(routeTo(ctx, entry, undefined, 3)) }
+  if (flat() > 40) { log.event('portal', { pos: entry }, `들어온 포탈로 돌아감 @ ${entry} (${Math.round(flat())}칸)`); return travel(ctx, new Vec3(entry.x, 117, entry.z)) }
+  const portal = () => findBlocks(ctx, ['nether_portal'], 48, (p) => isSolid(at(bot, p.offset(0, -1, 0))), 32)[0]
+  // 포탈 옆 칸까지만 길을 내고, 마지막 한 칸은 걸어 들어간다
+  const door = portal()
+  if (!door) { await tunnelTo(ctx, entry, 3, { maxSteps: 120 }); if (!portal()) { memory.entry = null; throw new SkillFailed('들어온 포탈이 보이지 않음') } return }
+  const side = DIRS.map((d) => door.plus(d)).filter((p) => at(bot, p)?.name !== 'nether_portal' && at(bot, p)?.name !== 'obsidian')
+    .sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position))
+  for (const p of side) if (feet(bot).equals(p) || await attempt(routeTo(ctx, p))) { await attempt(stepTo(ctx, door)); break }
+  for (let t = 0; t < 40 && dimensionOf(bot) === 'the_nether'; t++) { ctx.progress(); await ctx.sleep(250) }
+  if (dimensionOf(bot) === 'the_nether') throw new SkillFailed('포탈에 들어가지 못함')
+  await ctx.sleep(1000)
+  await leavePortal(ctx)
 }

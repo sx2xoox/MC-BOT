@@ -1,18 +1,29 @@
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { DIAMOND_ORES, DIAMOND_TIER, GOLD_ORES, IRON_ORES } from '../core/items.ts'
-import { bestTool, ironCount, missingDiamond } from '../core/planner.ts'
+import { bestTool, canCast, ironCount, missingDiamond } from '../core/planner.ts'
 import { makeGoldBoots, wantsGold } from '../skills/boots.ts'
 import { craft, keepSparePickaxe, reclaimStations } from '../skills/craft.ts'
 import { diamondDepth, findBlocks, huntOre } from '../skills/gather.ts'
 import { count, equipBestGear, snapshot } from '../skills/inventory.ts'
 import { bunker } from '../skills/shelter.ts'
 
+const DIAMOND_MS = 3 * 60_000
+
 /** 다이아를 캐서 모이는 대로 곡괭이 → 검 → 갑옷을 만든다. */
 export async function getDiamonds(ctx: Ctx) {
   const { bot, memory } = ctx
   const next = () => missingDiamond(snapshot(bot))[0]
   const ready = () => { const n = next(); return !n || count(bot, 'diamond') >= n.diamonds }
+  const since = memory.diamondsSince ??= Date.now()
   while (next()) {
+    // 들어가는 포탈은 용암을 굳혀 만들고 나올 때는 그 포탈로 돌아오면 된다. 다이아가 안 나오면 붙들려 있지 않는다
+    if (Date.now() - since > DIAMOND_MS && bestTool(snapshot(bot), 'pickaxe') < DIAMOND_TIER && !count(bot, 'diamond') && canCast(snapshot(bot)) && !memory.banned('cast')) {
+      await makeGoldBoots(ctx)
+      await reclaimStations(ctx)
+      memory.deferred.set('DIAMOND_TOOLS', Date.now() + 60 * 60_000)
+      ctx.log.event('defer', { stage: 'DIAMOND_TOOLS' }, '다이아가 안 나와 없이 네더로 감')
+      return
+    }
     if (ready()) {
       // 금이 덜 모였어도 가까이 보이는 것까지만 캐고 간다
       for (let i = 0; i < 4 && wantsGold(ctx) && findBlocks(ctx, GOLD_ORES, 24, (p) => !memory.dangerous(p)).length; i++) await attempt(huntOre(ctx, GOLD_ORES, () => !wantsGold(ctx), diamondDepth(bot)))

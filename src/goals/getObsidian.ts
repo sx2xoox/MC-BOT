@@ -25,7 +25,7 @@ export async function getObsidian(ctx: Ctx) {
   if (buckets >= 2 && (memory.castSite || (count(bot, 'water_bucket') && count(bot, 'obsidian') < CAST_BELOW && !memory.banned('cast')))) {
     const before = Date.now()
     if (await attempt(castPortal(ctx).then((site) => { memory.portal = site }))) return
-    if (!memory.castSite && Date.now() - before > 1000) memory.ban('cast', 5 * 60_000)
+    if (!memory.castSite && Date.now() - before > 1000) { memory.ban('cast', 5 * 60_000); memory.deferred.delete('DIAMOND_TOOLS') }
     return
   }
   setLavaside(ctx.bot, true)

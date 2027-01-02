@@ -101,6 +101,8 @@ export function attachTracker(ctx: Ctx, onDeath: (cause: string) => void) {
     dimension = dimensionOf(bot)
     memory.onDimensionChange()
     log.event('dimension', { to: dimension }, dimension)
+    if (dimension === 'the_nether') bot.once('forcedMove', () => { memory.entry = bot.entity.position.floored() })
+    else memory.entry = null
     if (dimension === 'the_nether' && speedrun) achieve('netherMs', '구간 5: 네더 입장')
     if (from === 'the_nether' && bot.health > 0 && pearlCount(snapshot(bot)) >= PEARLS) achieve('returnMs', '구간 8: 지상 복귀')
     if (dimension === 'the_end' && speedrun) achieve('endMs', '구간 9: 엔드 입장')
