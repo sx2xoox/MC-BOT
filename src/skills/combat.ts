@@ -90,9 +90,25 @@ export function threats(bot: Bot, scale = 1): Entity[] {
 }
 /** 부풀기 시작한 크리퍼. 1.5초 뒤 터지는데, 방패를 들고 마주 보면 피해가 0이고 등지고 있으면 흉갑을 입고도 17이다. */
 const BLAST_RANGE = 7
-const swelling = (bot: Bot) => Object.values(bot.entities)
+export const swelling = (bot: Bot) => Object.values(bot.entities)
   .filter((e) => e.name === 'creeper' && e.isValid && (e.metadata as unknown[])?.[16] === 1 && dist(bot, e) < BLAST_RANGE)
   .sort((a, b) => dist(bot, a) - dist(bot, b))[0] as Entity | undefined
+
+/** 부푼 크리퍼가 터지거나 가라앉을 때까지 방패를 들고 마주 본다 */
+export async function blockBlast(ctx: Ctx) {
+  const { bot } = ctx
+  bot.clearControlStates()
+  bot.activateItem(true)
+  try {
+    for (const end = Date.now() + 4000; Date.now() < end;) {
+      const bomb = swelling(bot)
+      if (!bomb) break
+      ctx.check(); ctx.progress()
+      await bot.lookAt(bomb.position.offset(0, 1, 0), true)
+      await ctx.sleep(50)
+    }
+  } finally { bot.deactivateItem() }
+}
 
 /** 몸에 불이 붙은 블레이즈는 3초 뒤 불덩이 셋을 쏜다. 날아오는 불덩이와 쏘기 직전의 블레이즈는 방패로 마주 봐야 피해가 없다. */
 const charging = new Map<number, number>()

@@ -318,6 +318,9 @@ async function fight(ctx: Ctx, y: number) {
     const beds = count(bot, isBed)
 
     if (!(built(bot, post) && (sitting || phase === LANDING)) && shootable(ctx)) return
+    // 남은 수정이 있으면 침대로 깎아도 1분이면 도로 찬다. 침대를 아끼고 블록부터 모으러 간다
+    const healing = hp > SIT_LIMIT && fillerShort(ctx) > 0
+    if (healing && !sitting && phase !== LANDING && !ctx.memory.banned('scavenge') && !menaced(bot) && !smoky(bot.entity.position)) return
     if (!sitting) {
       if (inSmoke(bot)) { guard(false); await escapeSmoke(ctx, bot.health > RUN_HP); await ctx.sleep(50); continue }
       if (smoky(bot.entity.position)) { guard(false); await sitOut(ctx); await ctx.sleep(50); continue }
@@ -360,7 +363,7 @@ async function fight(ctx: Ctx, y: number) {
     // 나을 길이 없으면 기다려 봐야 더 약해질 뿐이다
     const hardy = bot.food >= 18 || pickFood(bot) ? HARDY : SPENT
     const dash = (phase === ROAR || (phase === BREATH && settled)) && lined && bot.health >= 17 && beds >= 2
-    if (!settled || bot.health <= 8 || (!ready(bot, post) && bot.health < hardy) || !built(bot, post) || !stance(post, d) || off > ALIGNED || (!full && !last && !dash && hp > SIT_LIMIT)) {
+    if (!settled || healing || bot.health <= 8 || (!ready(bot, post) && bot.health < hardy) || !built(bot, post) || !stance(post, d) || off > ALIGNED || (!full && !last && !dash && hp > SIT_LIMIT)) {
       // 네 번째 불이 끝나면 머리 위로 날아오르며 받는다. 방패를 들고 맞는다
       if (phase === BREATH && flames >= 4 && hasShield(bot) && !smoky(bot.entity.position)) { guard(true); await bot.lookAt(d.position.offset(0, 1, 0), true); await ctx.sleep(50); continue }
       // 드래곤은 머리와 가까운 봇일수록 빨리 돌아본다(거리 제곱에 반비례). 불을 뿜는 동안 머리 옆으로 가서 조금씩 동쪽으로 끌고 온다

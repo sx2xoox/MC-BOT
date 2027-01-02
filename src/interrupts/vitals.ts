@@ -4,7 +4,7 @@ import { attempt } from '../core/context.ts'
 import { sealSelf } from '../skills/blocks.ts'
 import { choking, escapeSmoke, smokeNear } from '../skills/smoke.ts'
 import { menaced, underHead } from '../goals/crystals.ts'
-import { NEAR_CHARGE, blockVolley, canHeal, defend, enragedAtMe, incoming, isBracing, lowHp, setLuring, strikeNear, threats } from '../skills/combat.ts'
+import { NEAR_CHARGE, blockBlast, blockVolley, canHeal, defend, enragedAtMe, incoming, isBracing, lowHp, setLuring, strikeNear, swelling, threats } from '../skills/combat.ts'
 import { canPuddle, puddle } from '../skills/bucket.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { isCatching } from '../skills/landing.ts'
@@ -39,6 +39,14 @@ export const warden: Interrupt = {
   },
 }
 const nearestWarden = (bot: Bot) => bot.nearestEntity((e) => e.name === 'warden' && e.position.distanceTo(bot.entity.position) < WARDEN_RANGE)
+
+/** 크리퍼는 부풀고 1.5초 뒤 터져 한 번에 20을 깎는다. 방패로 마주 보면 피해가 없으므로, 숨이 급하지 않은 한 헤엄치거나 자던 것도 멈추고 막는다 */
+export const blast: Interrupt = {
+  name: '크리퍼 막기',
+  priority: 96,
+  should: ({ bot }) => hasShield(bot) && !!swelling(bot) && !isEnclosed(bot) && (bot.oxygenLevel ?? 20) > 4,
+  run: blockBlast,
+}
 
 /** 드래곤의 연기는 1초에 6씩 깎는다. 굴을 파든 걷든 무엇을 하던 중이라도 먼저 벗어난다 */
 export const smoke: Interrupt = {
