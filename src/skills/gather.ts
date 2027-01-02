@@ -177,12 +177,18 @@ export async function huntOre(ctx: Ctx, names: string[], done: () => boolean, de
     return
   }
   // 노출된 광석이 없음 → 목표 높이까지 내려가 파면서 새로 드러나는 광석을 찾는다
-  // 내려가는 동안 곁에 드러나는 것이 있으면 거기서 멈춘다
-  await sink(ctx, depth, () => done() || findBlocks(ctx, names, 6, reachable, 8).length > 0)
+  // 내려가는 동안 곁에 드러나는 것이 있으면 거기서 멈춰 캔다. 밑이 굴이나 물로 막히면 몇 칸만 계단으로 비켜 다시 곧장 내려간다
+  const seen = () => findBlocks(ctx, names, 6, reachable, 8)[0]
+  const sunk = await sink(ctx, depth, () => done() || !!seen())
+  const beside = sunk ? seen() : undefined
+  if (beside) await mineVein(ctx, beside)
+  if (done()) return
+  const falling = ctx.config.route === 'speedrun' && feet(bot).y > depth + 6
+  let steps = 0
   await tunnelAlong(ctx, 24, () => (feet(bot).y > depth + 1 ? -1 : feet(bot).y < depth - 4 ? 1 : 0), async () => {
-    const near = findBlocks(ctx, names, 6, reachable, 8)[0]
+    const near = seen()
     if (near) await mineVein(ctx, near)
-    return done()
+    return done() || (falling && ++steps >= 3)
   })
 }
 

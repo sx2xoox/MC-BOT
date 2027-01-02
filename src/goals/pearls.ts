@@ -5,7 +5,7 @@ import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx, type Memory } from '../core/context.ts'
 import { nextStage, PEARLS, pearlCount } from '../core/planner.ts'
 import { dig, pickup, placeAt, placeFiller, safeToOpen } from '../skills/blocks.ts'
-import { attacked, enraged, enragedAtMe, jab, setLuring, swingMs } from '../skills/combat.ts'
+import { attacked, enraged, enragedAtMe, jab, setLuring, swingMs, threats } from '../skills/combat.ts'
 import { pourWater } from '../skills/bucket.ts'
 import { scoopLater } from '../skills/landing.ts'
 import { eat, pickFood } from '../skills/eat.ts'
@@ -14,7 +14,7 @@ import { count, equipWeapon, fillerCount, hasShield, snapshot } from '../skills/
 import { centerOn, goals, goTo, nearestStandable, stepTo } from '../skills/move.ts'
 import { stockBlades, stockPicks } from '../skills/picks.ts'
 import { routeTo } from '../skills/route.ts'
-import { badDrop, DIRS, at, clearLine, feet, isEnclosed, isLava, isPassable, isSolid } from '../skills/world.ts'
+import { badDrop, DIRS, at, clearLine, dimensionOf, feet, isEnclosed, isLava, isPassable, isSolid } from '../skills/world.ts'
 import { ROUTE_RANGE, SIGHT, stockUp, travel } from './blazeRods.ts'
 
 const FLOOR = 'warped_nylium'
@@ -357,6 +357,40 @@ export const canStandOff = ({ bot }: Ctx) => {
     !AROUND.some((x) => AROUND.some((z) => isSolid(at(bot, f.offset(x, 1, z)))))
 }
 const STAND = 4
+/** 이 놈들은 세 칸 위에 선 것을 때리지 못한다. 쏘는 놈이 섞이면 기둥 위가 더 위험하다 */
+const GROUNDED = /^(hoglin|zoglin|wither_skeleton|zombified_piglin)$/
+const SAFE_UP = 3
+/** 호글린을 만나 숨으면 15초씩 갇혀 있다 나와 또 만난다. 세 칸만 올라서면 다치지 않고 내려다보며 잡는다 */
+export const canLookDown = ({ bot, memory }: Ctx) => {
+  const foes = threats(bot), f = feet(bot)
+  return dimensionOf(bot) === 'the_nether' && !memory.den && !memory.banned('lookDown') && bot.entity.onGround && fillerCount(bot) >= 12 &&
+    foes.some((e) => e.name === 'hoglin' || e.name === 'zoglin' || e.name === 'wither_skeleton') && foes.every((e) => GROUNDED.test(e.name ?? '') && e.position.distanceTo(bot.entity.position) > 2.5) &&
+    !cliffNear(bot, f) && [2, 3, 4].every((y) => isPassable(at(bot, f.offset(0, y, 0))) || safeToOpen({ bot } as Ctx, f.offset(0, y, 0)))
+}
+export async function lookDown(ctx: Ctx) {
+  const { bot, memory } = ctx
+  const foot = feet(bot), goal = foot.y + SAFE_UP + Math.max(...AROUND.flatMap((x) => AROUND.map((z) => [2, 1, 0].find((y) => isSolid(at(bot, foot.offset(x, y - 1, z)))) ?? 0)))
+  const health = bot.health
+  ctx.log.event('perch', { pos: foot }, `기둥에 올라 ${threats(bot)[0]?.name}을(를) 상대함`)
+  let last = 0, seen = Date.now(), struck = Date.now()
+  if (!(await attempt(pillar(ctx, goal)))) { memory.ban('lookDown', 15_000); return }
+  for (const end = Date.now() + 40_000; Date.now() < end && feet(bot).y >= goal;) {
+    ctx.check(); ctx.progress()
+    const foes = Object.values(bot.entities).filter((e) => e.isValid && GROUNDED.test(e.name ?? '') && (e.name !== 'zombified_piglin' || threats(bot).includes(e)) && e.position.distanceTo(bot.entity.position) < 12)
+    if (foes.length) seen = Date.now()
+    // 쏘는 놈이 왔거나, 곁에 오지 않는 놈을 기다리고 있으면 그만둔다
+    if (Date.now() - seen > 1000 || Date.now() - struck > 8000 || threats(bot).some((e) => !GROUNDED.test(e.name ?? '')) || bot.health < health - 6) break
+    const close = foes.filter((e) => gap(bot, e) <= REACH).sort((a, b) => gap(bot, a) - gap(bot, b))[0]
+    if (close && Date.now() - last >= swingMs(bot)) {
+      await equipWeapon(ctx)
+      await bot.lookAt(close.position.offset(0, 0.8, 0), true)
+      bot.attack(close)
+      last = struck = Date.now(); attacked.set(close.id, last)
+    }
+    await ctx.sleep(50)
+  }
+  if (Date.now() - struck > 8000) memory.ban('lookDown', 20_000)
+}
 /**
  * 물을 옆 칸에 부어 다가오지 못하게 해 두고 그 틈에 기둥을 쌓아 올라선다. 엔더맨은 키가 2.9칸이라 네 칸 위에는 팔이 닿지 않지만 이쪽 검은 닿는다.
  * 물을 걷고 나서 쌓으면 그 2초 사이에 둘에게 맞아 죽는다.

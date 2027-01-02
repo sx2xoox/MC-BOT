@@ -126,7 +126,7 @@ export async function sink(ctx: Ctx, toY: number, stop: () => boolean = () => fa
     }
     return false
   }
-  if (!ok(start.y - 1)) return 0
+  if (!ok(start.y - 1) || stop()) return 0
   const checkPickaxe = pickaxeGuard(ctx)
   const began = Date.now()
   try {
@@ -153,7 +153,7 @@ export async function sink(ctx: Ctx, toY: number, stop: () => boolean = () => fa
     }
   } catch (err) { if (!(err instanceof SkillFailed)) throw err }
   const down = start.y - feet(bot).y
-  if (process.env.DEBUG_BOT) console.debug(`  · 곧장 파 내려감 ${down}칸 ${((Date.now() - began) / 1000).toFixed(1)}초`)
+  if (process.env.DEBUG_BOT) console.debug(`  · 곧장 파 내려감 ${down}칸 ${((Date.now() - began) / 1000).toFixed(1)}초${ok(feet(bot).y - 1) ? '' : ` 밑 ${[1, 2, 3].map((d) => at(bot, feet(bot).offset(0, -d, 0))?.name).join(' ')}`}`)
   return down
 }
 

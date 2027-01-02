@@ -9,7 +9,7 @@ import { canPuddle, puddle } from '../skills/bucket.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { isCatching } from '../skills/landing.ts'
 import { fleeFrom } from '../skills/move.ts'
-import { canPerch, canStandOff, standOff } from '../goals/pearls.ts'
+import { canLookDown, canPerch, canStandOff, lookDown, standOff } from '../goals/pearls.ts'
 import { holding, inDen } from '../skills/den.ts'
 import { tunnelAlong } from '../skills/tunnel.ts'
 import { DIRS, dimensionOf, isEnclosed } from '../skills/world.ts'
@@ -74,6 +74,7 @@ export const threat: Interrupt = {
     if (process.env.DEBUG_BOT) console.debug(`  · 적: ${threats(ctx.bot).slice(0, 4).map((e) => `${e.name}(${e.position.distanceTo(ctx.bot.entity.position).toFixed(0)})`).join(' ')}`)
     // 진주를 모으는 중이면 화난 엔더맨은 피할 것이 아니라 잡을 것이다. 단계로 돌아가 그 자리에 발판을 쌓게 한다
     if (threats(ctx.bot).every((e) => e.name === 'enderman' && e.position.distanceTo(ctx.bot.entity.position) > 8) && canPerch(ctx)) { setLuring(5000); return }
+    if (canLookDown(ctx)) return lookDown(ctx)
     if (dimensionOf(ctx.bot) === 'the_end' && threats(ctx.bot).every((e) => e.name === 'enderman')) {
       const unsafe = () => menaced(ctx.bot) || underHead(ctx.bot) || smokeNear(ctx.bot, ctx.bot.entity.position)
       if (canStandOff(ctx) && !unsafe()) { if (await attempt(standOff(ctx, unsafe))) return }

@@ -64,7 +64,7 @@ export async function barter(ctx: Ctx) {
   const near = piglins(ctx)
   if (!near.length) return travel(ctx) // 걷다 보면 온다. 굴 밖의 무리는 64칸 안에 들어와야 보인다
   log.event('barter', { piglins: near.length, gold: count(bot, 'gold_ingot') }, `피글린 ${near.length}마리, 금괴 ${count(bot, 'gold_ingot')}개`)
-  await approach(ctx, near[0])
+  await approach(ctx, flock(near, bot.entity.position)[0])
   await trade(ctx)
   await glean(ctx)
 }
@@ -107,13 +107,20 @@ async function mint(ctx: Ctx) {
   await attempt(reclaimStations(ctx))
 }
 
+/** 여럿이 한꺼번에 받으면 금이 그만큼 빨리 바뀐다. 한 마리가 금 하나를 6초씩 들여다보므로, 조금 멀어도 떼를 찾아간다 */
+const COMPANY = 7, COMPANY_WORTH = 5, COMPANY_MAX = 5
+function flock(all: Entity[], from: Vec3): Entity[] {
+  const cost = (e: Entity) => e.position.distanceTo(from) - COMPANY_WORTH * Math.min(COMPANY_MAX, all.filter((o) => o !== e && Math.abs(o.position.y - e.position.y) < 3 && o.position.distanceTo(e.position) < COMPANY).length)
+  return all.map((e) => [cost(e), e] as const).sort((a, b) => a[0] - b[0]).map(([, e]) => e)
+}
+
 /** 피글린은 쉬지 않고 돌아다니므로, 멀면 길을 내어 가고 가까우면 지금 있는 자리로 조금씩 따라붙는다 */
 async function approach(ctx: Ctx, first: Entity) {
   const { bot, memory } = ctx
   let target = first
   for (let fails = 0; fails < 3;) {
     ctx.check(); ctx.progress()
-    target = piglins(ctx, CHASE_RANGE)[0] ?? target
+    target = flock(piglins(ctx, CHASE_RANGE), bot.entity.position)[0] ?? target
     if (!target.isValid) return
     const d = target.position.distanceTo(bot.entity.position)
     if (d < GIVE_RANGE && visible(bot, target)) return
