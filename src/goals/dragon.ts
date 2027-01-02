@@ -51,6 +51,8 @@ let noticedBy = -1
 const dragonOf = ({ bot }: Ctx) => Object.values(bot.entities).find((e) => e.name === 'ender_dragon' && e.isValid)
 
 const PERCHED = 5
+/** 섬 바닥은 이보다 높지 않다. 그 위의 엔드 돌은 봇이 쌓은 것이다 */
+const ISLAND_TOP = 72
 /**
  * 탑 옆에 쌓은 기둥이나 허공에 놓은 블록 위에 남았으면 걸어서는 못 내려온다. 높은 데서 길을 찾으면 다리를 놓아 가며
  * 헤매고, 거기 브레스가 깔리면 피할 데도 없다. 기둥은 캐며 내려오고, 허공이면 떨어지며 물로 받는다.
@@ -59,7 +61,7 @@ async function getDown(ctx: Ctx, column: boolean) {
   const { bot } = ctx
   for (let n = 0; n < 60; n++) {
     const under = feet(bot).offset(0, -1, 0), b = at(bot, under)
-    if (!bot.entity.onGround || !b || !isSolid(b) || /end_stone|obsidian|bedrock/.test(b.name) || Math.hypot(under.x, under.z) > 60) return
+    if (!bot.entity.onGround || !b || !isSolid(b) || (b.name === 'end_stone' ? under.y <= ISLAND_TOP : /obsidian|bedrock/.test(b.name)) || Math.hypot(under.x, under.z) > 60) return
     const depth = (p: Vec3) => { for (let k = 1; k < 80; k++) if (isSolid(at(bot, p.offset(0, -k, 0)))) return k; return 0 }
     const drop = depth(under), floats = drop >= PERCHED
     if (!floats && !(column && drop === 1 && DIRS.filter((v) => { const k = depth(under.plus(v)); return !k || k >= PERCHED }).length >= 3)) return
