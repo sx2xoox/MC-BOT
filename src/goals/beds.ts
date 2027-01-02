@@ -12,7 +12,8 @@ import { wander } from './stronghold.ts'
 import { ensureSurface } from './surface.ts'
 
 const COLORS = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black']
-const MAX_EXPLORE = 12
+/** 침대 없이 엔드에 들어가면 드래곤을 거의 못 이긴다. 셋이 안 되면 바다를 건너서라도 더 찾는다 */
+const MAX_EXPLORE = 12, BARE_EXPLORE = 40, FEW_BEDS = 3
 const wool = (ctx: Ctx, color: string) => count(ctx.bot, `${color}_wool`)
 const isWool = (n: string) => n.endsWith('_wool')
 
@@ -28,7 +29,7 @@ export async function beds(ctx: Ctx) {
   }
   await shears(ctx)
   await ensureSurface(ctx)
-  for (let explored = 0; !enough() && explored < MAX_EXPLORE;) {
+  for (let explored = 0; !enough() && explored < (bedCount(snapshot(bot)) < FEW_BEDS ? BARE_EXPLORE : MAX_EXPLORE);) {
     await dropJunk(ctx)
     const sheep = findSheep(ctx)
     if (!sheep) { if (!(await leaveIsle(ctx))) await wander(ctx); explored++; continue }

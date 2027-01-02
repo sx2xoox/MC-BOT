@@ -57,6 +57,8 @@ export const NETHER_WOOD = 36
 /** 이만큼은 있으면 나무만 구하러 땅속에서 올라가지 않는다. 오가는 데 몇 분이 든다 */
 const NETHER_WOOD_MIN = 24
 const NETHER_FOOD_TARGET = 14
+/** 엔드에는 먹을 것이 없다. 이보다 적게 들고 가면 다친 뒤 낫지 못하고 체력 1로 끝까지 버티다 죽는다 */
+const END_FOOD = 6
 /** 스피드런은 용암 호수 옆에서 곧장 네더로 가므로, 식량을 구하러 다시 올라오지 않게 처음부터 넉넉히 챙긴다 */
 export const foodTarget = (s: Snapshot) => (s.route === 'speedrun' ? NETHER_FOOD_TARGET : FOOD_TARGET)
 export const COAL_TARGET = 8
@@ -237,7 +239,7 @@ export function nextStage(s: Snapshot, m: PlanMemory, deferred: ReadonlySet<Stag
   // 막대와 진주를 다 모았으면 지상으로 돌아와도 포탈을 다시 짓지 않는다
   // 거미와 스켈레톤은 밤에, 양은 낮에 찾기 쉽다
   // 먹을 것 없이 네더를 나왔으면 그것부터다. 굶은 채로는 다친 것이 낫지 않아 거미 한 마리에도 죽는다
-  if (s.route === 'speedrun' && eyesReady(s, m) && !foodCount(s) && !deferred.has('GET_FOOD')) return 'GET_FOOD'
+  if (s.route === 'speedrun' && eyesReady(s, m) && foodCount(s) < (m.eyesUsed ? 1 : END_FOOD) && !deferred.has('GET_FOOD')) return 'GET_FOOD'
   if (s.route === 'speedrun' && eyesReady(s, m)) return (s.night ? ['BOW', 'BEDS'] as const : ['BEDS', 'BOW'] as const).find((st) => !deferred.has(st) && !isStageDone(st, s, m)) ?? 'STRONGHOLD'
   const next = STAGES[s.route ?? 'survival'].find((st) => !deferred.has(st) && !isStageDone(st, s, m)) ?? 'CLEAR'
   // 준비물은 지상에서 구해야 하므로, 밤이면 땅속 일인 다이아를 먼저 한다
