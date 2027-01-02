@@ -123,7 +123,7 @@ async function dash(ctx: Ctx, to: Vec3, within: number): Promise<number> {
 /** 앉은 드래곤의 머리 가까이인가. 거기서 먹거나 숨으면 머리에 받혀 죽는다. 드래곤 단계가 알아서 물러나 쉰다 */
 export const underHead = (bot: Bot) => {
   const d = dragonOf(bot)
-  return !!d && [5, 6, 7].includes(Number((d.metadata as unknown[])?.[16] ?? 0)) && Math.hypot(d.position.x - bot.entity.position.x, d.position.z - bot.entity.position.z) < 12
+  return !!d && [5, 6, 7].includes(Number((d.metadata as unknown[])?.[16] ?? 0)) && Math.hypot(d.position.x - bot.entity.position.x, d.position.z - bot.entity.position.z) < 20
 }
 export const menaced = (bot: Bot) => charging(bot) || diving(bot)
 

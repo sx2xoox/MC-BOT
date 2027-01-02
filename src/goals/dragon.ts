@@ -168,7 +168,7 @@ const TOUCH = 2
 /** 드래곤이 앞으로 나와 앉았으면 자리 안에서 그만큼 물러선다. 물러설 데가 모자라면 undefined */
 function stance(post: Post, d: Entity): Vec3 | undefined {
   const short = headOf(d).dot(post.dir) + TOUCH - post.stand.offset(0.5, 0, 0.5).dot(post.dir)
-  return short > 0.5 ? undefined : spotOf(post).plus(post.dir.scaled(Math.min(0.35, Math.max(0, short + 0.15))))
+  return short > 0.5 ? undefined : spotOf(post).plus(post.dir.scaled(Math.min(0.42, Math.max(0, short + 0.2))))
 }
 /** 벽 두 칸. 폭발을 이만큼이 막는다 */
 const wallOf = ({ stand, dir }: Post) => [1, 2].map((up) => stand.minus(dir).offset(0, up, 0))
@@ -231,6 +231,8 @@ async function ramp(ctx: Ctx, { stand, dir }: Post) {
 const ALIGNED = 0.9, STRAIGHT = 0.4
 /** 이보다 크게 등지고 앉으면 끌고 온다. 한 번에 머리보다 LEAD만큼 앞선 데에 선다 */
 const TURNED = 1.1, LEAD = 1.3, LURE_RADIUS = 10
+/** 머리에 한 번 닿고(8) 불을 두 번 맞아도(6) 물러날 수 있는 체력 */
+const HARDY = 15
 const MIN_BEDS = 1, UNSEEN_MS = 1800, LATE_MS = 1500
 const EAST = new Vec3(1, 0, 0)
 let rejoined = 0
@@ -334,7 +336,7 @@ async function fight(ctx: Ctx, y: number) {
     const gate = bot.entity.position.minus(post.stand.offset(0.5, 0, 0.5))
     const lined = ready(bot, post) || (Math.abs(gate.x * post.dir.z) + Math.abs(gate.z * post.dir.x) < 1.5 && gate.dot(post.dir) > 0 && gate.dot(post.dir) < 8)
     const dash = (phase === ROAR || (phase === BREATH && settled)) && lined && bot.health >= 17 && beds >= 2
-    if (!settled || bot.health <= 8 || !built(bot, post) || !stance(post, d) || off > ALIGNED || (!full && !last && !dash && hp > SIT_LIMIT)) {
+    if (!settled || bot.health <= 8 || (!ready(bot, post) && bot.health < HARDY) || !built(bot, post) || !stance(post, d) || off > ALIGNED || (!full && !last && !dash && hp > SIT_LIMIT)) {
       // 네 번째 불이 끝나면 머리 위로 날아오르며 받는다. 방패를 들고 맞는다
       if (phase === BREATH && flames >= 4 && hasShield(bot) && !smoky(bot.entity.position)) { guard(true); await bot.lookAt(d.position.offset(0, 1, 0), true); await ctx.sleep(50); continue }
       // 드래곤은 머리와 가까운 봇일수록 빨리 돌아본다(거리 제곱에 반비례). 불을 뿜는 동안 머리 옆으로 가서 조금씩 동쪽으로 끌고 온다
