@@ -3,7 +3,7 @@ import type { Block } from 'prismarine-block'
 import type { Bot } from 'mineflayer'
 import { attempt, type Ctx } from '../core/context.ts'
 import { ARMOR_PIECES, armorTier, COOKABLE, COOKED, FILLER_BLOCKS, isUseful, JUNK_KEEP, STONE_MATERIALS, toolTier } from '../core/items.ts'
-import { BEDS, type Route, type Snapshot } from '../core/planner.ts'
+import { BEDS, BLAZE_RODS, PEARLS, rodCount, type Route, type Snapshot } from '../core/planner.ts'
 import { isCatching } from './landing.ts'
 import { dimensionOf, isNight } from './world.ts'
 
@@ -127,6 +127,7 @@ function surplus(bot: Bot): Item[] {
 }
 const ENOUGH_COOKED = 6
 
+const SPENT = ['gold_nugget', 'gold_ingot', 'raw_gold', 'golden_sword', 'golden_boots', 'golden_helmet', 'blackstone', 'netherrack', 'obsidian', 'flint_and_steel', 'lava_bucket']
 /** 빈 칸이 부족하면 잡동사니를 버린다. */
 const FILLER_STACKS = 3, LAST_FILLER_STACKS = 1
 export async function dropJunk(ctx: Ctx, minFree = 4) {
@@ -138,6 +139,13 @@ export async function dropJunk(ctx: Ctx, minFree = 4) {
     const item = find(bot, name)
     if (extra > 0 && item) await attempt(ctx.guard(bot.toss(item.type, null, extra), 5000, `${name} 버리기`))
     if (bot.inventory.emptySlotCount() >= minFree + 4) return
+  }
+  // 막대와 진주를 다 모았으면 다시 네더에 갈 일이 없다. 네더에서만 쓰던 것부터 비운다
+  if (dimensionOf(bot) !== 'the_nether' && (count(bot, 'ender_eye') > 0 || (count(bot, 'ender_pearl') >= PEARLS && rodCount(snapshot(bot)) >= BLAZE_RODS - 0.5))) {
+    for (const name of SPENT) for (const item of bot.inventory.items().filter((i) => i.name === name)) {
+      if (bot.inventory.emptySlotCount() >= minFree + 2) return
+      await attempt(ctx.guard(bot.tossStack(item), 5000, `${name} 버리기`))
+    }
   }
   // 가방이 꽉 차면 제작도 줍기도 안 된다. 이름을 미리 적어 두지 못한 잡동사니는 쓸 데가 정해진 것만 남기고 버린다
   for (const item of bot.inventory.items().filter((i) => !isUseful(i.name))) {
