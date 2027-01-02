@@ -248,6 +248,8 @@ const USED_MS = 2 * 60_000
 const CALM_HP = 14
 /** 화나게 한 놈이 발판까지 오는 데 이보다 오래 걸리면 못 오는 것으로 친다 */
 const COMING_MS = 12_000
+/** 코앞의 놈이 덤벼 오기를 방패를 들고 기다리는 시간 */
+const RUSH_MS = 6000
 /** 아래 턱에서 올라오지 못하는 놈은 이만큼만 기다린다 */
 const STUCK_BELOW_MS = 20_000
 /** 엔더맨은 돌아다니므로 떠난 자리도 얼마 뒤에는 다시 쓸 만하다 */
@@ -264,6 +266,7 @@ async function lure(ctx: Ctx, cell: Vec3) {
   let noted = 0, lastSwing = 0, lastSeen = Date.now()
   const stared = new Map<number, number>(), stares = new Map<number, number>(), hits = new Map<number, number>()
   const angrySince = new Map<number, number>()
+  let rushed = { at: Date.now(), health: bot.health }
   const from = have()
   try {
     for (const end = Date.now() + 60_000; Date.now() < end && have() < PEARLS;) {
@@ -285,7 +288,9 @@ async function lure(ctx: Ctx, cell: Vec3) {
       }
       // 맨땅에서 코앞까지 온 놈을 두고 기둥을 쌓으면 등 뒤에서 맞는다. 방패를 그쪽으로 들고 팔이 닿기를 기다린다
       const rush = aloft(bot) || !hasShield(bot) ? [] : men.filter((e) => enraged(e) && e.position.distanceTo(bot.entity.position) < 5 && Math.abs(e.position.y - bot.entity.position.y) < 1.5)
-      if (rush.length) {
+      // 구덩이에 끼어 코앞에서 오지 못하는 놈도 있다. 맞지도 않고 시간이 가면 기둥을 쌓는다
+      if (!rush.length || bot.health < rushed.health) rushed = { at: Date.now(), health: bot.health }
+      if (rush.length && Date.now() - rushed.at < RUSH_MS) {
         lastSeen = Date.now()
         if (!guarding) { bot.activateItem(true); guarding = true }
         await bot.lookAt(rush.reduce((sum, e) => sum.plus(e.position), new Vec3(0, 0, 0)).scaled(1 / rush.length).offset(0, 0.3, 0), true)
