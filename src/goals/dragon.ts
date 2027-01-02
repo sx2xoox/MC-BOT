@@ -419,10 +419,13 @@ async function fight(ctx: Ctx, y: number) {
     const gate = bot.entity.position.minus(post.stand.offset(0.5, 0, 0.5))
     const lined = ready(bot, post) || (Math.abs(gate.x * post.dir.z) + Math.abs(gate.z * post.dir.x) < 1.5 && gate.dot(post.dir) > 0 && gate.dot(post.dir) < 8)
     // 나을 길이 없으면 기다려 봐야 더 약해질 뿐이다
-    const hardy = bot.food >= 18 || pickFood(bot) ? HARDY : SPENT
-    const dash = (phase === ROAR || (phase === BREATH && settled)) && lined && bot.health >= 17 && beds >= 2
+    const mends = bot.food >= 18 || !!pickFood(bot)
+    // 남은 침대로 끝낼 수 있으면 아무리 다쳤어도 덤빈다
+    const finish = !mends && beds * 45 >= hp
+    const hardy = finish ? 0 : mends ? HARDY : SPENT
+    const dash = (phase === ROAR || (phase === BREATH && settled)) && lined && (bot.health >= 17 || finish) && beds >= (finish ? 1 : 2)
     if (process.env.DEBUG_BOT && settled && phaseAt !== traced2) { traced2 = phaseAt; console.debug(`  · 칠 틈 ${phase}: 체력 ${Math.round(bot.health)} 침대 ${beds} 자리 ${built(bot, post)} 블록 ${[post.stand, ...wallOf(post)].map((p) => at(bot, p)?.name)} 줄 ${lined} 서기 ${!!stance(post, d)} 비낌 ${off.toFixed(2)} 불 ${flames} 정면 ${full} 회복중 ${healing}`) }
-    if (!settled || healing || bot.health <= 8 || (!ready(bot, post) && bot.health < hardy) || !built(bot, post) || !stance(post, d) || off > ALIGNED || (!full && !last && !dash && hp > SIT_LIMIT)) {
+    if (!settled || healing || (bot.health <= 8 && !finish) || (!ready(bot, post) && bot.health < hardy) || !built(bot, post) || !stance(post, d) || off > ALIGNED || (!full && !last && !dash && hp > SIT_LIMIT)) {
       // 길이 끊겼으면 드래곤이 앉아 있는 동안에라도 잇는다. 길목은 머리에서 여섯 칸 떨어져 있다
       if (phase !== ROAR && built(bot, post) && !paved(bot, post) && fillerCount(bot) && !ctx.memory.banned('pave') && ![3, 5].some((k) => smoky(post.stand.plus(post.dir.scaled(k))))) { await attempt(pave(ctx, post)); await ctx.sleep(50); continue }
       // 네 번째 불이 끝나면 머리 위로 날아오르며 받는다. 방패를 들고 맞는다
@@ -449,7 +452,7 @@ async function fight(ctx: Ctx, y: number) {
       continue
     }
     // 몇 초뿐인 기회를 먹거나 숨느라 끊지 않는다
-    if (bot.health > 8) setBracing(700)
+    if (bot.health > 8 || finish) setBracing(700)
     if (!ready(bot, post)) {
       if (!(await attempt(stepNear(ctx, post, d)))) { await ctx.sleep(50); continue }
       if (!built(bot, post)) await attempt(raise(ctx, post))
