@@ -1,12 +1,12 @@
 import type { Bot } from 'mineflayer'
 import { meta } from '../core/compat.ts'
-import type { Vec3 } from 'vec3'
+import { Vec3 } from 'vec3'
 import { attempt, type Ctx } from '../core/context.ts'
 import { dig, placeFiller } from './blocks.ts'
 import { fillerCount } from './inventory.ts'
 import { goals, goTo } from './move.ts'
 import { runStraight } from './run.ts'
-import { at, DIRS, feet, isPassable } from './world.ts'
+import { at, DIRS, feet, isPassable, isSolid } from './world.ts'
 
 /** 드래곤의 연기는 반지름 3에서 7까지 점점 퍼지며 1초에 6씩 깎는다. 지금 반지름은 메타데이터 8번에 있다 */
 const SMOKE_RADIUS = 3, SMOKE_MARGIN = 1.5
@@ -52,6 +52,49 @@ async function rise(ctx: Ctx): Promise<boolean> {
   }
   return !choking(bot) // 날아오는 다음 불덩이는 떨어진 뒤에 다시 본다
 }
+
+const BURST_HP = 17, FAR = 14
+/**
+ * 기둥 위에서 연기 밖으로 뛰어내려 달린다. 걷히기를 기다리면 다음 불덩이가 또 와서 기둥만 높아지며 2분씩 선다.
+ * 연기 가장자리를 1초쯤 지나므로 한 번은 맞을 셈을 한다. 내려설 바닥이 이어진 쪽이 없으면 false
+ */
+export async function burst(ctx: Ctx): Promise<boolean> {
+  const { bot } = ctx
+  const here = bot.entity.position.clone(), y = feet(bot).y
+  const deepest = bot.health >= 19 ? 8 : 4
+  if (bot.health < BURST_HP || !bot.entity.onGround || inSmoke(bot)) return false
+  const floor = (x: number, z: number) => {
+    for (let d = -1; d <= deepest; d++) {
+      const c = new Vec3(Math.floor(x), y - d, Math.floor(z))
+      if (isSolid(at(bot, c.offset(0, -1, 0)))) return [0, 1].every((k) => isPassable(at(bot, c.offset(0, k, 0)))) ? y - d : undefined
+    }
+    return undefined
+  }
+  /** 이 방향으로 몇 칸을 가야 연기를 벗어나는가 */
+  const way = (a: number) => {
+    for (let n = 1, last = y; n <= FAR; n++) {
+      const x = here.x + Math.cos(a) * n, z = here.z + Math.sin(a) * n, f = floor(x, z)
+      if (f === undefined || f > last + 1 || !isPassable(at(bot, new Vec3(Math.floor(x), last + 2, Math.floor(z))))) return
+      last = f
+      if (n >= 3 && !smokeNear(bot, { x, z })) return Math.hypot(x, z) < 12 ? undefined : n
+    }
+  }
+  const best = Array.from({ length: 16 }, (_, k) => (k * Math.PI) / 8).flatMap((a) => { const n = way(a); return n === undefined ? [] : [{ a, n }] }).sort((p, q) => p.n - q.n)[0]
+  if (!best) return false
+  if (process.env.DEBUG_BOT) console.debug(`  · 연기 밖으로 뛰어내림 ${best.n}칸`)
+  const to = here.offset(Math.cos(best.a) * (best.n + 1), 0, Math.sin(best.a) * (best.n + 1))
+  bot.pathfinder.setGoal(null)
+  bot.setControlState('sneak', false)
+  try {
+    for (let t = 0; t < 90 && Math.hypot(to.x - bot.entity.position.x, to.z - bot.entity.position.z) > 1; t++) {
+      await bot.lookAt(new Vec3(to.x, bot.entity.position.y + EYE, to.z), true)
+      bot.setControlState('forward', true); bot.setControlState('sprint', true); bot.setControlState('jump', true)
+      await ctx.sleep(50)
+    }
+  } finally { bot.clearControlStates() }
+  return !smokeNear(bot, bot.entity.position)
+}
+const EYE = 1.62
 
 /** 연기에서 벗어난다. 블록이 있으면 그 자리에서 올라서고, 없거나 run이면 가운데서 먼 쪽부터 트인 방향으로 뛰어나간다. */
 export async function escapeSmoke(ctx: Ctx, run = false) {

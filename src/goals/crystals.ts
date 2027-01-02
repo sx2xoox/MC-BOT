@@ -5,7 +5,7 @@ import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { setLuring, threats } from '../skills/combat.ts'
 import { leap } from '../skills/leap.ts'
-import { escapeSmoke, smokeNear, inSmoke } from '../skills/smoke.ts'
+import { burst, escapeSmoke, smokeNear, inSmoke } from '../skills/smoke.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { dig } from '../skills/blocks.ts'
 import { bestBow, count, equip, equipWeapon, fillerCount, hasShield } from '../skills/inventory.ts'
@@ -278,6 +278,7 @@ export async function sitOut(ctx: Ctx): Promise<boolean> {
       if (seen) { await volley(ctx, seen, bot.entity.position.clone()); continue }
     }
     if (diving(bot)) await shieldUp(ctx)
+    else if (t % 10 === 9 && !menaced(bot) && await burst(ctx)) return true
     await ctx.sleep(100)
   }
   return true
