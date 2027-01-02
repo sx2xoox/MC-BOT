@@ -40,6 +40,7 @@ export async function village(ctx: Ctx) {
       if (!went) { memory.ban(p, missed.has(String(p)) ? 600_000 : 15_000); missed.add(String(p)); continue } // 집을 돌아 들어가야 하는 것은 다른 쪽에서 한 번 더 가 본다
       if (at(bot, p)?.name === 'chest') { memory.ban(p, 600_000); memory.chests++; await attempt(loot(ctx, p)); continue }
       if (!(await attempt(dig(ctx, p)))) { memory.ban(p, 600_000); continue }
+      await ctx.sleep(300) // 떨어진 것이 보이기까지
       await pickup(ctx, 4, (n) => isBed(n) || n === 'hay_block', 2500)
     }
     log.event('village', { beds: bedCount(snapshot(bot)), hay: count(bot, 'hay_block'), before: start.items }, `마을에서 침대 ${bedCount(snapshot(bot))}개, 건초 ${count(bot, 'hay_block')}개, 철 ${count(bot, 'iron_ingot')}개 (${Math.round((Date.now() - since) / 1000)}초)`)
