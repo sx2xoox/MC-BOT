@@ -3,7 +3,7 @@ import { DIAMOND_ORES, DIAMOND_TIER, GOLD_ORES, IRON_ORES } from '../core/items.
 import { bestTool, ironCount, missingDiamond } from '../core/planner.ts'
 import { makeGoldBoots, wantsGold } from '../skills/boots.ts'
 import { craft, keepSparePickaxe, reclaimStations } from '../skills/craft.ts'
-import { diamondDepth, huntOre } from '../skills/gather.ts'
+import { diamondDepth, findBlocks, huntOre } from '../skills/gather.ts'
 import { count, equipBestGear, snapshot } from '../skills/inventory.ts'
 import { bunker } from '../skills/shelter.ts'
 
@@ -14,6 +14,8 @@ export async function getDiamonds(ctx: Ctx) {
   const ready = () => { const n = next(); return !n || count(bot, 'diamond') >= n.diamonds }
   while (next()) {
     if (ready()) {
+      // 금이 덜 모였어도 가까이 보이는 것까지만 캐고 간다
+      for (let i = 0; i < 4 && wantsGold(ctx) && findBlocks(ctx, GOLD_ORES, 24, (p) => !memory.dangerous(p)).length; i++) await attempt(huntOre(ctx, GOLD_ORES, () => !wantsGold(ctx), diamondDepth(bot)))
       await attempt(bunker(ctx))
       await craft(ctx, next().item)
       await makeGoldBoots(ctx)
