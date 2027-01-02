@@ -72,9 +72,12 @@ let gildedAt: number | null = null
 export const truced = () => gildedAt !== null && Date.now() - gildedAt > GRUDGE_MS
 /** 금을 걸친 채로 있는지 살핀다. 다시 접속했을 때 이미 신고 있었으면 화난 놈이 없는 것으로 본다 */
 let watched = false
+let bareSince: number | null = null
+const BARE_MS = 2000
 function watchGold(bot: Bot) {
-  if (!gilded(bot)) gildedAt = null
-  else gildedAt ??= watched ? Date.now() : 0
+  // 가방을 다시 받는 순간에는 신은 것도 잠깐 비어 보인다. 그때 휴전이 깨졌다고 치면 내가 먼저 때려 무리 전체가 덤빈다
+  if (gilded(bot)) { gildedAt ??= watched ? Date.now() : 0; bareSince = null }
+  else if (Date.now() - (bareSince ??= Date.now()) > BARE_MS || gildedAt === null) gildedAt = null
   watched = true
 }
 const peaceful = (e: Entity) => truced() && e.name === 'piglin' && !hitMe.has(e.id)
