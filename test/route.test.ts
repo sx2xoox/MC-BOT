@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Vec3 } from 'vec3'
-import { findRoute, type Cell } from '../src/skills/route.ts'
+import { findRoute, stepCost, type Cell } from '../src/skills/route.ts'
 
 const walk = async (cell: (p: Vec3) => Cell, goal: Vec3) => findRoute(cell, new Vec3(0, 50, 0), goal)
 
@@ -31,4 +31,10 @@ test('울타리는 디디지 않는다', async () => {
   const fence = (p: Vec3) => p.y === 49 && p.x >= 2 && p.x <= 6 && Math.abs(p.z) <= 2
   const steps = await walk((p) => (fence(p) ? 'fence' : p.y >= 50 ? 'open' : 'soft'), new Vec3(9, 50, 0))
   assert.ok(steps?.every(({ to }) => !fence(to.offset(0, -1, 0))))
+})
+
+test('자갈이 막고 있는 용암 밑으로는 길을 내지 않는다', () => {
+  const at = (top: Cell) => (p: Vec3): Cell => (p.x === 1 && p.z === 0 && p.y === 52 ? 'loose' : p.x === 1 && p.z === 0 && p.y === 53 ? top : 'soft')
+  assert.equal(stepCost(at('lava'), new Vec3(0, 50, 0), new Vec3(1, 0, 0), 0), Infinity)
+  assert.ok(stepCost(at('soft'), new Vec3(0, 50, 0), new Vec3(1, 0, 0), 0) < Infinity)
 })

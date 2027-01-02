@@ -27,6 +27,11 @@ export const center = (p: Vec3) => p.offset(0.5, 0.5, 0.5)
 
 export const exposed = (bot: Bot, p: Vec3) => FACES.some((f) => isAir(at(bot, p.plus(f))))
 export const touchesLava = (bot: Bot, p: Vec3) => FACES.some((f) => isLava(at(bot, p.plus(f))))
+/** p를 비우면 위의 자갈이 쏟아지고, 그 자갈이 막고 있던 용암까지 따라 내려오는가 */
+export function spillsLava(bot: Bot, p: Vec3): boolean {
+  for (let u = p.offset(0, 1, 0); falls(at(bot, u)?.name); u = u.offset(0, 1, 0)) if (touchesLava(bot, u)) return true
+  return false
+}
 export const touchesLiquid = (bot: Bot, p: Vec3) => FACES.some((f) => f.y >= 0 && isLiquid(at(bot, p.plus(f))))
 
 /** 발·머리 칸을 둘러싼 10칸 중 뚫려 있는 칸 */

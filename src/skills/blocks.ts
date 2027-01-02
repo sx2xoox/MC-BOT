@@ -7,7 +7,7 @@ import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { FILLER_BLOCKS } from '../core/items.ts'
 import { equip, equipToolFor, fillerCount, find } from './inventory.ts'
 import { cliffAhead, lavaAhead, goals, goTo, centerOn } from './move.ts'
-import { badDrop, FACES, at, center, feet, isAir, isLava, isLiquid, isSolid, openings, touchesLava, touchesLiquid } from './world.ts'
+import { badDrop, FACES, at, center, feet, isAir, isLava, isLiquid, isSolid, openings, spillsLava, touchesLava, touchesLiquid } from './world.ts'
 
 const REACH = 4.4
 export const inReach = (ctx: Ctx, p: Vec3) =>
@@ -42,7 +42,7 @@ export async function dig(ctx: Ctx, pos: Vec3) {
 /** 캐도 용암·물이 쏟아지지 않는가 */
 export const safeToOpen = (ctx: Ctx, p: Vec3) => {
   const b = at(ctx.bot, p)
-  return !!b && !isLiquid(b) && !touchesLava(ctx.bot, p) && (isAir(b) || !touchesLiquid(ctx.bot, p))
+  return !!b && !isLiquid(b) && !touchesLava(ctx.bot, p) && !spillsLava(ctx.bot, p) && (isAir(b) || !touchesLiquid(ctx.bot, p))
 }
 
 /** 누르면 열리는 블록. 여기에 대고는 다른 블록을 놓지 못한다 */

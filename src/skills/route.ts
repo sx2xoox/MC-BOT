@@ -9,10 +9,10 @@ import { fillerCount } from './inventory.ts'
 import { goNear } from './move.ts'
 import { hasPick, stockPicks } from './picks.ts'
 import { inRock, stepPlan, tunnelStep } from './tunnel.ts'
-import { dimensionOf, DIRS, FACES, HARMFUL, at, feet, isLiquid, isSolid, openings } from './world.ts'
+import { dimensionOf, DIRS, FACES, HARMFUL, at, falls, feet, isLiquid, isSolid, openings } from './world.ts'
 
 /** 길 계산에 쓰는 칸의 종류 */
-export type Cell = 'open' | 'soft' | 'wood' | 'fence' | 'hard' | 'lava' | 'harm' | 'unknown'
+export type Cell = 'open' | 'soft' | 'loose' | 'wood' | 'fence' | 'hard' | 'lava' | 'harm' | 'unknown'
 export interface Step { dir: Vec3; dy: -1 | 0 | 1; to: Vec3 }
 
 const DROP = 3 // 이보다 깊이 떨어지는 허공 위를 걷는 것은 위험하다
@@ -26,7 +26,9 @@ export function stepCost(cell: (p: Vec3) => Cell, from: Vec3, dir: Vec3, dy: -1 
     if (kind === 'lava' || kind === 'harm' || kind === 'hard' || kind === 'unknown') return Infinity
     // 용암과 맞닿은 칸을 열면 쏟아져 들어오고, 이미 열린 칸이라도 밀려서 빠질 수 있다
     if (FACES.some((f) => cell(c.plus(f)) === 'lava')) return Infinity
-    if (kind === 'soft' || kind === 'fence') cost += 0.6
+    // 쏟아질 블록이 막고 있던 용암은 그 블록을 따라 내려온다
+    for (let u = c.offset(0, 1, 0); cell(u) === 'loose'; u = u.offset(0, 1, 0)) if (FACES.some((f) => cell(u.plus(f)) === 'lava')) return Infinity
+    if (kind === 'soft' || kind === 'loose' || kind === 'fence') cost += 0.6
     if (kind === 'wood') cost += 6 // 도끼가 없으면 한 칸에 3초씩 걸린다
   }
   const ground = cell(floor)
@@ -127,7 +129,7 @@ export function classifier(ctx: Ctx): (p: Vec3) => Cell {
       const b = at(bot, p)
       kind = !b ? 'unknown' : b.name === 'lava' ? 'lava' : HARMFUL.has(b.name) || b.name === 'nether_portal' || isLiquid(b) ? 'harm'
         : b.boundingBox === 'empty' ? 'open' : !b.diggable || /obsidian|ancient_debris|spawner/.test(b.name) ? 'hard' : /_(stem|hyphae|log|wood|planks)$/.test(b.name) ? 'wood'
-        : /_(fence|wall|fence_gate)$/.test(b.name) ? 'fence' : 'soft' // 높이가 1.5칸이라 디디고 설 수 없다
+        : /_(fence|wall|fence_gate)$/.test(b.name) ? 'fence' : falls(b.name) ? 'loose' : 'soft' // 높이가 1.5칸이라 디디고 설 수 없다
       memo.set(key, kind)
     }
     return kind

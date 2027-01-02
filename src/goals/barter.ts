@@ -34,6 +34,8 @@ const IDLE_MS = 12_000
 /** 마지막 금괴의 답이 땅에 떨어질 때까지 */
 const SETTLE_MS = 2000
 const ORE = 'nether_gold_ore'
+/** 네더의 용암 바다는 y 31까지 찬다. 그보다 밑의 광석을 캐러 들어가면 터진 벽으로 바다가 쏟아진다 */
+const ABOVE_SEA = 34
 
 const gold = (ctx: Ctx) => count(ctx.bot, 'gold_ingot') + Math.floor(count(ctx.bot, 'gold_nugget') / 9)
 const baby = (e: Entity) => meta(e, 16) === true || meta(e, 17) === true
@@ -67,7 +69,7 @@ async function mineGold(ctx: Ctx, want: number) {
   const { bot, memory, log } = ctx
   await stockUp(ctx)
   const watchers = piglins(ctx, 40)
-  const ore = findBlocks(ctx, [ORE], ORE_RANGE, (p) => !memory.banned(p) && !touchesLava(bot, p) && !watchers.some((e) => e.position.distanceTo(p) < WITNESS), 64)[0]
+  const ore = findBlocks(ctx, [ORE], ORE_RANGE, (p) => p.y >= ABOVE_SEA && !memory.banned(p) && !touchesLava(bot, p) && !watchers.some((e) => e.position.distanceTo(p) < WITNESS), 64)[0]
   if (!ore) return travel(ctx, undefined, [ORE])
   const before = gold(ctx)
   if (!(await attempt(routeTo(ctx, besides(ctx, ore)))) || !(await mineVein(ctx, ore))) { memory.ban(ore, 10 * 60_000); return }

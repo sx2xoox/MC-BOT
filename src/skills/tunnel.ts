@@ -25,6 +25,8 @@ export async function tunnelStep(ctx: Ctx, dir: Vec3, dy: -1 | 0 | 1): Promise<b
   const { to, clear, floor } = stepPlan(from, dir, dy)
   for (const c of [...clear, floor]) if (!at(bot, c)) return false
   if (clear.some((c) => !isPassable(at(bot, c)) && !safeToOpen(ctx, c))) return false
+  // 길을 셈한 뒤에 흘러온 용암이 곁에 있으면, 이미 열린 칸이라도 들어서지 않는다
+  if (![from, from.offset(0, 1, 0)].some((c) => touchesLava(bot, c)) && clear.some((c) => touchesLava(bot, c))) return false
   if (clear.some((c) => isLiquid(at(bot, c)) || at(bot, c)!.name === 'nether_portal')) return false // 포탈을 스치면 다른 차원으로 넘어간다
   try {
     const ground = at(bot, floor)!
