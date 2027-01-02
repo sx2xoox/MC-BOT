@@ -13,6 +13,7 @@ import { goNear } from '../skills/move.ts'
 import { routeTo } from '../skills/route.ts'
 import { DIRS, at, isLava, touchesLava } from '../skills/world.ts'
 import { stockUp, travel } from './blazeRods.ts'
+import { stockPicks } from '../skills/picks.ts'
 
 /** 1.16.1에서 금괴 하나가 주는 진주의 기댓값 (423번에 20번, 4~8개) */
 const PEARLS_PER_INGOT = 0.284
@@ -71,6 +72,7 @@ export async function barter(ctx: Ctx) {
 async function mineGold(ctx: Ctx, want: number) {
   const { bot, memory, log } = ctx
   await stockUp(ctx)
+  await stockPicks(ctx) // 금을 찾아 오래 돌아다니면 나무부터 떨어진다. 숲에 있을 때 줄기를 캐 둔다
   const watchers = piglins(ctx, 40)
   const ore = findBlocks(ctx, [ORE], ORE_RANGE, (p) => p.y >= ABOVE_SEA && !memory.banned(p) && !touchesLava(bot, p) && !watchers.some((e) => e.position.distanceTo(p) < WITNESS), 64)[0]
   if (!ore) return travel(ctx, undefined, [ORE])
