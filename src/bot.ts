@@ -63,11 +63,15 @@ export function startSession(config: Config, log: RunLogger, memory: Memory, sta
     attachTracker(ctx, (why) => engine!.abort(why))
     attachChat(ctx, engine, stop)
     log.event('spawn', { version: bot.version, pos: bot.entity.position.floored() }, `접속 완료 (${bot.version}) @ ${bot.entity.position.floored()}`)
+    let lastSpot = ''
     const heartbeat = setInterval(() => {
       const water = findWater(ctx)
       if (water && bot.health > 0) memory.noteWater(water)
       const lava = findLavaPool(ctx)
       if (lava && bot.health > 0) memory.noteLava(lava)
+      const spot = String(bot.entity.position.floored())
+      if (process.env.DEBUG_BOT && spot === lastSpot) console.debug(`  · 30초째 제자리: ${ctx.waitingAt.split('\n').slice(2, 9).map((l) => l.trim().replace(/^at (async )?|file:.*\/src\/|[()]/g, '')).join(' ← ')}`)
+      lastSpot = spot
       const items = snapshot(bot).items
       const [now, have] = statusLines(ctx, engine!)
       log.event('status', { hp: bot.health, food: bot.food, pos: bot.entity.position.floored(), task: engine!.currentName, items }, `${now} | ${have}`)

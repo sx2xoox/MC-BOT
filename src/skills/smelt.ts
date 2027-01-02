@@ -2,10 +2,10 @@ import type { Furnace } from 'mineflayer'
 import type { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { isLog, isPlanks } from '../core/items.ts'
-import { stoneCount } from '../core/planner.ts'
+import { stoneCount, woodUnits } from '../core/planner.ts'
 import { deal, standUp, takeAll } from './clicks.ts'
 import { craft, craftOnce, openStation, reclaimStations, uninterrupted } from './craft.ts'
-import { count, snapshot } from './inventory.ts'
+import { count, equipBestGear, find, hasShield, snapshot } from './inventory.ts'
 import { at } from './world.ts'
 
 const MAX_FURNACES = 6
@@ -53,6 +53,17 @@ export function allot(amounts: number[], furnaces: number): { kind: number; amou
     share[slowest]++
   }
   return amounts.flatMap((n, kind) => Array.from({ length: share[kind] }, (_, i) => ({ kind, amount: Math.floor((n + i) / share[kind]) })).filter((j) => j.amount > 0))
+}
+
+/** 부서진 방패를 남은 철과 판자로 다시 만든다. 엔드에서는 철도 나무도 나지 않는다 */
+export async function remakeShield(ctx: Ctx): Promise<void> {
+  const { bot, memory } = ctx
+  if (hasShield(bot) || find(bot, 'shield') || memory.banned('shield') || woodUnits(snapshot(bot)) < 6) return
+  if (!count(bot, 'iron_ingot') && !(count(bot, 'raw_iron') && count(bot, 'furnace') && count(bot, 'coal'))) return
+  memory.ban('shield', 2 * 60_000)
+  await attempt((async () => { if (!count(bot, 'iron_ingot')) await smelt(ctx, 'raw_iron', 1); await craft(ctx, 'shield') })())
+  await equipBestGear(ctx)
+  await attempt(reclaimStations(ctx))
 }
 
 /** input 재료를 최대 limit개 굽는다. */

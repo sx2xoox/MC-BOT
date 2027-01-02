@@ -6,11 +6,11 @@ import { locate, type Ray } from '../core/stronghold.ts'
 import { COOKABLE, isLog } from '../core/items.ts'
 import { canBurnPlanks, coalCount, cookedCount } from '../core/planner.ts'
 import { craftOnce, reclaimStations } from '../skills/craft.ts'
-import { brushOff } from '../skills/combat.ts'
+import { brushOff, threats } from '../skills/combat.ts'
 import { collect, findBlocks } from '../skills/gather.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { findPrey, hunt } from '../skills/hunt.ts'
-import { plankFuel, smelt } from '../skills/smelt.ts'
+import { plankFuel, remakeShield, smelt } from '../skills/smelt.ts'
 import { dig, pickup } from '../skills/blocks.ts'
 import { hasPick, stockPicks, stockShovel } from '../skills/picks.ts'
 import { count, dropJunk, equip, equipToolFor, fillerCount, find, snapshot } from '../skills/inventory.ts'
@@ -40,6 +40,7 @@ export async function stronghold(ctx: Ctx) {
   await dropJunk(ctx)
   await stockPicks(ctx)
   if (bot.entity.onGround && !bot.entity.isInWater) await stockShovel(ctx)
+  if (!threats(bot).length && bot.entity.onGround && !bot.entity.isInWater) await remakeShield(ctx)
   await forage(ctx)
   // 드래곤에게 튕겨 떨어질 때 받아 줄 물이다. 엔드에는 물이 없으니 가는 길에 떠 간다
   if (count(bot, 'bucket') && !count(bot, 'water_bucket') && !memory.banned('refill') && findWater(ctx)) {
@@ -67,7 +68,7 @@ export async function stronghold(ctx: Ctx) {
 }
 
 /** 엔드에서는 먹을 것이 나지 않는다. 가는 길에 보이는 동물을 잡고, 모자라면 찾아다녀서라도 채워 굽는다 */
-const END_FOOD = 8, NEAR_FOOD = 6, LOW_FOOD = 4, PREY_RANGE = 24, NEARBY = 200
+const END_FOOD = 14, NEAR_FOOD = 10, LOW_FOOD = 6, PREY_RANGE = 24, NEARBY = 200
 const raw = (ctx: Ctx) => Object.keys(COOKABLE).filter((n) => count(ctx.bot, n) > 0)
 const meat = (ctx: Ctx) => cookedCount(snapshot(ctx.bot)) + count(ctx.bot, (n) => n in COOKABLE)
 async function forage(ctx: Ctx) {

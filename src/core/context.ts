@@ -160,7 +160,12 @@ export class Ctx {
     this.bot.clearControlStates()
   }
 
+  /** 디버그용: 마지막으로 기다리기 시작한 자리. 한곳에 오래 멈췄을 때 어느 함수인지 남긴다 */
+  waitingAt = ''
+  private trace() { if (process.env.DEBUG_BOT) this.waitingAt = new Error().stack ?? '' }
+
   async sleep(ms: number) {
+    this.trace()
     const end = Date.now() + ms
     while (true) {
       this.check()
@@ -175,6 +180,7 @@ export class Ctx {
    * 원래 작업이 정리될 때까지 잠깐 기다려, 유령 작업이 다음 태스크와 겹치지 않게 한다.
    */
   async guard<T>(op: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+    this.trace()
     let timer: NodeJS.Timeout | undefined
     let onAbort: (() => void) | undefined
     const interrupted = new Promise<never>((_, reject) => {
