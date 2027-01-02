@@ -244,6 +244,14 @@ function stance(post: Post, d: Entity): Vec3 | undefined {
   const short = headOf(d).dot(post.dir) + TOUCH - post.stand.offset(0.5, 0, 0.5).dot(post.dir)
   return short > 0.5 ? undefined : spotOf(post).plus(post.dir.scaled(Math.min(0.42, Math.max(0, short + 0.2))))
 }
+/** 몸통 상자는 한가운데에서 이만큼 뻗는다. 그 안의 칸에는 서버가 블록을 놓아 주지 않는다 */
+const BODY = 8
+/** 드래곤이 앞으로 나와 앉아 벽 자리까지 몸이 걸치면, 걸치지 않는 데까지 통째로 물린 자리 */
+export function clearOf(post: Post, body: Vec3): Post {
+  const column = post.stand.minus(post.dir), edge = body.dot(post.dir) + BODY
+  const near = Math.min(column.dot(post.dir), column.plus(new Vec3(1, 0, 1)).dot(post.dir))
+  return { stand: post.stand.plus(post.dir.scaled(Math.max(0, Math.min(3, Math.ceil(edge - near))))), dir: post.dir }
+}
 /** 벽 두 칸. 폭발을 이만큼이 막는다 */
 const wallOf = ({ stand, dir }: Post) => [1, 2].map((up) => stand.minus(dir).offset(0, up, 0))
 /** 기다리는 데서 자리까지 턱 없이 달려오는 길 */
@@ -264,7 +272,7 @@ async function strong(ctx: Ctx, p: Vec3) {
 }
 
 /** 자리 하나를 짓는다. 발밑이 벽보다 먼저 날아가면 떨어지므로 발밑 앞쪽까지 메운다. */
-async function raise(ctx: Ctx, post: Post) {
+async function raise(ctx: Ctx, post: Post, quick = false) {
   const { bot } = ctx
   const spot = spotOf(post)
   if (!feet(bot).equals(spot)) {
@@ -283,6 +291,7 @@ async function raise(ctx: Ctx, post: Post) {
   const front = post.stand.minus(post.dir)
   if (!isSolid(at(bot, front))) await placeFiller(ctx, front)
   for (const p of wallOf(post)) await strong(ctx, p)
+  if (quick) return
   for (const p of runway(post)) if (!isSolid(at(bot, p))) await attempt(placeFiller(ctx, p))
   await ramp(ctx, post)
 }
@@ -342,7 +351,8 @@ let rejoined = 0
 async function fight(ctx: Ctx, y: number) {
   const { bot, log } = ctx
   // 날아오를 때는 언제나 동쪽 길목으로 고개를 돌린다. 동쪽 자리라야 첫 발 뒤에도 머리가 침대 앞에 남는다
-  const post = postFor(EAST, y)
+  const home = postFor(EAST, y)
+  let post = home
   // 날아다니는 드래곤이 뱉은 불덩이는 30초 동안 1초에 6씩 깎는 연기를 깐다. 연기가 없는 자리에서 기다린다
   const smoky = (p: Vec3) => smokeNear(bot, p)
   let lastPhase = -1, lastSwing = 0, traced = 0, traced2 = 0, dealt = 0, flames = 0, full = false, weave = 1
@@ -404,8 +414,9 @@ async function fight(ctx: Ctx, y: number) {
     // 남은 수정이 있으면 침대로 깎아도 1분이면 도로 찬다. 침대를 아끼고 블록부터 모으러 간다
     const healing = sparing(bot, d)
     // 길을 이을 블록이 없으면 몇 번을 내려앉아도 들어가지 못한다
-    const broke = fillerCount(bot) < 8 && !(built(bot, post) && paved(bot, post))
+    const broke = fillerCount(bot) < 8 && !(built(bot, post) && paved(bot, home))
     if (((healing && fillerShort(ctx) > 0) || (broke && (sitting ? fillerCount(bot) < 3 && !built(bot, post) && phase === BREATH : phase !== LANDING))) && !ctx.memory.banned('scavenge') && !menaced(bot) && !smoky(bot.entity.position)) return
+    post = sitting && !built(bot, home) ? clearOf(home, d.position) : home
     if (!sitting) {
       if (inSmoke(bot)) { guard(false); await escapeSmoke(ctx, bot.health > RUN_HP); await ctx.sleep(50); continue }
       if (smoky(bot.entity.position)) { guard(false); await sitOut(ctx); await ctx.sleep(50); continue }
@@ -427,7 +438,7 @@ async function fight(ctx: Ctx, y: number) {
       }
       // 내려앉기 시작했어도 아직 높으면 쌓을 틈이 있다. 발판 없이 앉으면 그 기회는 통째로 날아간다
       if ((phase !== LANDING || d.position.y - y > 10) && !built(bot, post) && !smoky(post.stand)) { await attempt(raise(ctx, post)); await ctx.sleep(50); continue }
-      if ((phase !== LANDING || d.position.y - y > 10) && built(bot, post) && !paved(bot, post) && fillerCount(bot) && !ctx.memory.banned('pave') && !smoky(post.stand.plus(post.dir.scaled(5)))) { await attempt(pave(ctx, post)); await ctx.sleep(50); continue }
+      if ((phase !== LANDING || d.position.y - y > 10) && built(bot, post) && !paved(bot, home) && fillerCount(bot) && !ctx.memory.banned('pave') && !smoky(post.stand.plus(post.dir.scaled(5)))) { await attempt(pave(ctx, home)); await ctx.sleep(50); continue }
       if (!smoky(bot.entity.position) && (bot.food < 18 || (bot.food < 20 && bot.health < 16)) && pickFood(bot)) { await attempt(eat(ctx, 20)); continue }
       // 연기를 가로질러 피하면 더 다친다. 가까운 데부터, 가는 길도 맑은 데로 비킨다
       const here = bot.entity.position
@@ -441,7 +452,7 @@ async function fight(ctx: Ctx, y: number) {
     // 자리 없이 앉았으면 불길이 걷힌 몇 초에라도 세운다. 드래곤은 네 번 불을 뿜도록 앉아 있으므로 다음 틈에 쓴다
     if (hp > SWORD_FINISH && beds && phase !== BREATH && bot.health >= HARDY && !built(bot, post) && fillerCount(bot) >= 3 && !smoky(post.stand) && !ctx.memory.banned('sitRaise')) {
       guard(false)
-      if (!(await attempt(raise(ctx, post))) || !built(bot, post)) ctx.memory.ban('sitRaise', 1500)
+      if (!(await attempt(raise(ctx, post, true))) || !built(bot, post)) ctx.memory.ban('sitRaise', 1500)
       await ctx.sleep(50)
       continue
     }
@@ -477,7 +488,7 @@ async function fight(ctx: Ctx, y: number) {
     if (process.env.DEBUG_BOT && settled && phaseAt !== traced2) { traced2 = phaseAt; console.debug(`  · 칠 틈 ${phase}: 체력 ${Math.round(bot.health)} 침대 ${beds} 자리 ${built(bot, post)} 블록 ${[post.stand, ...wallOf(post)].map((p) => at(bot, p)?.name)} 줄 ${lined} 서기 ${!!stance(post, d)} 비낌 ${off.toFixed(2)} 불 ${flames} 정면 ${full} 회복중 ${healing}`) }
     if (!settled || healing || (bot.health <= 8 && !finish) || (!ready(bot, post) && bot.health < hardy) || !built(bot, post) || !stance(post, d) || off > ALIGNED || (!full && !last && !dash && hp > SIT_LIMIT)) {
       // 길이 끊겼으면 드래곤이 앉아 있는 동안에라도 잇는다. 길목은 머리에서 여섯 칸 떨어져 있다
-      if (phase !== ROAR && built(bot, post) && !paved(bot, post) && fillerCount(bot) && !ctx.memory.banned('pave') && ![3, 5].some((k) => smoky(post.stand.plus(post.dir.scaled(k))))) { await attempt(pave(ctx, post)); await ctx.sleep(50); continue }
+      if (phase !== ROAR && built(bot, post) && !paved(bot, home) && fillerCount(bot) && !ctx.memory.banned('pave') && ![3, 5].some((k) => smoky(post.stand.plus(post.dir.scaled(k))))) { await attempt(pave(ctx, home)); await ctx.sleep(50); continue }
       // 방패가 없으면 날아오르기 전에 길목 옆으로 비켜선다
       const aside = waitAt(post.dir, y, bot.entity.position.z < 0 ? -12 : 12)
       if (phase === BREATH && flames >= 4 && !hasShield(bot) && !smoky(aside)) { await near(aside); await bot.look(bot.entity.yaw, -1.2, true); await ctx.sleep(50); continue }
@@ -508,7 +519,7 @@ async function fight(ctx: Ctx, y: number) {
     if (bot.health > 8 || finish) setBracing(700)
     if (!ready(bot, post)) {
       if (!(await attempt(stepNear(ctx, post, d)))) { await ctx.sleep(50); continue }
-      if (!built(bot, post)) await attempt(raise(ctx, post))
+      if (!built(bot, post)) await attempt(raise(ctx, post, true))
     }
     const spent = dealt + SWORD_DAMAGE > SIT_LIMIT
     // 포효가 끝난 직후에 닿았으면 불길이 자리까지 퍼지기 전에 터뜨린다. 조금 데더라도 기회를 통째로 버리는 것보다 낫다
@@ -563,7 +574,7 @@ async function stepNear(ctx: Ctx, post: Post, d: Entity) {
 /** 침대를 놓고 터뜨리기를 되풀이한다. 첫 발에 드래곤이 날아오르기 시작하므로 쉬지 않고 이어야 한다. */
 async function burst(ctx: Ctx, { stand, dir }: Post) {
   const { bot, log } = ctx
-  const column = stand.minus(dir)
+  let column = stand.minus(dir)
   const yaw = Math.atan2(dir.x, dir.z)
   for (const up of [1, 2]) for (const back of [1, 2]) { const p = column.minus(dir.scaled(back)).offset(0, up, 0); if (!isPassable(at(bot, p))) await attempt(dig(ctx, p)) }
   for (let t = 0; t < 12 && !bot.entity.onGround; t++) await ctx.sleep(50)
@@ -577,6 +588,11 @@ async function burst(ctx: Ctx, { stand, dir }: Post) {
     const t0 = Date.now(), before = healthOf(d)
     // 흑요석이 아닌 벽은 한 발에 날아간다. 드래곤이 아직 앉아 있는 동안 도로 세우고 이어서 터뜨린다
     if (!isSolid(at(bot, column.offset(0, 1, 0)))) {
+      const back = clearOf({ stand, dir }, d.position)
+      if (!back.stand.equals(stand)) {
+        stand = back.stand; column = stand.minus(dir)
+        await attempt(stepTo(ctx, spotOf(back), 0.2))
+      }
       for (const k of [0, 1, 2]) { const p = column.offset(0, k, 0); if (!isSolid(at(bot, p))) await attempt(placeFiller(ctx, p)) }
       log.event('bed', { wall: true, ms: Date.now() - t0 }, `날아간 벽을 다시 세움 (${Date.now() - t0}ms)`)
     }
