@@ -190,7 +190,7 @@ function fuelReady(s: Snapshot): boolean {
 /** 수정 여덟 개에 하나씩, 빗나갈 몫 네 발 */
 export const ARROWS = 12
 const armed = (s: Snapshot) => has(s, 'bow') && (s.items.arrow ?? 0) >= ARROWS
-export const eyesReady = (s: Snapshot, m: PlanMemory) => m.eyesUsed || has(s, 'ender_eye') || (isStageDone('BLAZE_RODS', s, m) && isStageDone('PEARLS', s, m))
+export const eyesReady = (s: Snapshot, m: PlanMemory) => m.eyesUsed || has(s, 'ender_eye') || (has(s, 'ender_pearl') && has(s, 'blaze_powder')) || (isStageDone('BLAZE_RODS', s, m) && isStageDone('PEARLS', s, m))
 
 const obsidianReady = (s: Snapshot, m: PlanMemory) => (s.items.obsidian ?? 0) + (m.obsidianPlaced ?? 0) >= PORTAL_OBSIDIAN
 
