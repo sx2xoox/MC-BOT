@@ -5,7 +5,7 @@ import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { fillerShort, menaced, shootCrystal, shootable, sitOut } from './crystals.ts'
 import { cookRaw, rawCount } from './getFood.ts'
 import { isBed } from '../core/items.ts'
-import { dig, placeAt, placeFiller } from '../skills/blocks.ts'
+import { dig, inReach, placeAt, placeFiller } from '../skills/blocks.ts'
 import { reclaimStations } from '../skills/craft.ts'
 import { enraged, enragedAtMe, setBracing, setLuring, swingMs, threats } from '../skills/combat.ts'
 import { leap } from '../skills/leap.ts'
@@ -78,11 +78,13 @@ export async function dragon(ctx: Ctx) {
   if (inSmoke(bot)) { await escapeSmoke(ctx, bot.health > RUN_HP && Math.hypot(bot.entity.position.x, bot.entity.position.z) < WAIT_RADIUS + 6); return }
   if (await sitOut(ctx)) return
   await getDown(ctx, !shootable(ctx))
+  // 굽다가 연기에 끊겼으면 화로 속의 고기부터 꺼낸다
+  memory.stations = memory.stations.filter((st) => inReach(ctx, st.pos))
+  if (memory.stations.length) await attempt(reclaimStations(ctx))
   // 날고기로는 몇 번 다치면 동난다. 드래곤이 잘 오지 않는 섬 바깥에 있을 때 구워 둔다
   if (Math.hypot(bot.entity.position.x, bot.entity.position.z) > 70 && rawCount(ctx) >= 4 && count(bot, 'furnace') && !memory.banned('cook') && !threats(bot).length && !menaced(bot)) {
-    memory.ban('cook', 10 * 60_000)
     await attempt(cookRaw(ctx))
-    await attempt(reclaimStations(ctx))
+    memory.ban('cook', 10 * 60_000)
     return
   }
   const rim = fountain(ctx)

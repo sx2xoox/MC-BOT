@@ -70,7 +70,8 @@ export function createGoalRunner(): EngineHooks {
     nextTask(ctx): Task | null {
       const { memory, log, bot } = ctx
       const loose = memory.stations.some((s) => distance(bot, s.pos) < (isNight(bot) || dimensionOf(bot) === 'the_nether' ? 12 : 80))
-      if (loose) return { name: '작업대·화로 회수', run: reclaimStations }
+      // 엔드에서 화로를 주우러 나서면 연기 속으로 내려서거나 허공으로 떨어진다. 드래곤 단계가 손 닿는 것만 챙긴다
+      if (loose && dimensionOf(bot) !== 'the_end') return { name: '작업대·화로 회수', run: reclaimStations }
 
       const stage = currentStage(ctx)
       if (stage !== lastStage) {
