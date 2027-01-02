@@ -245,7 +245,8 @@ export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
     case 'BEDS': return !eyesReady(s, m) || count(s, isBed) >= (m.bedsReady ? BEDS_LEFT : BEDS)
     case 'BOW': return !eyesReady(s, m) || armed(s)
     case 'ENTER_NETHER': return s.dimension === 'the_nether'
-    case 'SALVAGE': return !m.salvage || (s.items.obsidian ?? 0) >= exitObsidian(s)
+    // 열 개를 캐는 데 1분 40초가 들고 가스트가 쏘면 끝이 없다. 거래로 가까운 데서 구하는 1.16에서는 들어온 포탈로 돌아간다
+    case 'SALVAGE': return !m.salvage || !!s.barter || (s.items.obsidian ?? 0) >= exitObsidian(s)
     case 'BLAZE_RODS': return rodCount(s) >= BLAZE_RODS - 0.5
     case 'PEARLS': return pearlCount(s) >= PEARLS
     case 'LEAVE_NETHER': return s.dimension !== 'the_nether'

@@ -6,11 +6,12 @@ import { travel } from './blazeRods.ts'
 import { usePortal } from './enterNether.ts'
 import { salvage } from './salvage.ts'
 import { findDen, inDen, slipAway } from '../skills/den.ts'
-import { count, fillerCount } from '../skills/inventory.ts'
+import { inReach } from '../skills/blocks.ts'
+import { count, equip, fillerCount, find } from '../skills/inventory.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { restock, routeTo } from '../skills/route.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
-import { at, DIRS, dimensionOf, feet, isSolid } from '../skills/world.ts'
+import { at, DIRS, dimensionOf, feet, isAir, isSolid } from '../skills/world.ts'
 import { offPerch } from '../skills/leap.ts'
 import { leavePortal, stepTo } from '../skills/move.ts'
 
@@ -41,6 +42,20 @@ export async function leaveNether(ctx: Ctx) {
   await offPerch(ctx)
 }
 
+async function relight(ctx: Ctx, lit: () => boolean) {
+  const { bot } = ctx
+  const sill = findBlocks(ctx, ['obsidian'], 24, (p) => [1, 2, 3].every((k) => isAir(at(bot, p.offset(0, k, 0)))) && at(bot, p.offset(0, 4, 0))?.name === 'obsidian', 40)[0]
+  const flint = find(bot, 'flint_and_steel')
+  if (!sill || !flint) return
+  if (!inReach(ctx, sill)) await attempt(routeTo(ctx, sill.offset(0, 1, 0), undefined, 2))
+  await equip(ctx, flint)
+  await bot.lookAt(sill.offset(0.5, 1, 0.5), true)
+  await ctx.sleep(150)
+  await ctx.guard(bot.activateBlock(at(bot, sill)!, new Vec3(0, 1, 0)), 3000, '포탈 점화')
+  for (let t = 0; t < 20 && !lit(); t++) await ctx.sleep(100)
+  ctx.log.event('portal', { pos: sill, lit: lit() }, lit() ? '꺼진 포탈에 다시 불을 붙임' : '꺼진 포탈에 불이 붙지 않음')
+}
+
 /** 흑요석이 없으면 들어온 포탈로 돌아가 나간다 */
 async function goBack(ctx: Ctx, entry: Vec3) {
   const { bot, memory, log } = ctx
@@ -50,6 +65,8 @@ async function goBack(ctx: Ctx, entry: Vec3) {
   if (flat() > 40) { log.event('portal', { pos: entry }, `들어온 포탈로 돌아감 @ ${entry} (${Math.round(flat())}칸)`); return travel(ctx, new Vec3(entry.x, 117, entry.z)) }
   const portal = () => findBlocks(ctx, ['nether_portal'], 48, (p) => isSolid(at(bot, p.offset(0, -1, 0))), 32)[0]
   // 포탈 옆 칸까지만 길을 내고, 마지막 한 칸은 걸어 들어간다
+  // 가스트의 불덩이에 꺼졌으면 틀 안쪽 바닥에 다시 불을 붙인다
+  if (!portal() && flat() < 16) await attempt(relight(ctx, () => !!portal()))
   const door = portal()
   if (!door) { await tunnelTo(ctx, entry, 3, { maxSteps: 120 }); if (!portal()) { memory.entry = null; throw new SkillFailed('들어온 포탈이 보이지 않음') } return }
   const side = DIRS.map((d) => door.plus(d)).filter((p) => at(bot, p)?.name !== 'nether_portal' && at(bot, p)?.name !== 'obsidian')
