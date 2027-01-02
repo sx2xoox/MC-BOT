@@ -71,6 +71,33 @@ async function getDown(ctx: Ctx, column: boolean) {
   }
 }
 
+/** 구덩이 속이면 딛고 나갈 높이. 네 쪽 모두 두 칸 넘게 높아야 구덩이다 */
+function pitTop(bot: Bot): number | undefined {
+  const f = feet(bot)
+  const tops = DIRS.map((v) => {
+    let top = f.y
+    for (const n of [1, 2, 3, 4]) for (let k = 12; k >= 0; k--) if (isSolid(at(bot, f.plus(v.scaled(n)).offset(0, k, 0)))) { top = Math.max(top, f.y + k + 1); break }
+    return top
+  })
+  const low = Math.min(...tops)
+  return low - f.y >= 2 ? low : undefined
+}
+/** 블록을 캐다 판 구덩이에서 나온다. 드래곤은 봇이 보이지 않으면 쏘지도 내려앉지도 않고 몇 분이고 맴돈다 */
+async function climbOut(ctx: Ctx): Promise<boolean> {
+  const { bot } = ctx
+  const top = pitTop(bot)
+  if (top === undefined || ctx.memory.banned('pit')) return false
+  const from = feet(bot)
+  ctx.log.event('pit', { pos: from, top }, `구덩이에서 나옴 (${top - from.y}칸)`)
+  await attempt((async () => { await centerOn(ctx, from); await pillar(ctx, top) })())
+  if (feet(bot).y < top - 1) {
+    const r = Math.hypot(from.x, from.z) || 1
+    await attempt(tunnelTo(ctx, from.offset(Math.round(from.x / r * 12), 10, Math.round(from.z / r * 12)), 2, { maxSteps: 16 }))
+  }
+  if (feet(bot).y <= from.y) ctx.memory.ban('pit', 20_000)
+  return true
+}
+
 const MIN_FILLER = 24
 export async function dragon(ctx: Ctx) {
   const { bot, memory } = ctx
@@ -87,6 +114,7 @@ export async function dragon(ctx: Ctx) {
     memory.ban('cook', 10 * 60_000)
     return
   }
+  if (!menaced(bot) && await climbOut(ctx)) return
   const rim = fountain(ctx)
   // 드래곤이 내려앉은 동안은 드래곤이 먼저다. 그 밖에는 수정부터 없앤다
   const d = dragonOf(ctx)
@@ -333,6 +361,7 @@ async function fight(ctx: Ctx, y: number) {
       if (phase === STRAFE) {
         // 불덩이는 쏘는 순간 봇이 있던 데로 날아온다. 멈춰 있지만 않으면 맞지 않는다
         guard(false)
+        if (!ctx.memory.banned('pit') && pitTop(bot) !== undefined) return
         const to = waitAt(post.dir, y, weave * 16)
         if (isEnclosed(bot)) { await attempt(goTo(ctx, new goals.GoalNearXZ(to.x, to.z, 2), 5000)); continue } // 다쳐서 숨은 벽 안에 그대로 갇혀 있다
         if (flat(bot, to) < 3 || smoky(to) || await runStraight(ctx, to, 600, 2) < 1) weave = -weave

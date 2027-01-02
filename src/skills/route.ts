@@ -9,7 +9,7 @@ import { fillerCount } from './inventory.ts'
 import { goNear } from './move.ts'
 import { hasPick, stockPicks } from './picks.ts'
 import { inRock, stepPlan, tunnelStep } from './tunnel.ts'
-import { DIRS, FACES, HARMFUL, at, feet, isLiquid, isSolid, openings } from './world.ts'
+import { dimensionOf, DIRS, FACES, HARMFUL, at, feet, isLiquid, isSolid, openings } from './world.ts'
 
 /** 길 계산에 쓰는 칸의 종류 */
 export type Cell = 'open' | 'soft' | 'wood' | 'fence' | 'hard' | 'lava' | 'harm' | 'unknown'
@@ -202,8 +202,10 @@ const SURFACE = [...FILLER_BLOCKS, 'warped_nylium', 'crimson_nylium']
 export async function scavenge(ctx: Ctx, want: number, stop: () => boolean = () => false): Promise<boolean> {
   const { bot, memory } = ctx
   const before = fillerCount(bot), end = Date.now() + 90_000
+  // 엔드의 섬에서는 얕게 걷어 낸다. 가까운 것부터 캐 내려가면 제가 판 구덩이에 갇힌다
+  const floor = feet(bot).y - (dimensionOf(bot) === 'the_end' ? 2 : 12)
   // 캔 것이 밑으로 떨어져 버리지 않게 바로 밑이 막힌 것만 캔다
-  const usable = (p: Vec3) => !memory.banned(p) && p.y >= feet(bot).y - 12 && isSolid(at(bot, p.offset(0, -1, 0))) && !isSolid(at(bot, p.offset(0, 1, 0))) && safeToOpen(ctx, p)
+  const usable = (p: Vec3) => !memory.banned(p) && p.y >= Math.max(floor, feet(bot).y - 12) && isSolid(at(bot, p.offset(0, -1, 0))) && !isSolid(at(bot, p.offset(0, 1, 0))) && safeToOpen(ctx, p)
   for (let fails = 0; fillerCount(bot) < want && fails < 6 && Date.now() < end && !stop();) {
     const under = feet(bot).offset(0, -1, 0)
     const p = findBlocks(ctx, SURFACE, 32, (q) => !q.equals(under) && usable(q), 1500)[0]
