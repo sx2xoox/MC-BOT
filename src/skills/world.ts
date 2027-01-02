@@ -81,10 +81,12 @@ function columnOpen(_bot: Bot, p: Vec3, passes: (p: Vec3) => boolean): boolean {
   return true
 }
 
-/** 버전에 따라 'minecraft:the_nether'처럼 오기도 한다 */
+/** 피글린이 제 것으로 여기는 블록. 보루 벽에는 금 박힌 흑암이 섞여 있다 */
+export const GUARDED = ['nether_gold_ore', 'gilded_blackstone', 'gold_block', 'chest', 'trapped_chest', 'ender_chest', 'barrel']
 /** 캐면 열여섯 칸 안의 피글린이 벽 너머에서도, 금을 걸쳤어도 덤비는 블록인가. 지나가다 하나 캔 것으로 두 번 맞아 체력 13을 잃었다 */
-export const provokes = (bot: Bot, p: Vec3) => at(bot, p)?.name === 'nether_gold_ore' && piglinWithin(bot, 18)
+export const provokes = (bot: Bot, p: Vec3) => GUARDED.includes(at(bot, p)?.name ?? '') && piglinWithin(bot, 18)
 export const piglinWithin = (bot: Bot, range: number) => Object.values(bot.entities).some((e) => e.name === 'piglin' && e.isValid && e.position.distanceTo(bot.entity.position) < range)
+/** 버전에 따라 'minecraft:the_nether'처럼 오기도 한다 */
 export const dimensionOf = (bot: Bot) => String(bot.game?.dimension ?? 'overworld').replace('minecraft:', '')
 const inOverworld = (bot: Bot) => dimensionOf(bot) === 'overworld'
 
