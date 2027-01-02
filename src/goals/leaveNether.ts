@@ -6,7 +6,7 @@ import { travel } from './blazeRods.ts'
 import { usePortal } from './enterNether.ts'
 import { salvage } from './salvage.ts'
 import { findDen, inDen, slipAway } from '../skills/den.ts'
-import { inReach } from '../skills/blocks.ts'
+import { inReach, resyncInventory } from '../skills/blocks.ts'
 import { count, equip, fillerCount, find } from '../skills/inventory.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { restock, routeTo } from '../skills/route.ts'
@@ -26,6 +26,13 @@ export async function leaveNether(ctx: Ctx) {
   memory.den = null
   if (den && (inDen(bot, den) || spawner)) await slipAway(ctx, den)
   const p = bot.entity.position
+  // 흑요석이 빠듯한데 가방이 서버와 어긋나 하나 모자라면, 틀을 아홉 칸까지 짓고 나가지도 돌아가지도 못한다
+  const have = () => count(bot, 'obsidian') + memory.obsidianPlaced
+  if (have() >= PORTAL_OBSIDIAN && have() < PORTAL_OBSIDIAN + 2 && !memory.banned('resync')) { memory.ban('resync', 30_000); await resyncInventory(bot) }
+  if (memory.portal && have() < PORTAL_OBSIDIAN && !findBlocks(ctx, ['nether_portal'], 8, undefined, 1).length) {
+    ctx.log.event('portal', { have: have() }, `흑요석이 ${PORTAL_OBSIDIAN - have()}개 모자라 짓던 포탈을 두고 감`)
+    memory.portal = null; memory.obsidianPlaced = 0
+  }
   if (count(bot, 'obsidian') < PORTAL_OBSIDIAN) memory.entry ??= findBlocks(ctx, ['nether_portal'], 64, undefined, 1)[0] ?? null // 다시 접속해 잊었어도 보이면 그리로 간다
   if (!memory.portal && count(bot, 'obsidian') < PORTAL_OBSIDIAN && memory.entry) return goBack(ctx, memory.entry)
   const to = exitPoint(p.x, p.z)

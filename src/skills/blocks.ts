@@ -59,7 +59,7 @@ const REFUSALS = 3
 let refused = 0
 
 /** 가방이 서버와 어긋나 없는 블록을 놓으려 들 때, 틀린 상태 번호로 빈 곳을 눌러 전체를 다시 받는다 */
-async function resyncInventory(bot: Bot) {
+export async function resyncInventory(bot: Bot) {
   if (bot.currentWindow) return
   const fresh = new Promise<void>((done) => { bot._client.once('window_items', () => done()); setTimeout(done, 500) })
   const list = () => bot.inventory.slots.map((i) => (i ? `${i.name}x${i.count}` : '-'))
