@@ -180,7 +180,11 @@ export function liquidRefuge(bot: Bot, liquid: 'lava' | 'water'): { shore: Vec3;
 export const drowning: Interrupt = {
   name: '익사 회피',
   priority: 95,
-  should: ({ bot, memory }) => Date.now() > memory.divingUntil && (bot.oxygenLevel ?? 20) <= 15 && isLiquid(at(bot, bot.entity.position.offset(0, 1.62, 0).floored())),
+  // 머리 위가 막혔으면 뚫는 데 몇 초가 들므로 숨이 줄기 시작하자마자 나선다
+  should: ({ bot, memory }) => {
+    const eye = bot.entity.position.offset(0, 1.62, 0).floored()
+    return Date.now() > memory.divingUntil && (bot.oxygenLevel ?? 20) <= (isSolid(at(bot, eye.offset(0, 1, 0))) ? 18 : 15) && isLiquid(at(bot, eye))
+  },
   async run(ctx) {
     const { bot } = ctx
     const end = Date.now() + 15_000
@@ -196,7 +200,9 @@ export const drowning: Interrupt = {
           if (aside) await bot.lookAt(new Vec3(next.x + 0.5, bot.entity.position.y + 1.62, next.z + 0.5), true)
           bot.setControlState('forward', aside)
         } else if (isSolid(at(bot, above))) {
-          // 머리 위가 막혔으면 뚫거나 옆으로 빠진다
+          // 머리 위가 막혔으면 뚫거나 옆으로 빠진다. 떠 있으면 다섯 배 느리게 캐지므로 바닥에 발을 붙인다
+          bot.clearControlStates()
+          for (let t = 0; t < 20 && !bot.entity.onGround && isSolid(at(bot, feet(bot).offset(0, -1, 0))); t++) await ctx.sleep(50)
           await attempt(dig(ctx, above))
           await bot.look(bot.entity.yaw + 0.8, 0, true)
           bot.setControlState('forward', true)
