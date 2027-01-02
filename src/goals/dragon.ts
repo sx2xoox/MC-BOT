@@ -313,7 +313,8 @@ async function fight(ctx: Ctx, y: number) {
         await ctx.sleep(50)
         continue
       }
-      if (phase !== LANDING && !built(bot, post) && !smoky(post.stand)) { await attempt(raise(ctx, post)); await ctx.sleep(50); continue }
+      // 내려앉기 시작했어도 아직 높으면 쌓을 틈이 있다. 발판 없이 앉으면 그 기회는 통째로 날아간다
+      if ((phase !== LANDING || d.position.y - y > 10) && !built(bot, post) && !smoky(post.stand)) { await attempt(raise(ctx, post)); await ctx.sleep(50); continue }
       if (!smoky(bot.entity.position) && (bot.food < 18 || (bot.food < 20 && bot.health < 16)) && pickFood(bot)) { await attempt(eat(ctx, 20)); continue }
       // 연기를 가로질러 피하면 더 다친다. 가까운 데부터, 가는 길도 맑은 데로 비킨다
       const here = bot.entity.position
