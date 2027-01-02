@@ -71,6 +71,6 @@ export const night: Interrupt = {
       if (hid && exposures.length >= 2) await sinkDown(ctx, 5, undefined, 3)
       return
     }
-    await waitInside(ctx, () => !isNight(bot) || canKeepDigging(ctx))
+    await waitInside(ctx, () => !isNight(bot) || canKeepDigging(ctx) || (bot.health >= 18 && trekking(ctx))) // 몸이 나으면 아침을 기다리지 않고 나선다
   },
 }
