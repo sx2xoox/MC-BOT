@@ -1,7 +1,7 @@
 import type { Vec3 } from 'vec3'
 import { attempt, type Ctx } from '../core/context.ts'
 import { isLog } from '../core/items.ts'
-import { beforeNether, bestTool, logCount, NETHER_WOOD, START_LOGS, woodNeeded, woodUnits } from '../core/planner.ts'
+import { beforeNether, bestTool, coalCount, logCount, NETHER_WOOD, START_LOGS, woodNeeded, woodUnits } from '../core/planner.ts'
 import { pickFood } from '../skills/eat.ts'
 import { collect, findBlocks } from '../skills/gather.ts'
 import { findPrey, hunt } from '../skills/hunt.ts'
@@ -21,7 +21,7 @@ export async function getWood(ctx: Ctx, atLeast = 0) {
   const s = snapshot(bot)
   const target = logCount(s) + Math.max(1, bestTool(s, 'pickaxe') < 0
     ? START_LOGS + 2 - Math.floor(woodUnits(s) / 4)
-    : Math.ceil((need - woodUnits(s)) / 4) + 2)
+    : Math.ceil((need - woodUnits(s)) / 4) + (s.route === 'speedrun' && !coalCount(s) ? FUEL_LOGS : 2))
   const logs = Object.keys(bot.registry.blocksByName).filter(isLog)
   // 절벽 위 나무는 가까워 보여도 길이 없다. 오르막은 더 멀리 치고, 걸어 오를 수 없게 가파르면 고르지 않는다
   const side = (p: Vec3) => Math.hypot(p.x - bot.entity.position.x, p.z - bot.entity.position.z)
@@ -44,6 +44,8 @@ export async function getWood(ctx: Ctx, atLeast = 0) {
     await explore(ctx)
   }
 }
+/** 석탄이 아직 없으면 첫 철을 구울 몫까지 벤다. 나무 몇 그루가 10초면 되는데 석탄을 찾다가 2분을 쓴다 */
+const FUEL_LOGS = 6
 const HUNGRY = 10, MAX_FAILS = 3, MAX_BARREN = 3, BARE_WOOD = 20
 
 /** 위로 원목·잎·빈칸만 있는 진짜 나무인가. 폐광 기둥도 원목이라 맨손으로 동굴에 들어가게 된다. */
