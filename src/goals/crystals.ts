@@ -7,7 +7,7 @@ import { setLuring, threats } from '../skills/combat.ts'
 import { leap } from '../skills/leap.ts'
 import { burst, escapeSmoke, smokeNear, inSmoke } from '../skills/smoke.ts'
 import { eat, pickFood } from '../skills/eat.ts'
-import { dig } from '../skills/blocks.ts'
+import { dig, placeFiller } from '../skills/blocks.ts'
 import { bestBow, count, equip, equipWeapon, fillerCount, hasShield } from '../skills/inventory.ts'
 import { goals, goTo } from '../skills/move.ts'
 import { pillar } from './pearls.ts'
@@ -180,16 +180,12 @@ const canShoot = (bot: Bot) => count(bot, 'bow') > 0 && count(bot, 'arrow') > 0
 /** 탑 옆 기둥에 설 발 높이. 여기서는 수정을 받친 기반암과 탑이 폭발을 가려 준다 */
 const perchY = (c: Vec3) => Math.floor(c.y) - 3
 /** 섬 땅바닥 높이는 60 안팎이다 */
-/** 수정이 한둘 남고 침대가 넉넉하면 오르지 않는다. 가운데 내려앉은 드래곤에게는 먼 탑의 수정이 닿지 않고, 마흔 칸을 오르내리는 데 1분 반이 든다 */
-const FEW = 2, PLENTY = 4
-export const fewLeft = (bot: Bot) => crystalsLeft(bot) <= FEW && count(bot, (n) => n.endsWith('_bed')) >= PLENTY
-const climbable = (ctx: Ctx, e: Entity) => !fewLeft(ctx.bot) && !ctx.memory.banned(`cage${key(e)}`) && fillerCount(ctx.bot) >= perchY(e.position) - 58
+const climbable = (ctx: Ctx, e: Entity) => !ctx.memory.banned(`cage${key(e)}`) && fillerCount(ctx.bot) >= perchY(e.position) - 58
 /**
  * 블록이 모자라 오르지 못하는 수정까지 다 없애려면 몇 개가 더 있어야 하는가. 하나라도 남으면 드래곤이 침대로 깎은 체력을 도로 채운다.
  * 가장 높은 탑 둘에는 마흔 개쯤씩 든다.
  */
 export function fillerShort(ctx: Ctx): number {
-  if (fewLeft(ctx.bot)) return 0
   const have = fillerCount(ctx.bot)
   const needs = Object.values(ctx.bot.entities).filter((e) => e.name === 'end_crystal' && e.isValid && !ctx.memory.banned(`cage${key(e)}`)).map((e) => perchY(e.position) - 58)
   return needs.some((n) => n > have) ? Math.min(...needs.filter((n) => n > have)) + 4 : 0
@@ -234,7 +230,9 @@ async function climb(ctx: Ctx, crystal: Entity) {
   const climbing = feet(bot).x === base.x && feet(bot).z === base.z
   const y = groundY(bot, base.x, base.z) ?? groundY(bot, base.x + side.x, base.z + side.z)
   if (y === undefined) throw new SkillFailed('탑 옆에 설 데가 없음')
-  const top = perchY(c)
+  // 가장 굵은 탑은 여섯 칸 떨어져 서게 되어 팔이 닿지 않는다. 두 칸 더 올라 가림벽을 세우고 그 뒤에 붙어 친다
+  const wide = Math.max(Math.abs(base.x - c.floored().x), Math.abs(base.z - c.floored().z)) > 5
+  const top = perchY(c) + (wide ? 2 : 0)
   if (fillerCount(bot) < top - (climbing ? feet(bot).y : y) + 2) throw new SkillFailed('기둥을 쌓을 블록이 모자람')
   if (!climbing) {
     if (bot.food < 18 && pickFood(bot)) await attempt(eat(ctx, 20)) // 오르다 배고파 멈추지 않게
@@ -247,6 +245,13 @@ async function climb(ctx: Ctx, crystal: Entity) {
   setLuring(60_000)
   await pillar(ctx, top)
   if (feet(bot).y < top) throw new SkillFailed('기둥을 다 쌓지 못함')
+  if (wide) {
+    for (const up of [0, 1]) await placeFiller(ctx, new Vec3(base.x, top + up, base.z).minus(side))
+    await bot.look(Math.atan2(side.x, side.z), 0, true)
+    bot.setControlState('sneak', true)
+    bot.setControlState('forward', true)
+    try { await ctx.sleep(500) } finally { bot.clearControlStates() }
+  }
   await equipWeapon(ctx)
   for (let n = 0; n < 4 && crystal.isValid; n++) {
     await bot.lookAt(c.offset(0, 0.5, 0), true)

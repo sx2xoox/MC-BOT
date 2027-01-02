@@ -3,7 +3,7 @@ import { meta } from '../core/compat.ts'
 import type { Entity } from 'prismarine-entity'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { crystalsLeft, fewLeft, fillerShort, menaced, shootCrystal, shootable, shotHere, sitOut } from './crystals.ts'
+import { crystalsLeft, fillerShort, menaced, shootCrystal, shootable, shotHere, sitOut } from './crystals.ts'
 import { cookRaw, rawCount } from './getFood.ts'
 import { isBed } from '../core/items.ts'
 import { dig, inReach, placeAt, placeFiller } from '../skills/blocks.ts'
@@ -156,7 +156,7 @@ export async function dragon(ctx: Ctx) {
 }
 
 /** 남은 수정이 도로 채울 테니 침대를 아낄 때인가. 한 번 앉은 동안 세 개까지 터뜨릴 수 있으니 그것으로 끝나면 쓴다 */
-const sparing = (bot: Bot, d: Entity) => crystalsLeft(bot) > 0 && !fewLeft(bot) && healthOf(d) > Math.min(count(bot, isBed), 3) * 40
+const sparing = (bot: Bot, d: Entity) => crystalsLeft(bot) > 0 && healthOf(d) > Math.min(count(bot, isBed), 3) * 40
 
 /** 섬 가운데로 간다. 트였으면 곧장 달리고, 흑요석 발판이 땅속에 묻혔으면 계단으로 뚫고 올라가며, 허공이면 다리를 놓는다. */
 async function approach(ctx: Ctx) {
