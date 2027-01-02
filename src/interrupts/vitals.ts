@@ -71,6 +71,7 @@ export const threat: Interrupt = {
   // 드래곤이 덮쳐 오는 동안은 엔더맨보다 그쪽으로 방패를 드는 것이 먼저다
   should: ({ bot, memory }) => { const list = threats(bot); return list.length > 0 && !menaced(bot) && !smokeNear(bot, bot.entity.position) && !holding(bot, memory.den, list) },
   async run(ctx) {
+    if (process.env.DEBUG_BOT) console.debug(`  · 적: ${threats(ctx.bot).slice(0, 4).map((e) => `${e.name}(${e.position.distanceTo(ctx.bot.entity.position).toFixed(0)})`).join(' ')}`)
     // 진주를 모으는 중이면 화난 엔더맨은 피할 것이 아니라 잡을 것이다. 단계로 돌아가 그 자리에 발판을 쌓게 한다
     if (threats(ctx.bot).every((e) => e.name === 'enderman' && e.position.distanceTo(ctx.bot.entity.position) > 8) && canPerch(ctx)) { setLuring(5000); return }
     if (dimensionOf(ctx.bot) === 'the_end' && threats(ctx.bot).every((e) => e.name === 'enderman')) {

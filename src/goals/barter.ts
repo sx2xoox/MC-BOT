@@ -75,7 +75,10 @@ async function mineGold(ctx: Ctx, want: number) {
   const ore = findBlocks(ctx, [ORE], ORE_RANGE, (p) => p.y >= ABOVE_SEA && !memory.banned(p) && !touchesLava(bot, p) && !watchers.some((e) => e.position.distanceTo(p) < WITNESS), 64)[0]
   if (!ore) return travel(ctx, undefined, [ORE])
   const before = gold(ctx)
-  if (!(await attempt(routeTo(ctx, besides(ctx, ore)))) || !(await mineVein(ctx, ore))) { memory.ban(ore, 10 * 60_000); return }
+  const reached = await attempt(routeTo(ctx, besides(ctx, ore)))
+  // 금을 캐면 열여섯 칸 안의 피글린은 벽 너머에서도, 금 부츠를 신었어도 덤빈다. 가는 사이 다가왔으면 다른 광석부터 캔다
+  if (reached && piglins(ctx, 17).length) { memory.ban(ore, 45_000); return }
+  if (!reached || !(await mineVein(ctx, ore))) { memory.ban(ore, 10 * 60_000); return }
   log.event('gold', { have: gold(ctx), want }, `금 ${before} → ${gold(ctx)}/${want}`)
 }
 /** 광석 곁에서 그나마 안전하게 설 칸 */

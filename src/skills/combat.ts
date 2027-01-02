@@ -42,18 +42,25 @@ export const enraged = (e: Entity) => e.name === 'enderman' && meta(e, 17) === t
  * 쳐다봐서 화난 놈은 서버가 따로 표시해 주고, 나머지는 내가 때렸거나 나를 때린 놈만 친다.
  */
 export const enragedAtMe = (e: Entity) => enraged(e) && (!tellsAssailant || meta(e, 18) === true || attacked.has(e.id) || hitMe.has(e.id))
-const hitMe = new Set<number>()
+/** 나를 때린 놈과 그것을 기억할 시각. 피글린은 30초쯤이면 잊는다 */
+const hitAt = new Map<number, number>()
+const FORGET_MS = 35_000
+const blame = (id: number, name?: string) => hitAt.set(id, name === 'piglin' ? Date.now() + FORGET_MS : Infinity)
+const hitMe = { has: (id: number) => (hitAt.get(id) ?? 0) > Date.now() }
 /** 누가 때렸는지 알려 주는 버전인가(1.19.4부터). 아니면 화난 놈은 다 나에게 화난 것으로 본다 */
 let tellsAssailant = false
 /** 누가 나를 때렸는지 적어 둔다 */
 export function attachAssailants(bot: Bot): () => void {
-  const note = (p: { entityId: number; sourceCauseId: number }) => { if (p.entityId === bot.entity?.id && p.sourceCauseId > 0) hitMe.add(p.sourceCauseId - 1) }
+  const note = (p: { entityId: number; sourceCauseId: number }) => { if (p.entityId === bot.entity?.id && p.sourceCauseId > 0) blame(p.sourceCauseId - 1, bot.entities[p.sourceCauseId - 1]?.name) }
   tellsAssailant = bot.registry.version['>=']('1.19.4')
   bot._client.on('damage_event', note)
   // 옛 서버는 누가 때렸는지 알려 주지 않는다. 맞은 순간 곁에 붙어 있던 놈으로 친다
   const guess = (e: Entity) => {
     if (tellsAssailant || e !== bot.entity) return
-    for (const m of Object.values(bot.entities)) if (GRUDGING.test(m.name ?? '') && m.position.distanceTo(bot.entity.position) < 3.5) hitMe.add(m.id)
+    const near = Object.values(bot.entities).filter((m) => m !== bot.entity && m.position.distanceTo(bot.entity.position) < 3.5)
+    // 금을 걸치고 피글린 틈에 서 있다 호글린에게 받히거나 불에 데었을 때 피글린을 탓해 치면 무리 전체가 적이 된다
+    const other = near.some((m) => (m.name ?? '') in HOSTILE && m.name !== 'piglin') || ((Number(meta(bot.entity, 0)) || 0) & 1) === 1 || !bot.entity.onGround
+    for (const m of near) if (GRUDGING.test(m.name ?? '') && !(m.name === 'piglin' && gilded(bot) && other)) blame(m.id, m.name)
   }
   bot.on('entityHurt', guess)
   return () => { bot.removeListener('entityHurt', guess); bot._client.removeListener('damage_event', note) }
