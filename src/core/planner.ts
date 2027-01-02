@@ -228,6 +228,8 @@ export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
     case 'GET_FOOD':
       // 네더에는 먹을 것이 거의 없다. 다친 뒤 낫지 못하고 굶어 죽으므로, 밤이어도 들어가기 전에 채운다
       if (beforeNether(s, m)) return cookedCount(s) >= (m.provisioned ? NETHER_FOOD / 2 : NETHER_FOOD)
+      // 마을에서 챙긴 건초는 광산에 내려가기 전에 빵으로 굽는다. 몇 초면 된다
+      if (s.route === 'speedrun' && has(s, 'hay_block') && cookedCount(s) < NETHER_FOOD) return false
       // 그 전에는 밤이면 굴착을 이어 가고 아침에 구한다
       if (s.route === 'speedrun' && s.night) return true
       // 철을 캐고 있었다면 식량은 이미 확보했던 것 (봇을 껐다 켜도 사냥으로 되돌아가지 않게)

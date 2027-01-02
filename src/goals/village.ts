@@ -12,7 +12,7 @@ import { count, equipBestGear, snapshot } from '../skills/inventory.ts'
 import { goInTown, goals, goTo } from '../skills/move.ts'
 import { at } from '../skills/world.ts'
 
-const SIGHT = 128, FAR = 320, MAX_MS = 150_000, HAY = 4, MAX_CHESTS = 5
+const SIGHT = 128, FAR = 320, MAX_MS = 110_000, HAY = 4, MAX_CHESTS = 5
 const GOODS = /^(iron|gold)_ingot$|^(diamond|obsidian|bread|coal|flint_and_steel|flint|bucket|iron_ore|arrow|bow|string|hay_block|wheat|stick)$|^(iron|diamond)_(pickaxe|sword|axe|chestplate|leggings|helmet|boots)$|^golden_boots$|_log$/
 /** 마을임을 알리는 블록. 들판에는 없다 */
 const SIGNS = ['bell', 'hay_block', 'composter', 'lectern', 'smithing_table', 'blast_furnace', 'cartography_table', 'fletching_table']

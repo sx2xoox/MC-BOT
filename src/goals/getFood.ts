@@ -21,6 +21,8 @@ const LEAN = 6, LEAN_EXPLORE = 24
 export async function getFood(ctx: Ctx) {
   const { bot, memory, log } = ctx
   await bake(ctx)
+  const had = snapshot(bot)
+  if (had.route === 'speedrun' && !gearComplete(had) && cookedCount(had) >= NETHER_FOOD) { memory.foodSecured = true; return } // 빵이 이만하면 짐승을 찾으러 올라가지 않는다
   const target = foodTarget(snapshot(bot))
   const missing = () => target - cookedCount(snapshot(bot)) - rawCount(ctx)
   if (missing() > 0) await ensureSurface(ctx)
