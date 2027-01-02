@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GRIDS, netherSpots, spots } from '../src/tools/seedmap.ts'
+import { GRIDS, netherSpots, spots } from '../src/core/seedmap.ts'
 
 const has = (list: { x: number; z: number }[], x: number, z: number) => list.some((p) => p.x === x && p.z === z)
 test('시드로 셈한 구조물 자리가 1.16.1 서버의 locate와 같다', () => {

@@ -1,5 +1,6 @@
 import type { Bot } from 'mineflayer'
-import type { Vec3 } from 'vec3'
+import { Vec3 } from 'vec3'
+import { netherSpots } from '../core/seedmap.ts'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { bestTool, BLAZE_RODS } from '../core/planner.ts'
 import { DIAMOND_TIER } from '../core/items.ts'
@@ -33,7 +34,10 @@ export async function blazeRods(ctx: Ctx) {
   if (spawner) return farm(ctx, spawner)
   const bricks = findBlocks(ctx, ['nether_bricks'], SIGHT, undefined, 2000)
   if (bricks.length) return searchFortress(ctx, bricks)
-  await travel(ctx)
+  const hint = ctx.config.seed === null ? undefined : netherSpots(ctx.config.seed).fortresses.map((s) => new Vec3(s.x + 8, TRAVEL_Y, s.z + 8))
+    .filter((p) => !ctx.memory.banned(`fort${p}`)).sort((a, b) => a.distanceTo(ctx.bot.entity.position) - b.distanceTo(ctx.bot.entity.position))[0]
+  await travel(ctx, hint, ['nether_bricks'], true)
+  if (hint && Math.hypot(hint.x - ctx.bot.entity.position.x, hint.z - ctx.bot.entity.position.z) < ROUTE_RANGE) ctx.memory.ban(`fort${hint}`, 60 * 60_000)
 }
 
 /**
@@ -58,9 +62,9 @@ export function laneHeading(course: number, p: Vec3): number {
  * 천장 가까이까지 올라가 곧게 파며 나아간다. to가 있으면 그 위쪽(가로 32칸 안)까지, 없으면 정해 둔 방향으로 요새가 보일 때까지.
  * 용암에 막히면 돌아가고, 여러 번 막히면 방향을 바꾼다.
  */
-export async function travel(ctx: Ctx, to?: Vec3, want = ['nether_bricks']) {
+export async function travel(ctx: Ctx, to?: Vec3, want = ['nether_bricks'], stopOnSight = !to) {
   const { bot, memory } = ctx
-  const seen = () => { noteForest(ctx); return !to && findBlocks(ctx, want, SIGHT, undefined, 1).length > 0 }
+  const seen = () => { noteForest(ctx); return stopOnSight && findBlocks(ctx, want, SIGHT, undefined, 1).length > 0 }
   for (let i = 0, detours = 0; i < 40; i++) {
     const p = bot.entity.position.clone()
     const left = to?.minus(p)

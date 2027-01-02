@@ -1,4 +1,7 @@
 import type { Window } from 'prismarine-windows'
+import { Vec3 } from 'vec3'
+import { far, GRIDS, spots } from '../core/seedmap.ts'
+import { runStraight } from '../skills/run.ts'
 import { attempt, type Ctx } from '../core/context.ts'
 import { BEDS, bedCount } from '../core/planner.ts'
 import { isBed } from '../core/items.ts'
@@ -6,10 +9,10 @@ import { dig, pickup } from '../skills/blocks.ts'
 import { standUp, takeAll } from '../skills/clicks.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { count, equipBestGear, snapshot } from '../skills/inventory.ts'
-import { goInTown } from '../skills/move.ts'
+import { goInTown, goals, goTo } from '../skills/move.ts'
 import { at } from '../skills/world.ts'
 
-const SIGHT = 128, MAX_MS = 150_000, HAY = 4, MAX_CHESTS = 5
+const SIGHT = 128, FAR = 320, MAX_MS = 150_000, HAY = 4, MAX_CHESTS = 5
 const GOODS = /^(iron|gold)_ingot$|^(diamond|obsidian|bread|coal|flint_and_steel|flint|bucket|iron_ore|arrow|bow|string|hay_block|wheat|stick)$|^(iron|diamond)_(pickaxe|sword|axe|chestplate|leggings|helmet|boots)$|^golden_boots$|_log$/
 /** 마을임을 알리는 블록. 들판에는 없다 */
 const SIGNS = ['bell', 'hay_block', 'composter', 'lectern', 'smithing_table', 'blast_furnace', 'cartography_table', 'fletching_table']
@@ -18,6 +21,19 @@ const SIGNS = ['bell', 'hay_block', 'composter', 'lectern', 'smithing_table', 'b
 export async function village(ctx: Ctx) {
   const { bot, memory, log } = ctx
   for (let t = 0; t < 30 && !findBlocks(ctx, SIGNS, SIGHT, undefined, 1).length; t++) { ctx.progress(); await ctx.sleep(100) } // 막 접속해 아직 지형이 덜 왔다
+  const sighted = () => findBlocks(ctx, SIGNS, SIGHT, undefined, 1).length > 0
+  // 시드를 알면 마을이 아직 안 보여도 그쪽으로 가 본다
+  const spot = ctx.config.seed === null || sighted() ? undefined : spots(ctx.config.seed, GRIDS.village, bot.entity.position).find((s) => far(s, bot.entity.position) < FAR)
+  if (spot) {
+    log.event('village', { spot }, `마을이 있을 자리로 감 @ (${spot.x}, ${spot.z}), ${Math.round(far(spot, bot.entity.position))}칸`)
+    const to = new Vec3(spot.x + 8, bot.entity.position.y, spot.z + 8)
+    for (let leg = 0; leg < 12 && !sighted() && far(to, bot.entity.position) > 16; leg++) {
+      if (await runStraight(ctx, to, 15_000, 8, sighted) < 6) {
+        const p = bot.entity.position, d = Math.min(20, far(to, p)), a = Math.atan2(to.z - p.z, to.x - p.x)
+        await attempt(goTo(ctx, new goals.GoalNearXZ(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, 4), 10_000))
+      }
+    }
+  }
   const beds = Object.keys(bot.registry.blocksByName).filter(isBed)
   const since = memory.villageSince ??= Date.now()
   if (findBlocks(ctx, SIGNS, SIGHT, undefined, 1).length) {

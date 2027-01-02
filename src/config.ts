@@ -13,6 +13,8 @@ export interface Config {
   route: Route
   mineHiddenOres: boolean
   logDir: string
+  /** 월드 시드를 알려 주면 마을과 네더 요새 쪽으로 곧장 간다. 시드를 고르고 하는 판이라 기록도 따로 친다 */
+  seed: bigint | null
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -24,6 +26,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const route = env.ROUTE?.trim() || 'survival'
   if (route !== 'survival' && route !== 'speedrun') throw new Error(`ROUTE는 survival 또는 speedrun이어야 함: ${route}`)
   if (!/^\w{3,16}$/.test(username)) throw new Error(`MC_USERNAME은 영문/숫자/_ 3~16자여야 함: ${username}`)
+  const seed = env.WORLD_SEED?.trim()
+  if (seed && !/^-?\d{1,20}$/.test(seed)) throw new Error(`WORLD_SEED는 숫자여야 함: ${seed}`)
   return {
     host: env.MC_HOST || '127.0.0.1',
     port,
@@ -34,5 +38,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     route,
     mineHiddenOres: env.MINE_HIDDEN_ORES === 'true',
     logDir: env.LOG_DIR || 'logs',
+    seed: seed ? BigInt(seed) : null,
   }
 }

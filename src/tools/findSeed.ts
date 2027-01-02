@@ -1,4 +1,4 @@
-import { far, GRIDS, netherSpots, spots, strongholds, type Spot } from './seedmap.ts'
+import { far, GRIDS, netherSpots, spots, strongholds, type Spot } from '../core/seedmap.ts'
 
 /**
  * 달리기 좋은 시드를 고른다: npx tsx src/tools/findSeed.ts [훑을 개수] [보여 줄 개수] [시작 시드]
