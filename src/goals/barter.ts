@@ -63,6 +63,7 @@ export async function barter(ctx: Ctx) {
   // 이미 거래를 시작했으면 금이 떨어질 때까지 한다
   // 한 번 다 모았으면 거의 쓸 때까지는 무리를 찾아간다. 한두 개 모자란다고 피글린 곁에서 광석을 캐다 맞아 죽었다
   if (gold(ctx) >= want) spending = true
+  else if (gilded(bot) && !spending && await raidVault(ctx)) return
   else if (gold(ctx) < SPENT) spending = false
   const trading = gilded(bot) && count(bot, 'gold_ingot') > 0 && (spending || (gold(ctx) >= want / 2 && piglins(ctx, 24).length > 0))
   // 금 없이 눈에 띄면 떼로 덤비므로, 부츠 몫이 모이는 대로 먼저 신는다
@@ -121,7 +122,6 @@ async function seekHome(ctx: Ctx) {
 async function mineGold(ctx: Ctx, want: number) {
   const { bot, memory, log } = ctx
   homeland(ctx)
-  if (gilded(bot) && await raidVault(ctx)) return
   await stockUp(ctx)
   await stockPicks(ctx) // 금을 찾아 오래 돌아다니면 나무부터 떨어진다. 숲에 있을 때 줄기를 캐 둔다
   const watchers = piglins(ctx, 40)

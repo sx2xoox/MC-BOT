@@ -1,6 +1,8 @@
 import type { Bot } from 'mineflayer'
 import type { Interrupt } from '../core/engine.ts'
-import { attempt } from '../core/context.ts'
+import type { Entity } from 'prismarine-entity'
+import type { Vec3 } from 'vec3'
+import { attempt, type Ctx } from '../core/context.ts'
 import { sealSelf } from '../skills/blocks.ts'
 import { choking, escapeSmoke, smokeNear } from '../skills/smoke.ts'
 import { menaced, underHead } from '../goals/crystals.ts'
@@ -12,7 +14,7 @@ import { fleeFrom } from '../skills/move.ts'
 import { canLookDown, canPerch, canStandOff, lookDown, standOff } from '../goals/pearls.ts'
 import { holding, inDen } from '../skills/den.ts'
 import { tunnelAlong } from '../skills/tunnel.ts'
-import { DIRS, dimensionOf, isEnclosed } from '../skills/world.ts'
+import { DIRS, dimensionOf, feet, isEnclosed } from '../skills/world.ts'
 import { count, fillerCount, hasShield } from '../skills/inventory.ts'
 
 const WARDEN_RANGE = 26
@@ -64,12 +66,16 @@ export const smoke: Interrupt = {
   run: (ctx) => escapeSmoke(ctx, ctx.bot.health > 14 && Math.hypot(ctx.bot.entity.position.x, ctx.bot.entity.position.z) < 20),
 }
 
+/** 금 블록을 캐는 방에서 벽을 잠깐 여는 동안, 밖에 보이는 적 때문에 뛰쳐나가지 않는다 */
+const walled = (bot: Ctx['bot'], vault: Vec3 | null, foes: Entity[]) =>
+  !!vault && feet(bot).equals(vault) && bot.health > 10 && !foes.some((e) => e.name === 'creeper' || e.position.distanceTo(bot.entity.position) < 2)
+
 export const threat: Interrupt = {
   name: '적 대응',
   priority: 80,
   // 스포너로 다가가 방을 두르는 동안은 멀리 있는 적을 쫓지 않는다
   // 드래곤이 덮쳐 오는 동안은 엔더맨보다 그쪽으로 방패를 드는 것이 먼저다
-  should: ({ bot, memory }) => { const list = threats(bot); return list.length > 0 && !menaced(bot) && !smokeNear(bot, bot.entity.position) && !holding(bot, memory.den, list) },
+  should: ({ bot, memory }) => { const list = threats(bot); return list.length > 0 && !menaced(bot) && !smokeNear(bot, bot.entity.position) && !holding(bot, memory.den, list) && !walled(bot, memory.vault, list) },
   async run(ctx) {
     if (process.env.DEBUG_BOT) console.debug(`  · 적: ${threats(ctx.bot).slice(0, 4).map((e) => `${e.name}(${e.position.distanceTo(ctx.bot.entity.position).toFixed(0)})`).join(' ')}`)
     // 진주를 모으는 중이면 화난 엔더맨은 피할 것이 아니라 잡을 것이다. 단계로 돌아가 그 자리에 발판을 쌓게 한다

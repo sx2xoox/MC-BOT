@@ -228,7 +228,7 @@ export const provisionedNow = (s: Snapshot, m: PlanMemory) => beforeNether(s, m)
 
 export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
   switch (stage) {
-    case 'VILLAGE': return m.looted !== false || s.night || bestTool(s, 'pickaxe') >= STONE_TIER
+    case 'VILLAGE': return m.looted !== false || has(s, 'furnace') || has(s, 'iron_ingot') || has(s, 'bucket') || has(s, 'water_bucket') || s.night || bestTool(s, 'pickaxe') >= STONE_TIER
     case 'GET_WOOD': return woodUnits(s) >= woodNeeded(s) && !(beforeNether(s, m) && !s.night && woodUnits(s) < (m.provisioned ? NETHER_WOOD_MIN / 2 : NETHER_WOOD_MIN))
     case 'STONE_TOOLS':
       return bestTool(s, 'pickaxe') >= STONE_TIER && bestTool(s, 'sword') >= STONE_TIER &&

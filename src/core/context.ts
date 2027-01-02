@@ -53,6 +53,8 @@ export class Memory implements PlanMemory {
   course: number | null = null
   /** 블레이즈를 가둔 스포너 방 */
   den: { cell: Vec3; spawner: Vec3 } | null = null
+  /** 금 블록을 캐는 막힌 방 */
+  vault: Vec3 | null = null
   /** 지나가며 본 뒤틀린 숲 */
   forests: Vec3[] = []
   /** 엔더맨을 불러들이는 자리 */

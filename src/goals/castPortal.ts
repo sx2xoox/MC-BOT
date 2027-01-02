@@ -1,6 +1,6 @@
 import type { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { dig, placeFiller, safeToOpen } from '../skills/blocks.ts'
+import { dig, inReach, placeFiller, safeToOpen } from '../skills/blocks.ts'
 import { isSource, useBucket } from '../skills/bucket.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { count, fillerCount } from '../skills/inventory.ts'
@@ -52,6 +52,9 @@ export async function castPortal(ctx: Ctx): Promise<Site> {
 }
 
 let tried = ''
+/** 한 자리에서 이만큼 헛돌면 굳힌 것이 있어도 버린다 */
+const MISSES = 8
+let misses = { site: '', n: 0 }
 async function cast(ctx: Ctx): Promise<Site> {
   const { bot, memory, log } = ctx
   while (!memory.castSite) {
@@ -67,6 +70,14 @@ async function cast(ctx: Ctx): Promise<Site> {
   const site = memory.castSite
   const plan = castPlan(site)
   const done = (p: Vec3) => at(bot, p)?.name === 'obsidian'
+  const made = () => plan.pours.filter((p) => done(p.pos)).length
+  const mark = `${site.origin} ${made()}`
+  misses = { site: mark, n: misses.site === mark ? misses.n + 1 : 0 }
+  if (misses.n >= MISSES) {
+    log.event('portal', { pos: site.origin, stand: plan.stand, at: bot.entity.position }, `거푸집에서 진전이 없어 자리를 바꿈 @ ${plan.stand}`)
+    memory.ban(`cast${plan.stand}`, 600_000); memory.castSite = null; memory.obsidianPlaced = 0
+    throw new SkillFailed('거푸집 자리를 바꿈')
+  }
   if (!(await attempt(carve(ctx, plan))) && !plan.pours.some((p) => done(p.pos))) {
     // 설 자리에 닿지 못하는 곳이면 몇 번을 다시 가도 그대로다. 한 번은 다시 해 보고 다른 자리를 고른다
     const key = `cast${plan.stand}`
@@ -137,6 +148,8 @@ async function findSite(ctx: Ctx, bank: Vec3): Promise<Site | null> {
 async function standBy(ctx: Ctx, plan: Cast) {
   const { bot } = ctx
   const s = plan.stand
+  // 물과 자갈을 피하다 설 자리를 메워 버리기도 한다. 그 위에서는 아무리 걸어도 들어가지 못한다
+  for (const p of [s.offset(0, 1, 0), s]) if (isSolid(at(bot, p)) && inReach(ctx, p)) await attempt(dig(ctx, p))
   if (!feet(bot).equals(s) && !(await attempt(goTo(ctx, new goals.GoalBlock(s.x, s.y, s.z), 4000)))) await tunnelTo(ctx, s, 0, { maxSteps: 12 })
   await centerOn(ctx, s)
 }
