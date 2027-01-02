@@ -24,9 +24,12 @@ export function fixPickaxeBlocks(registry: { blocksArray: { material?: string }[
 
 export async function dig(ctx: Ctx, pos: Vec3) {
   const { bot } = ctx
-  for (let i = 0; i < 12; i++) {
+  const open = (b: ReturnType<typeof at>) => !b || isAir(b) || isLiquid(b) || b.boundingBox === 'empty'
+  for (let i = 0, poured = false; i < 24; i++) {
+    // 쏟아지던 자갈은 떨어지는 동안 눈에 안 보인다. 비었다고 바로 들어서면 머리 위로 떨어져 묻힌다
+    if (poured && open(at(bot, pos))) await ctx.sleep(450)
     const block = at(bot, pos)
-    if (!block || isAir(block) || isLiquid(block) || block.boundingBox === 'empty') return
+    if (!block || open(block)) return
     // 서버는 이보다 먼 채굴을 말없이 되돌리므로, 캤다고 착각하지 않게 미리 막는다
     if (bot.entity.position.offset(0, 1.62, 0).distanceTo(center(pos)) > 6) throw new SkillFailed('손이 닿지 않음')
     if (!block.diggable || block.name === 'spawner') throw new SkillFailed(`${block.name}은 캘 수 없음`)
@@ -34,8 +37,9 @@ export async function dig(ctx: Ctx, pos: Vec3) {
     await equipToolFor(ctx, block)
     await ctx.guard(bot.dig(block, true), bot.digTime(block) + 4000, `${block.name} 캐기`)
     const above = at(bot, pos.offset(0, 1, 0))
-    if (!above || !/sand|gravel|concrete_powder/.test(above.name)) return
-    await ctx.sleep(400)
+    if (!poured && (!above || !/sand$|gravel|concrete_powder/.test(above.name))) return
+    if (!poured) await ctx.sleep(400)
+    poured = true
   }
 }
 

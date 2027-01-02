@@ -165,9 +165,9 @@ async function trade(ctx: Ctx) {
   const pearls = () => count(bot, 'ender_pearl')
   const start = { pearls: pearls(), gold: count(bot, 'gold_ingot'), at: Date.now() }
   const near = () => piglins(ctx, 9).filter((e) => visible(bot, e))
+  const floor = () => Object.values(bot.entities).filter((e) => e.name === 'item' && e.isValid && dropName(e) === 'gold_ingot' && e.position.distanceTo(bot.entity.position) < 12)
   // 턱 아래로 굴러가 아무도 줍지 못하는 금괴는 준 것이 아니다
-  const lying = (crowd: Entity[]) => Object.values(bot.entities).filter((e) => e.name === 'item' && dropName(e) === 'gold_ingot' &&
-    crowd.some((m) => Math.abs(m.position.y - e.position.y) < 1.6 && m.position.distanceTo(e.position) < 5)).length
+  const lying = (crowd: Entity[]) => floor().filter((e) => crowd.some((m) => Math.abs(m.position.y - e.position.y) < 1.6 && m.position.distanceTo(e.position) < 5)).length
   // 다 들여다본 피글린이 곧바로 다음 것을 집도록 한 마리에 하나씩 바닥에 미리 깔아 둔다
   const give = async (crowd: Entity[]) => {
     const to = crowd.find((e) => !admiring(e)) ?? crowd[0]
@@ -181,12 +181,13 @@ async function trade(ctx: Ctx) {
       const crowd = near(), left = lying(crowd)
       // 받은 자갈과 벽돌로 가방이 차면 정작 진주를 줍지 못한다
       if (bot.inventory.emptySlotCount() < 3) { const to = crowd[0] ?? bot.entity; await bot.look(Math.atan2(to.position.x - bot.entity.position.x, to.position.z - bot.entity.position.z), 0, true); await dropJunk(ctx, 5) }
-      if (crowd.length) lonely = Date.now()
-      if (crowd.some(admiring)) busy = Date.now()
+      // 금을 집어 든 놈이 모퉁이로 돌아가도 대가는 곧 떨어진다. 그때 떠나면 진주를 두고 간다
+      if (crowd.length || piglins(ctx, 14).some(admiring)) lonely = Date.now()
+      if (piglins(ctx, 14).some(admiring)) busy = Date.now()
       // 눈앞에 있어도 벽이나 턱에 막혀 금을 집지 못하는 무리가 있다
       if (crowd.length && Date.now() - busy > IDLE_MS) { for (const e of crowd) memory.ban(`piglin${e.id}`, 45_000); return }
-      if (Date.now() - lonely > LONELY_MS) return
-      if (!count(bot, 'gold_ingot') && Date.now() - busy > SETTLE_MS) return
+      if (Date.now() - lonely > LONELY_MS) break
+      if (!count(bot, 'gold_ingot') && Date.now() - busy > SETTLE_MS) break
       // 먼 데로 던지면 주우러 걸어오느라 몇 초씩 놀린다. 팔이 닿을 만큼 다가가서 준다
       const loose = piglins(ctx, CHASE_RANGE)
       if (!crowd.some(admiring) && !left && loose[0] && (loose[0].position.distanceTo(bot.entity.position) > GIVE_RANGE || !visible(bot, loose[0])) && count(bot, 'gold_ingot')) await approach(ctx, loose[0])
@@ -196,6 +197,8 @@ async function trade(ctx: Ctx) {
       else if (!threats(bot).length) await attempt(pickup(ctx, 9, (n) => WANTED.test(n), 2000))
       await ctx.sleep(150)
     }
+    // 아무도 집지 않은 금은 도로 챙긴다
+    if (floor().length && !threats(bot).length) await attempt(pickup(ctx, 9, (n) => n === 'gold_ingot', 4000))
   } finally {
     const spent = start.gold - count(bot, 'gold_ingot')
     log.event('barter', { spent, pearls: pearls() - start.pearls, string: count(bot, 'string'), obsidian: count(bot, 'obsidian') },
