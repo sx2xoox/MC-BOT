@@ -94,6 +94,12 @@ const clear = (bot: Bot, spot: Vec3) => level(bot, spot) && !steps(bot, spot).le
 const open = (bot: Bot, spot: Vec3) => [-5, 0, 5].flatMap((x) => [-5, 0, 5].map((z) => [1, 0, -1, -2, -3, -4].some((y) => isSolid(at(bot, spot.offset(x, y, z)))))).filter(Boolean).length >= 7
 /** 맞으면 몇 칸씩 밀려나므로 그 안에 용암이 있으면 쓰지 않는다 */
 const lavaNear = (bot: Bot, spot: Vec3) => [-4, -2, 0, 2, 4].some((x) => [-4, -2, 0, 2, 4].some((z) => [1, 0, -1, -2, -3, -4].some((y) => isLava(at(bot, spot.offset(x, y, z))))))
+const SHOVE = [-6, -4, -2, 0, 2, 4, 6]
+/** 밀려나 떨어지면 용암에 닿는가. 용암 바다는 블록을 놓을 바닥도 없어 물도 디딤돌도 소용없다 */
+export const overLava = (bot: Bot, spot: Vec3) => SHOVE.some((x) => SHOVE.some((z) => {
+  for (let y = 1; y > -60; y--) { const b = at(bot, spot.offset(x, y, z)); if (!b || isSolid(b)) return false; if (isLava(b)) return true }
+  return false
+}))
 /** 밀려나면 떨어져 죽을 벼랑이 곁에 있는가 */
 const cliffNear = (bot: Bot, spot: Vec3) => [-4, -2, 0, 2, 4].some((x) => [-4, -2, 0, 2, 4].some((z) => badDrop(bot, spot.offset(x, 0, z), 12)))
 /** 지금 선 자리에 발판을 쌓으면 눈을 맞출 수 있는 엔더맨이 가까이 있는가 */
@@ -101,7 +107,7 @@ function glimpse({ bot, memory }: Ctx): boolean {
   const here = feet(bot), eye = here.offset(0.5, HEIGHT + 1.62, 0.5)
   if (!bot.entity.onGround || memory.usedHides.some((q) => memory.banned(`hide${q}`) && q.distanceTo(here) < 8)) return false
   if (!Object.values(bot.entities).some((e) => e.name === 'enderman' && e.isValid && !enraged(e) && e.position.distanceTo(eye) < 28 && clearLine(bot, eye, face(e)))) return false
-  return level(bot, here) && steps(bot, here).length <= 4 && open(bot, here) && !lavaNear(bot, here) && !cliffNear(bot, here)
+  return level(bot, here) && steps(bot, here).length <= 4 && open(bot, here) && !lavaNear(bot, here) && !cliffNear(bot, here) && !overLava(bot, here)
 }
 /** 이만큼까지는 자리를 옮기느니 치운다 */
 const MAX_STEPS = 14
@@ -136,7 +142,7 @@ async function pickSpot(ctx: Ctx, floor: Vec3[]): Promise<Vec3 | undefined> {
     const count = men.reduce((n, e) => n + (e.position.distanceTo(eye) > STARE_RANGE ? 0 : clearLine(bot, eye, face(e)) ? 1 : flat(e.position, spot) < 28 && Math.abs(e.position.y - spot.y) < 8 ? UNSEEN : 0), 0.1)
     // 벼랑 곁은 떨어질 수 있으니 다른 데가 세 배 멀 때나 쓴다
     const rate = count / (secs + ledges * 1.5 + count * KILL_S) / (cliffNear(bot, spot) ? 3 : 1)
-    if (rate > bestRate) { best = spot; bestRate = rate }
+    if (rate > bestRate && !overLava(bot, spot)) { best = spot; bestRate = rate }
   }
   if (process.env.DEBUG_BOT) console.debug(`  · 자리 ${best} 초당 ${bestRate.toFixed(3)}마리, 둘레 ${men.length}`)
   return best
