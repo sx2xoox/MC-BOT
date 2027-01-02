@@ -9,7 +9,7 @@ import { bestWeapon, equipWeapon, fillerCount, hasShield } from './inventory.ts'
 import { atCell, inDen, regain } from './den.ts'
 import { fleeFrom, goals } from './move.ts'
 import { inRock, tunnelAlong, tunnelStep } from './tunnel.ts'
-import { dimensionOf, DIRS, at, clearLine, feet, HARMFUL, isEnclosed, isLiquid, isPassable, isSolid, openings } from './world.ts'
+import { badDrop, dimensionOf, DIRS, at, clearLine, feet, HARMFUL, isEnclosed, isLiquid, isPassable, isSolid, openings } from './world.ts'
 
 /** 이름 → 위협으로 보는 거리. 중립 몹(엔더맨·좀비 피글린 등)은 일부러 뺐다. */
 const HOSTILE: Record<string, number> = {
@@ -108,6 +108,47 @@ export async function blockBlast(ctx: Ctx) {
       await ctx.sleep(50)
     }
   } finally { bot.deactivateItem() }
+}
+
+/** 드라운드는 열 칸 밖에서 2초에 한 번 삼지창을 던진다. 바다 밑 깊이 있어도 던지므로 높이는 따지지 않는다 */
+const THROW_RANGE = 14, THROW_MS = 2000, RAISE_MS = 700
+export const spearman = (bot: Bot) => Object.values(bot.entities)
+  .filter((e) => e.isValid && (hasTrident(e) || (e.name === 'drowned' && hitMe.has(e.id) && dist(bot, e) > 4)) && dist(bot, e) < THROW_RANGE && visible(bot, e))
+  .sort((a, b) => dist(bot, a) - dist(bot, b))[0] as Entity | undefined
+/** 던질 때만 방패로 마주 보고, 그사이에는 가던 쪽으로 계속 헤엄쳐 벗어난다. 팔이 닿게 오면 친다 */
+export async function blockSpears(ctx: Ctx) {
+  const { bot, memory } = ctx
+  const way = DIRS[memory.mineHeading]
+  const from = bot.entity.position.clone()
+  const seen = new Set(Object.values(bot.entities).filter((e) => e.name === 'trident').map((e) => e.id))
+  let thrownAt = 0, guarding = false, swung = 0
+  const guard = (on: boolean) => { if (on === guarding) return; if (on) bot.activateItem(true); else bot.deactivateItem(); guarding = on }
+  ctx.log.event('spear', { pos: from }, '삼지창을 막으며 벗어남')
+  try {
+    for (const end = Date.now() + 25_000; Date.now() < end;) {
+      ctx.check(); ctx.progress()
+      const foe = spearman(bot)
+      if (!foe || (bot.oxygenLevel ?? 20) < 5) return
+      for (const e of Object.values(bot.entities)) if (e.name === 'trident' && !seen.has(e.id)) { seen.add(e.id); thrownAt = Date.now() }
+      // 던진 것이 날아와 닿을 때까지, 그리고 다음 것을 던지기 조금 전부터
+      const since = Date.now() - thrownAt, free = since > RAISE_MS && since < THROW_MS - RAISE_MS / 2
+      bot.setControlState('jump', !!bot.entity.isInWater)
+      if (dist(bot, foe) <= 3.3 && Date.now() - swung >= swingMs(bot)) {
+        await equipWeapon(ctx)
+        await bot.lookAt(foe.position.offset(0, 1, 0), true)
+        bot.attack(foe); swung = Date.now(); attacked.set(foe.id, swung)
+      } else if (free) {
+        guard(false)
+        await bot.look(Math.atan2(-way.x, -way.z), 0, true)
+        bot.setControlState('forward', !!bot.entity.isInWater || !badDrop(bot, feet(bot).plus(way)))
+      } else {
+        bot.setControlState('forward', false)
+        guard(true)
+        await bot.lookAt(foe.position.offset(0, 1.5, 0), true)
+      }
+      await ctx.sleep(50)
+    }
+  } finally { guard(false); bot.clearControlStates() }
 }
 
 /** 몸에 불이 붙은 블레이즈는 3초 뒤 불덩이 셋을 쏜다. 날아오는 불덩이와 쏘기 직전의 블레이즈는 방패로 마주 봐야 피해가 없다. */

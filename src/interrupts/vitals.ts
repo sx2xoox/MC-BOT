@@ -4,7 +4,7 @@ import { attempt } from '../core/context.ts'
 import { sealSelf } from '../skills/blocks.ts'
 import { choking, escapeSmoke, smokeNear } from '../skills/smoke.ts'
 import { menaced, underHead } from '../goals/crystals.ts'
-import { NEAR_CHARGE, blockBlast, blockVolley, canHeal, defend, enragedAtMe, incoming, isBracing, lowHp, setLuring, strikeNear, swelling, threats } from '../skills/combat.ts'
+import { NEAR_CHARGE, blockBlast, blockSpears, blockVolley, canHeal, defend, enragedAtMe, incoming, isBracing, lowHp, setLuring, spearman, strikeNear, swelling, threats } from '../skills/combat.ts'
 import { canPuddle, puddle } from '../skills/bucket.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { isCatching } from '../skills/landing.ts'
@@ -46,6 +46,14 @@ export const blast: Interrupt = {
   priority: 96,
   should: ({ bot }) => hasShield(bot) && !!swelling(bot) && !isEnclosed(bot) && (bot.oxygenLevel ?? 20) > 4,
   run: blockBlast,
+}
+
+/** 헤엄치는 동안에는 숨지도 다가가지도 못해 2초에 한 번씩 7을 맞는다. 땅에서는 적 대응이 맡는다 */
+export const spear: Interrupt = {
+  name: '삼지창 막기',
+  priority: 87,
+  should: ({ bot }) => !!bot.entity.isInWater && hasShield(bot) && !isEnclosed(bot) && (bot.oxygenLevel ?? 20) > 8 && !!spearman(bot),
+  run: blockSpears,
 }
 
 /** 드래곤의 연기는 1초에 6씩 깎는다. 굴을 파든 걷든 무엇을 하던 중이라도 먼저 벗어난다 */
