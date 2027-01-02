@@ -3,7 +3,8 @@ import type { Interrupt } from '../core/engine.ts'
 import { attempt, type Ctx } from '../core/context.ts'
 import { dig, safeToOpen } from '../skills/blocks.ts'
 import { explore } from '../skills/move.ts'
-import { DIRS, at, feet, isSolid } from '../skills/world.ts'
+import { offPerch } from '../skills/leap.ts'
+import { DIRS, HARMFUL, at, dimensionOf, feet, isLiquid, isSolid } from '../skills/world.ts'
 
 const STUCK_MS = 10_000
 
@@ -31,11 +32,21 @@ export function stuck(): Interrupt {
       const action = level === 1 ? '경로 재계산' : level === 2 ? '주변 블록 파기' : '랜덤 이동'
       ctx.log.event('stuck', { level, pos: feet(bot), action }, `${action} (${level}회차)`)
       // 이 시점에 기존 태스크는 이미 중단되었으므로, 1회차는 돌아가기만 해도 경로를 새로 짠다
+      await freeBody(ctx)
+      if (dimensionOf(bot) === 'overworld' && await attempt(offPerch(ctx)) && feet(bot).y < escapedFrom.y - 3) { ctx.progress(); return }
       if (level === 2) await digAround(ctx)
       if (level >= 3) { await digAround(ctx); await wiggle(ctx); await explore(ctx); if (level >= 5) level = 0 }
       ctx.progress()
     },
   }
+}
+
+/** 몸이 걸친 칸에 종유석 같은 가는 블록이 있으면 길찾기도 한 칸 이동도 거기서 꼼짝 못 한다 */
+async function freeBody(ctx: Ctx) {
+  const { bot } = ctx
+  const p = bot.entity.position
+  const cells = new Map([0, 1].flatMap((y) => [-0.31, 0.31].flatMap((x) => [-0.31, 0.31].map((z) => p.offset(x, y + 0.01, z).floored()))).map((c) => [String(c), c]))
+  for (const c of cells.values()) if (isSolid(at(bot, c)) && safeToOpen(ctx, c)) await attempt(dig(ctx, c))
 }
 
 async function digAround(ctx: Ctx) {
@@ -49,7 +60,15 @@ async function digAround(ctx: Ctx) {
 
 async function wiggle(ctx: Ctx) {
   const { bot } = ctx
-  await bot.look(Math.random() * Math.PI * 2, 0, true)
+  // 뛰어오르면 가장자리 보호가 듣지 않으므로, 네 칸 안에 낭떠러지나 용암이 있는 쪽으로는 뛰지 않는다
+  const from = bot.entity.position
+  const safe = Array.from({ length: 12 }, () => Math.random() * Math.PI * 2).find((yaw) => [1, 2, 3, 4].every((n) => {
+    const p = from.offset(-Math.sin(yaw) * n, 0, -Math.cos(yaw) * n)
+    const floor = [0, 1, 2, 3].map((d) => at(bot, p.offset(0, -d, 0).floored())).find((b) => isSolid(b) || isLiquid(b))
+    return isSolid(at(bot, p.floored())) || (isSolid(floor ?? null) && !HARMFUL.has(floor!.name))
+  }))
+  if (safe === undefined) return
+  await bot.look(safe, 0, true)
   bot.setControlState('forward', true)
   bot.setControlState('jump', true)
   await ctx.sleep(1200)

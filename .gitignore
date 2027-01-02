@@ -3,3 +3,7 @@ node_modules/
 logs/
 server/
 *.log
+mac/runtime/
+mac/server/
+mac/server-*/
+.auth/

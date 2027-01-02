@@ -1,7 +1,7 @@
 import type { Ctx } from '../core/context.ts'
 import type { Engine } from '../core/engine.ts'
 import { SkillFailed } from '../core/context.ts'
-import { coalCount, cookedCount, ironCount, ironNeeded, nextStage, woodUnits } from '../core/planner.ts'
+import { coalCount, cookedCount, diamondsNeeded, ironCount, ironNeeded, nextStage, woodUnits } from '../core/planner.ts'
 import { snapshot } from '../skills/inventory.ts'
 import { goals, goTo } from '../skills/move.ts'
 import { formatMs } from './logger.ts'
@@ -12,7 +12,7 @@ export function statusLines(ctx: Ctx, engine: Engine): string[] {
   const p = bot.entity.position.floored()
   return [
     `[${nextStage(s, memory, memory.deferredStages())}] ${engine.currentName} | HP ${Math.round(bot.health)} 허기 ${bot.food} | ${p.x} ${p.y} ${p.z}`,
-    `나무 ${woodUnits(s)}판자 | 구운고기 ${cookedCount(s)} | 석탄 ${coalCount(s)} | 철 ${ironCount(s)}/${ironNeeded(s)} | 사망 ${stats.deaths} | ${formatMs(log.elapsed)}`,
+    `나무 ${woodUnits(s)}판자 | 구운고기 ${cookedCount(s)} | 석탄 ${coalCount(s)} | 철 ${ironCount(s)}/${ironNeeded(s)} | 다이아 ${s.items.diamond ?? 0}/${diamondsNeeded(s)} | 사망 ${stats.deaths} | ${formatMs(log.elapsed)}`,
   ]
 }
 

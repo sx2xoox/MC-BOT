@@ -1,7 +1,7 @@
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { isBed, isPlanks, isWool } from '../core/items.ts'
-import { dig, pickup, safeToOpen, sealSelf } from './blocks.ts'
+import { dig, gatherFiller, pickup, safeToOpen, sealSelf } from './blocks.ts'
 import { craft, reclaimStations } from './craft.ts'
 import { count, equip, fillerCount, find } from './inventory.ts'
 import { centerOn, goals, goTo, stepTo } from './move.ts'
@@ -18,36 +18,33 @@ async function goToGround(ctx: Ctx) {
   if (p) await goTo(ctx, new goals.GoalBlock(p.x, p.y + 1, p.z), 30_000)
 }
 
+/** 발밑을 파서 곧장 내려간다. 아래가 물·용암이거나 maxFall칸보다 깊은 빈 곳이면 멈춘다. */
+export async function sinkDown(ctx: Ctx, depth: number, stop: () => boolean = () => false, maxFall = 0) {
+  const { bot } = ctx
+  for (let i = 0; i < depth && !stop(); i++) {
+    const below = feet(bot).offset(0, -1, 0)
+    let fall = 0
+    while (fall < maxFall && isAir(at(bot, below.offset(0, -1 - fall, 0)))) fall++
+    if (!isSolid(at(bot, below.offset(0, -1 - fall, 0))) || !safeToOpen(ctx, below)) break
+    if (!(await attempt(dig(ctx, below)))) break
+    for (let t = 0; t < 20 && feet(bot).y > below.y - fall; t++) await ctx.sleep(50)
+    await attempt(pickup(ctx, 1.5, undefined, 600))
+  }
+}
+
 /** 발밑을 3칸 파고 들어가 위를 막는다. 이미 굴 안이면 뚫린 곳만 막는다. */
 export async function bunker(ctx: Ctx) {
   const { bot } = ctx
   if (isEnclosed(bot)) return
   if (reachesSky(bot) && !GROUND.test(at(bot, feet(bot).offset(0, -1, 0))?.name ?? '')) await attempt(goToGround(ctx))
   await attempt(stepTo(ctx, feet(bot)))
-  for (let i = 0; i < 3 && reachesSky(bot); i++) {
-    const below = feet(bot).offset(0, -1, 0)
-    const under = at(bot, below.offset(0, -1, 0))
-    if (!isSolid(under) || !safeToOpen(ctx, below)) break // 아래가 동굴·물이면 여기서 멈추고 주변을 막는다
-    if (!(await attempt(dig(ctx, below)))) break
-    for (let t = 0; t < 20 && feet(bot).y > below.y; t++) await ctx.sleep(50)
-    await attempt(pickup(ctx, 1.5, undefined, 600))
-  }
+  await sinkDown(ctx, 3, () => !reachesSky(bot))
   if (!fillerCount(bot)) await gatherFiller(ctx)
   if (!(await sealSelf(ctx))) {
     await ctx.sleep(500) // 막을 수 없는 자리에서 헛돌지 않게
     throw new SkillFailed(`벙커를 완전히 막지 못함 (${openings(bot).map((p) => `${p} ${at(bot, p)?.name}`).join(', ')})`)
   }
   ctx.log.event('shelter', { pos: feet(bot) }, '벙커 완성')
-}
-
-/** 막을 블록이 없으면 발치의 벽을 파서 얻는다. */
-async function gatherFiller(ctx: Ctx) {
-  for (const d of DIRS) {
-    const p = feet(ctx.bot).plus(d)
-    if (!isSolid(at(ctx.bot, p)) || !safeToOpen(ctx, p)) continue
-    if (await attempt(dig(ctx, p))) await pickup(ctx, 2.5, undefined, 2000)
-    if (fillerCount(ctx.bot) >= 2) return
-  }
 }
 
 const woolReady = (ctx: Ctx) => ctx.bot.inventory.items().find((i) => isWool(i.name) && count(ctx.bot, i.name) >= 3)

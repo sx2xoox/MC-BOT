@@ -1,10 +1,12 @@
 import type { Entity } from 'prismarine-entity'
+import { BABY, meta } from '../core/compat.ts'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { toolTier } from '../core/items.ts'
 import { pickup } from './blocks.ts'
 import { attacked } from './combat.ts'
 import { count, equipWeapon } from './inventory.ts'
 import { distance, goals, goNear } from './move.ts'
+import { tunnelTo } from './tunnel.ts'
 
 /** 고기를 주는 동물과 사냥 가치(고기 개수). 양은 침대용 양털 때문에 가산점. */
 const PREY: Record<string, number> = { cow: 2, pig: 2, sheep: 2, chicken: 1, mooshroom: 2, rabbit: 0.5 }
@@ -12,25 +14,26 @@ const PREY: Record<string, number> = { cow: 2, pig: 2, sheep: 2, chicken: 1, moo
 export function findPrey(ctx: Ctx, radius = 64): Entity | undefined {
   const { bot, memory } = ctx
   const wool = count(bot, (n) => n.endsWith('_wool'))
-  const cost = (e: Entity) => e.position.distanceTo(bot.entity.position) - 6 * PREY[e.name!] - (e.name === 'sheep' && wool < 3 ? 12 : 0)
+  const feathers = count(bot, 'feather') // 화살 깃은 여기서 모아 두지 않으면 나중에 닭을 따로 찾아야 한다
+  const cost = (e: Entity) => e.position.distanceTo(bot.entity.position) - 6 * PREY[e.name!] - (e.name === 'sheep' && wool < 18 ? 12 : 0) - (e.name === 'chicken' && feathers < 3 ? 20 : 0)
   return Object.values(bot.entities)
     // 새끼는 고기를 주지 않는다 (히트박스가 성체의 절반)
     .filter((e) => PREY[e.name ?? ''] && !isBaby(ctx, e) && !memory.banned(`prey${e.id}`) && e.position.distanceTo(bot.entity.position) < radius)
     .sort((a, b) => cost(a) - cost(b))[0]
 }
 
-function isBaby(ctx: Ctx, e: Entity): boolean {
-  const keys = ctx.bot.registry.entitiesByName[e.name!]?.metadataKeys as string[] | undefined
-  const index = keys?.indexOf('baby') ?? -1
-  return index >= 0 && (e.metadata as unknown[])[index] === true
-}
+const isBaby = (_: Ctx, e: Entity): boolean => meta(e, BABY) === true
 
+const HUNGRY = 12
 /** 동물 한 마리를 쫓아가 잡고 드롭을 줍는다. */
-export async function hunt(ctx: Ctx, prey: Entity) {
+export async function hunt(ctx: Ctx, prey: Entity, wanted = (n: string) => !/leather|hide|foot/.test(n)) {
   const { bot } = ctx
   // 멀리서 움직이는 목표를 쫓으면 경로를 끝없이 다시 짜므로, 가까워질 때까지는 고정 좌표로 이동한다
   for (let i = 0; i < 3 && bot.entities[prey.id] && distance(bot, prey.position) > 10; i++) {
-    if (!(await attempt(goNear(ctx, prey.position.floored(), 5, 30_000)))) {
+    // 바닷가 절벽 밑에서는 길찾기가 답을 내지 못해, 스무 칸 앞의 양 떼를 두고 굶는다. 배가 고프면 턱을 파고 곧장 간다
+    const reached = await attempt(goNear(ctx, prey.position.floored(), 5, bot.food <= HUNGRY ? 10_000 : 30_000)) ||
+      (bot.food <= HUNGRY && await attempt(tunnelTo(ctx, prey.position.floored(), 5, { maxSteps: 90 })))
+    if (!reached) {
       ctx.memory.ban(`prey${prey.id}`, 120_000)
       throw new SkillFailed(`${prey.name}에게 접근 불가`)
     }
@@ -59,5 +62,5 @@ export async function hunt(ctx: Ctx, prey: Entity) {
     }
   } finally { bot.pathfinder.setGoal(null) }
   await ctx.sleep(600) // 사망 애니메이션이 끝나야 드롭이 생긴다
-  await pickup(ctx, 7, (n) => !/feather|leather|hide|foot/.test(n), 8000)
+  await pickup(ctx, 7, wanted, 8000)
 }

@@ -2,10 +2,11 @@ import type { Recipe } from 'prismarine-recipe'
 import type { Block } from 'prismarine-block'
 import type { Vec3 } from 'vec3'
 import { attempt, bump, SkillFailed, type Ctx, type Station } from '../core/context.ts'
-import { isLog, isPlanks, STONE_MATERIALS } from '../core/items.ts'
-import { dig, findStationSpot, inReach, pickup, placeAt } from './blocks.ts'
+import { isLog, isPlanks, STONE_MATERIALS, STONE_TIER, toolTier } from '../core/items.ts'
+import { stoneCount, woodNeeded, woodUnits } from '../core/planner.ts'
+import { dig, findStationSpot, inReach, pickup, placeAt, resyncInventory } from './blocks.ts'
 import { craftByClicks } from './clicks.ts'
-import { count, find } from './inventory.ts'
+import { count, dropJunk, find, snapshot } from './inventory.ts'
 import { distance, goNear } from './move.ts'
 import { at } from './world.ts'
 
@@ -76,6 +77,7 @@ const SYNC_MS = 250
 
 export async function craftOnce(ctx: Ctx, name: string, table?: Block) {
   for (let tries = 0; ; tries++) {
+    await dropJunk(ctx, 2) // 빈칸이 없으면 만든 것을 꺼내지 못한다
     const recipe = await findRecipe(ctx, name)
     if (recipe.requiresTable && !table) throw new SkillFailed(`${name}: 작업대 필요`)
     const before = count(ctx.bot, name)
@@ -87,6 +89,7 @@ export async function craftOnce(ctx: Ctx, name: string, table?: Block) {
     ctx.check()
     if (count(ctx.bot, name) > before) break
     await recoverGrid(ctx)
+    await resyncInventory(ctx.bot) // 가방이 어긋난 채로는 몇 번을 눌러도 거부된다
     if (tries >= 2) throw new SkillFailed(`${name} 제작 실패(서버 거부)`)
   }
   bump(ctx.stats.crafted, name)
@@ -155,4 +158,13 @@ export async function craft(ctx: Ctx, name: string) {
   // 서버가 중간 재료 제작을 되돌린 경우가 있어 한 번 더 해 본다
   if (!(await attempt(make()))) { await recoverGrid(ctx); await make() }
   ctx.log.event('craft', { item: name }, `${name} 제작`)
+}
+
+/** 땅속에서 곡괭이가 깨지기 전에 돌 곡괭이를 만들어 이름이 kind로 끝나는 것을 want개로 유지한다. */
+export async function keepSparePickaxe(ctx: Ctx, kind: 'pickaxe' | 'stone_pickaxe', want: number) {
+  const s = snapshot(ctx.bot)
+  const usable = s.tools.filter((n) => n.endsWith(kind) && toolTier(n, 'pickaxe') >= STONE_TIER).length
+  if (usable >= want || stoneCount(s) < 3 || woodUnits(s) < woodNeeded(s) + 1) return
+  await attempt(craft(ctx, 'stone_pickaxe'))
+  await reclaimStations(ctx)
 }
