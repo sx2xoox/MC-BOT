@@ -107,9 +107,17 @@ export function attachWaterLanding(bot: Bot, note: (fell: number, on: string) =>
       if (use('water_bucket', top)) { poured = { cell: top.floored(), at: Date.now(), tries: 0 }; note(peak - top.y, at(bot, land!.spot)?.name ?? '') }
     })
   }
+  const source = (p: Vec3) => { const b = at(bot, p); return b?.name === 'water' && b.metadata === 0 }
+  const strayWater = (c: Vec3) => {
+    const found: Vec3[] = []
+    for (let x = -2; x <= 2; x++) for (let y = -2; y <= 2; y++) for (let z = -2; z <= 2; z++) if (source(c.offset(x, y, z))) found.push(c.offset(x, y, z))
+    return found.length <= 2 ? found[0] : undefined // 원래 있던 물웅덩이와 헷갈리지 않는다
+  }
   const scoop = () => {
     if (!poured || Date.now() - poured.at < 150 + poured.tries * 300) return
-    const gone = at(bot, poured.cell)?.name !== 'water' && poured.tries > 0
+    // 부은 물이 옆 칸에 들어가기도 한다. 그냥 두면 물을 잃고, 흐르는 물에 발이 묶여 브레스도 못 피한다
+    if (!source(poured.cell)) poured.cell = strayWater(poured.cell) ?? poured.cell
+    const gone = !source(poured.cell) && poured.tries > 0
     const inside = bot.inventory.items().find((i) => i.name === 'bucket')
     if (gone || (!inside && slotOf('bucket') < 0) || ++poured.tries > 8) { poured = null; peak = bot.entity.position.y; return }
     if (slotOf('bucket') < 0) { swapToHand(bot, inside!.slot); return }
