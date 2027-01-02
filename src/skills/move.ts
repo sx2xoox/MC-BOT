@@ -65,7 +65,7 @@ export function createMovements(bot: Bot) {
     // 용암 호숫가 끝을 밟고 가다 밀리거나 미끄러지면 죽으므로 한 칸 떨어져 다닌다
     m.exclusionAreasStep.push((b) => {
       const care = lavaside.has(bot)
-      if (!b.position || (!care && dimensionOf(bot) === 'overworld' && b.position.y > 12)) return 0
+      if (!b.position || (!care && dimensionOf(bot) === 'overworld' && b.position.y > 40)) return 0
       return DIRS.some((d) => isLava(at(bot, b.position.plus(d))) || isLava(at(bot, b.position.plus(d).offset(0, -1, 0)))) ? (care ? lavasideCost : 8) : 0
     })
     // 네더의 벼랑 밑은 대개 용암 바다다. 한 번 헛디디면 끝이므로 둘러 갈 수 있으면 가장자리를 밟지 않는다
@@ -177,6 +177,7 @@ export async function goInTown(ctx: Ctx, p: Vec3, range: number, timeoutMs: numb
     // 멀면 길이 도중까지만 나온다. 집 앞 문은 거기 가서야 보인다
     const last = cells.at(-1)
     if (door < 0 && status !== 'success' && last) { await attempt(goTo(ctx, new goals.GoalNear(last.x, last.y, last.z, 2), Math.min(left(), 2500 + cells.length * 250), 'town')); continue }
+    if (process.env.DEBUG_BOT) console.debug(`  · 마을길 ${t} ${feet(bot)} → ${p} ${status} 문 ${door}/${cells.length} 캐는 칸 ${path.findIndex((n) => n.toBreak.length || n.toPlace.length)} 둘레 ${DIRS.map((d) => [0, 1].map((y) => at(bot, p.plus(d).offset(0, y, 0))?.name).join('/')).join(' ')}`)
     if (door < 0) { if (await attempt(goTo(ctx, goal, left(), 'town'))) return; continue }
     if (door > 10) { const c = cells[door - 6]; if (!(await attempt(goTo(ctx, new goals.GoalNear(c.x, c.y, c.z, 2), Math.min(left(), 2500 + door * 250), 'town')))) await ctx.sleep(200); continue }
     await attempt((async () => {

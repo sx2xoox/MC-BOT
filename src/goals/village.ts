@@ -44,6 +44,9 @@ export async function village(ctx: Ctx) {
     while (Date.now() - since < MAX_MS) {
       ctx.check(); ctx.progress()
       const p = next()
+      // 마을 끄트머리만 보이는 동안은 침대도 상자도 아직 안 보인다. 더 다가가 본다
+      const sign = p ? undefined : findBlocks(ctx, SIGNS, SIGHT, undefined, 1)[0]
+      if (sign && far(sign, bot.entity.position) > NEAR && !missed.has(String(sign))) { missed.add(String(sign)); await head(ctx, sign, 16); continue }
       if (!p) break
       // 멀리서는 청크가 덜 와서 길을 셈해 봐야 도중에 끊긴다. 곧장 달려 다가간다
       if (far(p, bot.entity.position) > NEAR && !missed.has(String(p))) { for (let leg = 0; leg < 6 && far(p, bot.entity.position) > NEAR; leg++) await head(ctx, p, NEAR - 8) }
