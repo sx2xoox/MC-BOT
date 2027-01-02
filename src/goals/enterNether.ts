@@ -4,6 +4,7 @@ import { CLICKABLE, dig, placeAt, placeFiller, safeToOpen } from '../skills/bloc
 import { isHostile } from '../skills/combat.ts'
 import { equip, find } from '../skills/inventory.ts'
 import { goals, goTo, stepTo } from '../skills/move.ts'
+import { routeTo } from '../skills/route.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
 import { DIRS, at, dimensionOf, feet, isAir, isLava, isPassable, isSolid, touchesLava } from '../skills/world.ts'
 
@@ -67,6 +68,7 @@ async function approach(ctx: Ctx, site: Site) {
   // 물을 부은 호숫가에서는 길찾기가 답을 못 내고 시간만 쓴다. 가까우면 금방 포기하고 파서 간다
   const near = stand.distanceTo(ctx.bot.entity.position) < 20
   if (await attempt(goTo(ctx, new goals.GoalBlock(stand.x, stand.y, stand.z), near ? 8000 : 40_000))) return
+  if (dimensionOf(ctx.bot) === 'the_nether' && near && await attempt(routeTo(ctx, stand, undefined, 3))) return
   await tunnelTo(ctx, stand, 0, { maxSteps: 60 })
 }
 
