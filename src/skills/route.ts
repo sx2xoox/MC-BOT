@@ -238,6 +238,9 @@ export async function restock(ctx: Ctx, want: number) {
   await quarry(ctx, want)
 }
 
+/** p 둘레 한 칸 안에 물이 있는가 */
+const wet = (bot: Bot, p: Vec3) => [0, 1, 2, 3].some((y) => [-1, 0, 1].some((x) => [-1, 0, 1].some((z) => at(bot, p.offset(x, y, z))?.name === 'water')))
+
 /** 되도록 바위 속으로 goal까지 간다. threat을 주면 그 가까이에서는 통로를 두르며 간다. 걸음이 막히면 그 자리에서 다시 계산한다. */
 export async function routeTo(ctx: Ctx, goal: Vec3, threat?: Vec3, tries = 6) {
   const { bot } = ctx
@@ -294,6 +297,8 @@ export async function routeTo(ctx: Ctx, goal: Vec3, threat?: Vec3, tries = 6) {
       const t0 = Date.now()
       const ok = await tunnelStep(ctx, dir, dy)
       if (process.env.DEBUG_BOT && (Date.now() - t0 > 1500 || !ok || !feet(bot).equals(to))) console.debug(`  · 걸음 ${to} dy${dy} ${Date.now() - t0}ms ${ok ? '' : '실패'} 지금 ${feet(bot)}`)
+      // 바다 밑에서 파 내려가면 물이 굴을 따라 들어와 몇 걸음마다 잠긴다. 지나온 쪽을 막아 끊는다
+      if (ok && wet(bot, here) && !isLiquid(at(bot, to))) await attempt(sealSelf(ctx))
       if (!ok || !feet(bot).equals(to)) { if (!to.equals(goal)) failed.add(String(to)); await ctx.sleep(300); break }
       ctx.progress()
     }
