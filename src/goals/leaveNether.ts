@@ -1,6 +1,7 @@
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { exitPoint } from '../core/stronghold.ts'
+import { far, strongholds } from '../core/seedmap.ts'
 import { PORTAL_OBSIDIAN } from '../core/planner.ts'
 import { travel } from './blazeRods.ts'
 import { usePortal } from './enterNether.ts'
@@ -15,6 +16,8 @@ import { at, DIRS, dimensionOf, feet, isAir, isSolid } from '../skills/world.ts'
 import { offPerch } from '../skills/leap.ts'
 import { leavePortal, stepTo } from '../skills/move.ts'
 
+/** 이보다 멀면 네더를 가로지르느니 가까운 고리 밑에서 나간다 */
+const SHORTCUT = 400
 const WALL_OBSIDIAN = 4, TRIP_BLOCKS = 32
 
 /** 요새가 놓이는 고리 밑까지 네더로 질러간 뒤(한 칸이 지상의 여덟 칸) 가져온 흑요석으로 포탈을 지어 나간다. */
@@ -35,7 +38,9 @@ export async function leaveNether(ctx: Ctx) {
   }
   if (count(bot, 'obsidian') < PORTAL_OBSIDIAN) memory.entry ??= findBlocks(ctx, ['nether_portal'], 64, undefined, 1)[0] ?? null // 다시 접속해 잊었어도 보이면 그리로 간다
   if (!memory.portal && count(bot, 'obsidian') < PORTAL_OBSIDIAN && memory.entry) return goBack(ctx, memory.entry)
-  const to = exitPoint(p.x, p.z)
+  // 시드를 알면 요새 바로 밑까지 네더로 질러간다. 지상에서 천 칸 넘게 걷는 몇 분이 통째로 없어진다
+  const under = ctx.config.seed === null ? undefined : strongholds(ctx.config.seed).map((s) => ({ x: s.x / 8, z: s.z / 8 })).sort((a, b) => far(a, p) - far(b, p))[0]
+  const to = under && far(under, p) < SHORTCUT ? under : exitPoint(p.x, p.z)
   // 엔더맨 사냥에 블록을 다 쓰고 길을 나서면 낭떠러지도 못 건너고, 적이 몰려도 숨지 못한다
   if (!memory.portal && fillerCount(bot) < TRIP_BLOCKS && !memory.banned('restock')) {
     memory.ban('restock', 60_000)
