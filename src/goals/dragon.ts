@@ -128,17 +128,23 @@ export async function dragon(ctx: Ctx) {
   // 드래곤이 내려앉은 동안은 드래곤이 먼저다. 그 밖에는 수정부터 없앤다
   const d = dragonOf(ctx)
   // 칠 자리가 아직 없으면 내려앉아 있는 동안에도 수정을 쏘는 편이 낫다
-  const down = !!d && (SITTING.has(phaseOf(d)) || phaseOf(d) === LANDING)
+  // 침대를 아낄 때는 드래곤이 앉아 있는 50초가 수정을 깨고 블록을 모으기에 가장 안전하다
+  const down = !!d && !sparing(bot, d) && (SITTING.has(phaseOf(d)) || phaseOf(d) === LANDING)
   // 쌓을 블록이 없으면 탑에 오르지도 벽을 세우지도 못해, 드래곤이 앉아도 구경만 한다
   const short = shootable(ctx) ? 0 : fillerShort(ctx)
   if (rim && !down && (fillerCount(bot) < MIN_FILLER || short) && !memory.banned('scavenge') && !menaced(bot) && !inSmoke(bot)) {
-    if (!(await scavenge(ctx, Math.max(short, MIN_FILLER * 2), () => menaced(bot) || inSmoke(bot)))) memory.ban('scavenge', 30_000)
+    let cut = false // 드래곤 때문에 멈췄으면 지나간 뒤에 바로 다시 나선다
+    if (!(await scavenge(ctx, Math.max(short, MIN_FILLER * 2), () => (cut ||= menaced(bot) || inSmoke(bot)))) && !cut) memory.ban('scavenge', 30_000)
+    if (cut && menaced(bot)) await ctx.sleep(300)
     return
   }
   if (rim && shootable(ctx) && !(down && built(bot, postFor(EAST, rim.y + 2)))) return shootCrystal(ctx)
   if (!rim || Math.hypot(bot.entity.position.x, bot.entity.position.z) > WAIT_RADIUS + 6) return approach(ctx)
   await fight(ctx, rim.y + 2)
 }
+
+/** 남은 수정이 도로 채울 테니 침대를 아낄 때인가. 한 번 앉은 동안 세 개까지 터뜨릴 수 있으니 그것으로 끝나면 쓴다 */
+const sparing = (bot: Bot, d: Entity) => crystalsLeft(bot) > 0 && healthOf(d) > Math.min(count(bot, isBed), 3) * 40
 
 /** 섬 가운데로 간다. 트였으면 곧장 달리고, 흑요석 발판이 땅속에 묻혔으면 계단으로 뚫고 올라가며, 허공이면 다리를 놓는다. */
 async function approach(ctx: Ctx) {
@@ -380,13 +386,12 @@ async function fight(ctx: Ctx, y: number) {
     const last = flames >= 3
     const beds = count(bot, isBed)
 
-    if (!(built(bot, post) && (sitting || phase === LANDING)) && shootable(ctx)) return
+    if ((sparing(bot, d) || !(built(bot, post) && (sitting || phase === LANDING))) && shootable(ctx)) return
     // 남은 수정이 있으면 침대로 깎아도 1분이면 도로 찬다. 침대를 아끼고 블록부터 모으러 간다
-    // 한 번 앉은 동안 세 개까지 터뜨릴 수 있으니, 그것으로 끝나면 쓴다
-    const healing = crystalsLeft(bot) > 0 && hp > Math.min(beds, 3) * 40
+    const healing = sparing(bot, d)
     // 길을 이을 블록이 없으면 몇 번을 내려앉아도 들어가지 못한다
     const broke = fillerCount(bot) < 8 && !(built(bot, post) && paved(bot, post))
-    if (((healing && fillerShort(ctx) > 0) || broke) && !sitting && phase !== LANDING && !ctx.memory.banned('scavenge') && !menaced(bot) && !smoky(bot.entity.position)) return
+    if (((healing && fillerShort(ctx) > 0) || (broke && !sitting && phase !== LANDING)) && !ctx.memory.banned('scavenge') && !menaced(bot) && !smoky(bot.entity.position)) return
     if (!sitting) {
       if (inSmoke(bot)) { guard(false); await escapeSmoke(ctx, bot.health > RUN_HP); await ctx.sleep(50); continue }
       if (smoky(bot.entity.position)) { guard(false); await sitOut(ctx); await ctx.sleep(50); continue }

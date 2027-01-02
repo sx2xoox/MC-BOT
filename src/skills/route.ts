@@ -210,13 +210,13 @@ export async function scavenge(ctx: Ctx, want: number, stop: () => boolean = () 
   const usable = (p: Vec3) => !memory.banned(p) && !kept(p) && p.y >= Math.max(floor, feet(bot).y - 12) && isSolid(at(bot, p.offset(0, -1, 0))) && !isSolid(at(bot, p.offset(0, 1, 0))) && safeToOpen(ctx, p)
   for (let fails = 0; fillerCount(bot) < want && fails < 6 && Date.now() < end && !stop();) {
     const under = feet(bot).offset(0, -1, 0)
-    const p = findBlocks(ctx, SURFACE, 32, (q) => !q.equals(under) && usable(q), 1500)[0]
+    const p = findBlocks(ctx, SURFACE, 32, (q) => !q.equals(under) && usable(q), inEnd ? 20_000 : 1500)[0]
     if (!p) break
     if (!((inReach(ctx, p) || await attempt(goNear(ctx, p, 3, 10_000))) && await attempt(dig(ctx, p)))) { memory.ban(p, 120_000); fails++; continue }
     await attempt(pickup(ctx, 4, undefined, 1500))
     ctx.progress()
   }
-  if (process.env.DEBUG_BOT) console.debug(`  · 둘레에서 블록 ${before} → ${fillerCount(bot)}개`)
+  if (process.env.DEBUG_BOT) console.debug(`  · 둘레에서 블록 ${before} → ${fillerCount(bot)}개${stop() ? ' (멈춤)' : ''}`)
   return fillerCount(bot) > before
 }
 
