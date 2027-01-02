@@ -322,6 +322,8 @@ const TURNED = 1.1, LEAD = 1.3, LURE_RADIUS = 10
 const HARDY = 15, SPENT = 9
 /** 분수 둘레에는 되도록 기둥을 남기지 않게 달아나되, 이보다 다쳤으면 그 자리에서 올라선다 */
 const RUN_HP = 14
+/** 검으로 너덧 번이면 끝나는 체력 */
+const SWORD_FINISH = 24
 const MIN_BEDS = 1, UNSEEN_MS = 1800, LATE_MS = 1500
 const EAST = new Vec3(1, 0, 0)
 let rejoined = 0
@@ -425,6 +427,18 @@ async function fight(ctx: Ctx, y: number) {
       continue
     }
 
+    // 거의 잡았으면 침대 자리를 다시 짓느라 기다리지 않고 머리 앞으로 가서 검으로 끝낸다. 이때 놓치면 날아올라 몇 분을 더 쓴다
+    if (hp <= SWORD_FINISH && phase !== BREATH && bot.health >= 12 && !ready(bot, post) && !inSmoke(bot)) {
+      guard(false)
+      setBracing(700)
+      await equipWeapon(ctx)
+      const head = headOf(d)
+      const before = head.offset(Math.sin(d.yaw) * 2.4, 0, Math.cos(d.yaw) * 2.4)
+      if (flat(bot, head) > 3.2) await runStraight(ctx, new Vec3(before.x, y, before.z), 700, 0.7)
+      if (flat(bot, head) < 4) await swing({ ...d, id: d.id + 1, position: d.position } as Entity, head.offset(0, 0.5, 0))
+      await ctx.sleep(50)
+      continue
+    }
     const off = between(d.yaw, yawOf(post.dir))
     // 비스듬히 앉았을 때 머리 가까이 서 있으면 봇을 좇아 홱 돌아 버린다. 고개를 다 돌리고 포효할 때 다가간다
     const settled = phase === ROAR || (phase === SCAN && full) || (phase === BREATH && Date.now() - phaseAt < LATE_MS && ready(bot, post))
