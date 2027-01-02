@@ -3,7 +3,8 @@ import { meta } from '../core/compat.ts'
 import { Vec3 } from 'vec3'
 import { attempt, type Ctx } from '../core/context.ts'
 import { dig, placeFiller } from './blocks.ts'
-import { fillerCount } from './inventory.ts'
+import { pickFood } from './eat.ts'
+import { count, fillerCount } from './inventory.ts'
 import { goals, goTo } from './move.ts'
 import { runStraight } from './run.ts'
 import { at, DIRS, feet, isPassable, isSolid } from './world.ts'
@@ -53,7 +54,7 @@ async function rise(ctx: Ctx): Promise<boolean> {
   return !choking(bot) // 날아오는 다음 불덩이는 떨어진 뒤에 다시 본다
 }
 
-const BURST_HP = 17, FAR = 14
+const BURST_HP = 17, WORN_HP = 13, FAR = 14
 /**
  * 기둥 위에서 연기 밖으로 뛰어내려 달린다. 걷히기를 기다리면 다음 불덩이가 또 와서 기둥만 높아지며 2분씩 선다.
  * 연기 가장자리를 1초쯤 지나므로 한 번은 맞을 셈을 한다. 내려설 바닥이 이어진 쪽이 없으면 false
@@ -61,8 +62,10 @@ const BURST_HP = 17, FAR = 14
 export async function burst(ctx: Ctx): Promise<boolean> {
   const { bot } = ctx
   const here = bot.entity.position.clone(), y = feet(bot).y
-  const deepest = bot.health >= 19 ? 8 : 4
-  if (bot.health < BURST_HP || !bot.entity.onGround || inSmoke(bot)) return false
+  const deepest = count(bot, 'water_bucket') ? 20 : bot.health >= 19 ? 8 : 4
+  // 나을 길이 없으면 더 기다려 봐야 체력이 차지 않는다
+  const mends = bot.food >= 18 || !!pickFood(bot)
+  if (bot.health < (mends ? BURST_HP : WORN_HP) || !bot.entity.onGround || inSmoke(bot)) return false
   const floor = (x: number, z: number) => {
     for (let d = -1; d <= deepest; d++) {
       const c = new Vec3(Math.floor(x), y - d, Math.floor(z))
