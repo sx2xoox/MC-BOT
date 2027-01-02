@@ -1,3 +1,4 @@
+import { dropName } from '../core/compat.ts'
 import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
 import { Vec3 } from 'vec3'
@@ -30,7 +31,7 @@ export async function pearls(ctx: Ctx) {
   if (isEnclosed(bot)) await jab(ctx)
   // 싸우다 튕겨 나가 못 주운 진주부터 챙긴다
   const calm = !Object.values(bot.entities).some((e) => enraged(e) && e.position.distanceTo(bot.entity.position) < 24)
-  const left = calm && !aloft(bot) && Object.values(bot.entities).find((e) => e.name === 'item' && !memory.banned(`drop${e.id}`) && e.position.distanceTo(bot.entity.position) < 24 && isPearl(e.getDroppedItem()?.name ?? ''))
+  const left = calm && !aloft(bot) && Object.values(bot.entities).find((e) => e.name === 'item' && !memory.banned(`drop${e.id}`) && e.position.distanceTo(bot.entity.position) < 24 && isPearl(dropName(e) ?? ''))
   if (left && !(await attempt(pickup(ctx, 24, isPearl, 8000)))) memory.ban(`drop${left.id}`, 60_000)
   // 길에서 화나게 했으면 숨기를 되풀이하지 말고 그 자리에 발판을 쌓아 잡는다
   if (!aloft(bot) && canPerch(ctx) && Object.values(bot.entities).some((e) => enraged(e) && e.position.distanceTo(bot.entity.position) < 16)) {
@@ -306,7 +307,7 @@ async function lure(ctx: Ctx, cell: Vec3) {
       const fury = men.filter((e) => enraged(e) && e.position.distanceTo(bot.entity.position) < 16)
       const lone = fury.length === 1 && bot.health >= 17 && hasShield(bot) && Date.now() - angrySince.get(fury[0].id)! > STUCK_BELOW_MS
       const angry = !lone && men.some((e) => enraged(e) && (under(e) || (e.position.distanceTo(bot.entity.position) < 24 && Date.now() - angrySince.get(e.id)! < COMING_MS)))
-      const drop = Object.values(bot.entities).find((e) => e.name === 'item' && !memory.banned(`drop${e.id}`) && e.position.distanceTo(bot.entity.position) < 7 && isPearl(e.getDroppedItem()?.name ?? ''))
+      const drop = Object.values(bot.entities).find((e) => e.name === 'item' && !memory.banned(`drop${e.id}`) && e.position.distanceTo(bot.entity.position) < 7 && isPearl(dropName(e) ?? ''))
       if (drop && !angry) {
         await descend(ctx, drop.position)
         await attempt(pickup(ctx, 8, isPearl, 6000, 'combat')); await ctx.sleep(50); continue }

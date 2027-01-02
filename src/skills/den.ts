@@ -1,3 +1,4 @@
+import { dropName } from '../core/compat.ts'
 import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
 import { Vec3 } from 'vec3'
@@ -129,7 +130,7 @@ const HEALTHY = 17
 const BOLD = 17
 let nextTrip = 0
 let nextPlug = 0
-const rodsNear = (bot: Bot) => Object.values(bot.entities).filter((e) => e.name === 'item' && e.position.distanceTo(bot.entity.position) < 6 && e.getDroppedItem()?.name === 'blaze_rod')
+const rodsNear = (bot: Bot) => Object.values(bot.entities).filter((e) => e.name === 'item' && e.position.distanceTo(bot.entity.position) < 6 && dropName(e) === 'blaze_rod')
 
 /** 방 안에서 나오는 블레이즈를 잡고 막대를 줍는다. 싸움은 적 대응이 맡고, 여기서는 자리와 체력을 챙긴다. */
 export async function holdDen(ctx: Ctx, den: Den, until: () => boolean, maxMs: number) {

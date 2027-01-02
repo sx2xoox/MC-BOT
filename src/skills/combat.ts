@@ -66,8 +66,18 @@ const GRUDGING = /^(polar_bear|wolf|llama|trader_llama|panda|goat|zombified_pigl
 const grudge = (e: Entity) => hitMe.has(e.id) && GRUDGING.test(e.name ?? '')
 /** 금을 걸쳤는가. 피글린은 금을 걸친 사람을 건드리지 않는다 */
 export const gilded = (bot: Bot) => [5, 6, 7, 8].some((slot) => bot.inventory?.slots[slot]?.name.startsWith('golden_'))
-let truce = false
-const peaceful = (e: Entity) => truce && e.name === 'piglin' && !hitMe.has(e.id)
+/** 금을 신기 전에 화난 피글린은 30초 동안 금을 보고도 덤빈다 */
+const GRUDGE_MS = 35_000
+let gildedAt: number | null = null
+export const truced = () => gildedAt !== null && Date.now() - gildedAt > GRUDGE_MS
+/** 금을 걸친 채로 있는지 살핀다. 다시 접속했을 때 이미 신고 있었으면 화난 놈이 없는 것으로 본다 */
+let watched = false
+function watchGold(bot: Bot) {
+  if (!gilded(bot)) gildedAt = null
+  else gildedAt ??= watched ? Date.now() : 0
+  watched = true
+}
+const peaceful = (e: Entity) => truced() && e.name === 'piglin' && !hitMe.has(e.id)
 const rangeOf = (e: Entity) => (peaceful(e) ? 0 : e.name === 'silverfish' && Date.now() < brushingUntil ? 0 : hasTrident(e) ? 18 : angryEnderman(e) ? 16 : HOSTILE[e.name ?? ''] ?? (grudge(e) ? 12 : 0))
 export const isHostile = (e: Entity) => ((e.name ?? '') in HOSTILE && !peaceful(e)) || grudge(e) || angryEnderman(e)
 
@@ -90,7 +100,7 @@ export const endStandoffs = () => ignored.clear()
 
 export function threats(bot: Bot, scale = 1): Entity[] {
   // 사방을 막았으면 틈으로 보이는 적은 위협이 아니다. 같은 칸까지 들어온 적만 상대한다
-  truce = gilded(bot)
+  watchGold(bot)
   const sealed = isEnclosed(bot)
   return Object.values(bot.entities)
     .filter((e) => {

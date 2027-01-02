@@ -1,3 +1,4 @@
+import { dropName } from '../core/compat.ts'
 import type { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { PORTAL_OBSIDIAN } from '../core/planner.ts'
@@ -171,7 +172,7 @@ async function fenceLava(ctx: Ctx) {
 /** 흑요석이 천장이 한 칸인 틈으로 떠내려가면 들어갈 수 없으므로, 거기까지 가는 길의 머리 높이를 튼다. */
 async function openCeiling(ctx: Ctx) {
   const { bot } = ctx
-  const drop = Object.values(bot.entities).find((e) => e.name === 'item' && e.getDroppedItem()?.name === 'obsidian' && e.position.distanceTo(bot.entity.position) < 6)
+  const drop = Object.values(bot.entities).find((e) => e.name === 'item' && dropName(e) === 'obsidian' && e.position.distanceTo(bot.entity.position) < 6)
   if (!drop) return
   const from = feet(bot).offset(0.5, 0, 0.5)
   const way = drop.position.minus(from)

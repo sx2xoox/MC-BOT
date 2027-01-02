@@ -1,3 +1,4 @@
+import { dropName } from '../core/compat.ts'
 import type { Block } from 'prismarine-block'
 import type { Bot } from 'mineflayer'
 import type { Vec3 } from 'vec3'
@@ -130,7 +131,7 @@ export async function pickup(ctx: Ctx, radius = 6, match: (name: string) => bool
     ctx.check()
     const drop = Object.values(bot.entities)
       .filter((e) => e.name === 'item' && e.position.distanceTo(bot.entity.position) <= radius && !memory.banned(`drop${e.id}`))
-      .filter((e) => { const name = e.getDroppedItem()?.name; return !!name && match(name) && !isLava(at(bot, e.position.floored())) })
+      .filter((e) => { const name = dropName(e); return !!name && match(name) && !isLava(at(bot, e.position.floored())) })
       .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))[0]
     if (!drop) return
     const p = drop.position.floored()

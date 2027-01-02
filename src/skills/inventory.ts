@@ -61,6 +61,7 @@ export async function equipBestGear(ctx: Ctx) {
   for (const piece of ARMOR_PIECES) {
     const [dest, slot] = ARMOR_SLOT[piece]
     const worn = bot.inventory.slots[slot]
+    if (worn?.name.startsWith('golden_') && dimensionOf(bot) === 'the_nether') continue // 금을 벗으면 피글린이 덤빈다
     const best = bot.inventory.items().filter((i) => armorTier(i.name, piece) >= 0)
       .sort((a, b) => armorTier(b.name, piece) - armorTier(a.name, piece))[0]
     if (best && armorTier(best.name, piece) > (worn ? armorTier(worn.name, piece) : -1)) await attempt(equip(ctx, best, dest))

@@ -1,11 +1,11 @@
 import type { Entity } from 'prismarine-entity'
 import type { Vec3 } from 'vec3'
-import { meta } from '../core/compat.ts'
+import { dropName, meta } from '../core/compat.ts'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { PEARLS, pearlCount } from '../core/planner.ts'
 import { pickup } from '../skills/blocks.ts'
 import { mergeNine } from '../skills/clicks.ts'
-import { gilded, threats, visible } from '../skills/combat.ts'
+import { gilded, threats, truced, visible } from '../skills/combat.ts'
 import { craft, openStation, reclaimStations, uninterrupted } from '../skills/craft.ts'
 import { findBlocks, mineVein } from '../skills/gather.ts'
 import { count, equipBestGear, find, snapshot } from '../skills/inventory.ts'
@@ -22,15 +22,19 @@ const MAX_GOLD = 44, MIN_GOLD = 12
 const ORE_RANGE = 24
 /** 금을 캐는 것을 본 피글린은 화를 낸다 */
 const WITNESS = 20
-const PIGLIN_RANGE = 64
-/** 금을 들여다보는 시간(6초)에 줍고 던지는 동작을 더한다 */
-const ADMIRE_MS = 7000
+/** 천장 가까이를 파고 다니므로 수평으로 잰다 */
+const PIGLIN_RANGE = 72
+const GIVE_RANGE = 5
+/** 이만큼 아무도 없으면 다른 피글린을 찾는다 */
+const LONELY_MS = 4000
+/** 마지막 금괴의 답이 땅에 떨어질 때까지 */
+const SETTLE_MS = 2000
 const ORE = 'nether_gold_ore'
 
 const gold = (ctx: Ctx) => count(ctx.bot, 'gold_ingot') + Math.floor(count(ctx.bot, 'gold_nugget') / 9)
 const baby = (e: Entity) => meta(e, 16) === true || meta(e, 17) === true
 const piglins = ({ bot, memory }: Ctx, range = PIGLIN_RANGE) => Object.values(bot.entities)
-  .filter((e) => e.name === 'piglin' && e.isValid && !baby(e) && !memory.banned(`piglin${e.id}`) && e.position.distanceTo(bot.entity.position) < range)
+  .filter((e) => e.name === 'piglin' && e.isValid && !baby(e) && !memory.banned(`piglin${e.id}`) && (range === PIGLIN_RANGE ? Math.hypot(e.position.x - bot.entity.position.x, e.position.z - bot.entity.position.z) : e.position.distanceTo(bot.entity.position)) < range)
   .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))
 
 /** 금광석을 캐 금괴를 만들고, 피글린에게 던져 진주와 실과 흑요석을 받는다. */
@@ -40,9 +44,13 @@ export async function barter(ctx: Ctx) {
   const want = Math.min(MAX_GOLD, Math.max(MIN_GOLD, Math.ceil((short / PEARLS_PER_INGOT) * 1.1))) + (gilded(bot) ? 0 : BOOTS)
   // 이미 거래를 시작했으면 금이 떨어질 때까지 한다
   const trading = gilded(bot) && count(bot, 'gold_ingot') > 0 && piglins(ctx, 24).length > 0
+  // 금 없이 눈에 띄면 떼로 덤비므로, 부츠 몫이 모이는 대로 먼저 신는다
+  if (!gilded(bot) && gold(ctx) >= BOOTS && !threats(bot).length) await attempt(mint(ctx))
   if (!trading && gold(ctx) < want) return mineGold(ctx, want)
   await mint(ctx)
   if (!gilded(bot)) throw new SkillFailed('금 부츠를 신지 못함')
+  // 금을 신기 전에 나를 보고 화난 놈은 30초가 지나야 가라앉는다
+  if (!truced()) { ctx.progress(); await ctx.sleep(1000); return }
   const near = piglins(ctx)
   if (!near.length) return travel(ctx) // 걷다 보면 온다. 굴 밖의 무리는 64칸 안에 들어와야 보인다
   log.event('barter', { piglins: near.length, gold: count(bot, 'gold_ingot') }, `피글린 ${near.length}마리, 금괴 ${count(bot, 'gold_ingot')}개`)
@@ -91,38 +99,41 @@ async function approach(ctx: Ctx, target: Entity) {
   if (!(await attempt(routeTo(ctx, goal, undefined, 2))) && !(await attempt(goNear(ctx, goal, 4, 15_000)))) memory.ban(`piglin${target.id}`, 60_000)
 }
 
+/** 금을 왼손에 들고 들여다보는 중인가 */
+const admiring = (e: Entity) => (e.equipment ?? []).some((i) => i?.name === 'gold_ingot')
+
 async function trade(ctx: Ctx) {
   const { bot, log } = ctx
-  const busy = new Map<number, number>()
   const pearls = () => count(bot, 'ender_pearl')
   const start = { pearls: pearls(), gold: count(bot, 'gold_ingot'), at: Date.now() }
-  let lonely = 0
+  const near = () => piglins(ctx, 9).filter((e) => visible(bot, e))
+  const lying = () => Object.values(bot.entities).filter((e) => e.name === 'item' && e.position.distanceTo(bot.entity.position) < 10 && dropName(e) === 'gold_ingot').length
+  // 다 들여다본 피글린이 곧바로 다음 것을 집도록 한 마리에 하나씩 바닥에 미리 깔아 둔다
+  const give = async (crowd: Entity[]) => {
+    const to = crowd.find((e) => !admiring(e)) ?? crowd[0]
+    await bot.lookAt(to.position.offset(0, 0.4, 0), true)
+    await attempt(ctx.guard(bot.toss(find(bot, 'gold_ingot')!.type, null, 1), 3000, '금괴 던지기'))
+  }
+  let lonely = Date.now(), busy = Date.now()
   try {
-    while (count(bot, 'gold_ingot') && pearlCount(snapshot(bot)) < PEARLS) {
-      const here = piglins(ctx, 9).filter((e) => visible(bot, e))
-      if (!here.length) { if (++lonely > 20) return; await ctx.sleep(250); continue }
-      lonely = 0
-      const free = here.find((e) => (busy.get(e.id) ?? 0) < Date.now())
-      if (free) {
-        const ingot = find(bot, 'gold_ingot')!
-        await bot.lookAt(free.position.offset(0, 0.4, 0), true)
-        await attempt(ctx.guard(bot.toss(ingot.type, null, 1), 3000, '금괴 던지기'))
-        busy.set(free.id, Date.now() + ADMIRE_MS)
-        ctx.progress()
-        await ctx.sleep(200)
-        continue
-      }
-      ctx.progress()
-      // 던진 금괴를 도로 줍지 않는다
-      if (!threats(bot).length) await attempt(pickup(ctx, 8, (n) => n !== 'gold_ingot' && WANTED.test(n), 2500))
+    while (pearlCount(snapshot(bot)) < PEARLS) {
+      ctx.check(); ctx.progress()
+      const crowd = near(), left = lying()
+      if (crowd.length) lonely = Date.now()
+      if (left || crowd.some(admiring)) busy = Date.now()
+      if (Date.now() - lonely > LONELY_MS) return
+      if (!count(bot, 'gold_ingot') && Date.now() - busy > SETTLE_MS) return
+      const idle = crowd.filter((e) => !admiring(e))
+      // 먼 데로 던지면 주우러 걸어오느라 몇 초씩 놀린다. 팔이 닿을 만큼 다가가서 준다
+      if (!left && idle.length === crowd.length && idle[0] && idle[0].position.distanceTo(bot.entity.position) > GIVE_RANGE && count(bot, 'gold_ingot')) await attempt(goNear(ctx, idle[0].position.floored(), 3, 4000))
+      if (crowd.length && left < crowd.length && count(bot, 'gold_ingot')) await give(crowd)
+      else if (!threats(bot).length) await attempt(pickup(ctx, 9, (n) => WANTED.test(n), 2000))
       await ctx.sleep(150)
     }
-    // 마지막에 던진 금의 답을 기다린다
-    for (const end = Date.now() + ADMIRE_MS; Date.now() < end;) { ctx.progress(); await attempt(pickup(ctx, 8, (n) => WANTED.test(n), 2000)); await ctx.sleep(200) }
   } finally {
     const spent = start.gold - count(bot, 'gold_ingot')
     log.event('barter', { spent, pearls: pearls() - start.pearls, string: count(bot, 'string'), obsidian: count(bot, 'obsidian') },
       `금괴 ${spent}개로 진주 ${pearls() - start.pearls}개 (${Math.round((Date.now() - start.at) / 1000)}초), 실 ${count(bot, 'string')}, 흑요석 ${count(bot, 'obsidian')}`)
   }
 }
-const WANTED = /^(ender_pearl|string|obsidian|gravel|iron_nugget|gold_ingot)$/
+const WANTED = /^(ender_pearl|string|obsidian)$/

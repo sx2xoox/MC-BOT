@@ -56,6 +56,48 @@ async function legacyClick(bot: Bot, window: Window, slot: number, button: numbe
   mine = sendLegacy(bot, window.id, slot, button, mode)
   try { await synced } finally { clearTimeout(timer); bot._client.removeListener('transaction', answer); bot._client.removeListener('set_slot', heard) }
 }
+/**
+ * 라이브러리의 장착과 버리기는 결과를 예측해 보내는데, 그사이 블록 하나만 주워도 개수가 어긋나 옛 서버가 거절한다.
+ * 옛 버전에서는 이것들도 서버가 돌려준 결과를 따르게 바꾼다.
+ */
+export function useServerClicks(bot: Bot) {
+  if (!legacy(bot)) return
+  const HOTBAR = 36, SWAP = 2, DROP = 4
+  const open = () => (bot.currentWindow ?? bot.inventory) as Window
+  const libraryEquip = bot.equip.bind(bot)
+  bot.clickWindow = (slot, button, mode) => click(bot, open(), slot, button, mode)
+  bot.tossStack = (item) => click(bot, open(), item.slot, 1, DROP)
+  bot.toss = async (type, _metadata, n) => {
+    for (let left = n ?? 1; left > 0;) {
+      const window = open()
+      const source = window.slots.find((i, slot) => slot >= window.inventoryStart && slot < window.inventoryEnd && i?.type === type)
+      if (!source) throw new SkillFailed('버릴 것이 없음')
+      const whole = source.count <= left
+      left -= whole ? source.count : 1
+      await click(bot, window, source.slot, whole ? 1 : 0, DROP)
+    }
+  }
+  bot.equip = async (item, destination) => {
+    const from = typeof item === 'number' ? bot.inventory.findInventoryItem(item, null, false)?.slot : item.slot
+    if (from === undefined) throw new SkillFailed('장착할 것이 없음')
+    const hand = !destination || destination === 'hand'
+    if (hand && from >= HOTBAR && from < HOTBAR + 9) return libraryEquip(item, destination)
+    if (hand) {
+      const empty = bot.inventory.slots.slice(HOTBAR, HOTBAR + 9).findIndex((i) => !i)
+      nextHand = (nextHand + 1) % 9
+      bot.setQuickBarSlot(empty >= 0 ? empty : nextHand)
+      await click(bot, bot.inventory as Window, from, bot.quickBarSlot, SWAP)
+      bot.updateHeldItem()
+      return
+    }
+    const to = bot.getEquipmentDestSlot(destination)
+    await click(bot, bot.inventory as Window, from, LEFT, PICK)
+    await click(bot, bot.inventory as Window, to, LEFT, PICK)
+    if (bot.inventory.selectedItem) await click(bot, bot.inventory as Window, from, LEFT, PICK)
+  }
+}
+let nextHand = 0
+
 /** 가방 전체를 서버에서 다시 받는다 */
 export function requestInventory(bot: Bot) {
   if (legacy(bot)) { sendLegacy(bot, 0, -999, 0, 0); return }
@@ -127,15 +169,14 @@ export async function mergeNine(bot: Bot, table: Block, type: number) {
   const DRAG = 5
   try {
     for (let n = 0; n < 9; n++) {
-      const source = window.slots.findIndex((i, slot) => slot >= window.inventoryStart && slot < window.inventoryEnd && i?.type === type)
-      if (source < 0 || (window.slots[9]?.count ?? 0) + 7 > 64) break
-      if (!n || window.slots[source]!.count >= 9) {
-        await click(bot, window, source, LEFT, PICK)
-        await click(bot, window, -999, 0, DRAG)
-        for (const c of cells) await click(bot, window, c, 1, DRAG)
-        await click(bot, window, -999, 2, DRAG)
-        if (window.selectedItem) await click(bot, window, source, LEFT, PICK)
-      } else break
+      // 나누고 남은 부스러기가 앞 칸에 돌아와 있으므로 많이 든 칸부터 집는다
+      const source = window.slots.map((i, slot) => ({ slot, n: slot >= window.inventoryStart && slot < window.inventoryEnd && i?.type === type ? i.count : 0 })).sort((a, b) => b.n - a.n)[0]
+      if (source.n < 9 || (window.slots[9]?.count ?? 0) + 7 > 64) break
+      await click(bot, window, source.slot, LEFT, PICK)
+      await click(bot, window, -999, 0, DRAG)
+      for (const c of cells) await click(bot, window, c, 1, DRAG)
+      await click(bot, window, -999, 2, DRAG)
+      if (window.selectedItem) await click(bot, window, source.slot, LEFT, PICK)
     }
     if (!window.slots[0]) throw new SkillFailed('뭉친 결과가 나오지 않음')
     await takeAll(bot, window, 0)

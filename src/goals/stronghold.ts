@@ -1,3 +1,4 @@
+import { dropName } from '../core/compat.ts'
 import type { Entity } from 'prismarine-entity'
 import type { Block } from 'prismarine-block'
 import { Vec3 } from 'vec3'
@@ -210,7 +211,7 @@ async function collectEyes(ctx: Ctx) {
 /** 물에 떨어진 것은 수면으로 떠오른다. 떠 있는 채로 헤엄쳐 가 줍는다 */
 async function fish(ctx: Ctx) {
   const { bot, memory } = ctx
-  const float = () => Object.values(bot.entities).find((e) => e.name === 'item' && e.position.distanceTo(bot.entity.position) < 24 && isEye(e.getDroppedItem()?.name ?? ''))
+  const float = () => Object.values(bot.entities).find((e) => e.name === 'item' && e.position.distanceTo(bot.entity.position) < 24 && isEye(dropName(e) ?? ''))
   try {
     for (const end = Date.now() + 12_000; Date.now() < end;) {
       const item = float()
@@ -226,7 +227,7 @@ async function fish(ctx: Ctx) {
   } finally { bot.clearControlStates(); memory.divingUntil = 0 }
 }
 const isEye = (n: string) => n === 'ender_eye'
-const dropped = (bot: Ctx['bot']) => Object.values(bot.entities).some((e) => e.name === 'item' && e.position.distanceTo(bot.entity.position) < 24 && isEye(e.getDroppedItem()?.name ?? ''))
+const dropped = (bot: Ctx['bot']) => Object.values(bot.entities).some((e) => e.name === 'item' && e.position.distanceTo(bot.entity.position) < 24 && isEye(dropName(e) ?? ''))
 
 /** 이보다 가까우면 지나쳐 가지 않게 둘레를 찾아다닌다 */
 const AROUND = 120

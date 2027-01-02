@@ -23,3 +23,8 @@ export const meta = (e: Entity | null | undefined, index: number): unknown =>
   (e?.metadata as unknown[] | undefined)?.[index >= 7 ? index - shift : index]
 /** 짐승의 새끼 표시와 양의 털 색 */
 export const BABY = 16, WOOL = 17
+
+/** 떨어진 아이템의 이름. 방금 나타난 것은 내용이 아직 오지 않아 라이브러리가 예외를 낸다 */
+export function dropName(e: Entity): string | undefined {
+  try { return e.getDroppedItem()?.name } catch { return undefined }
+}
