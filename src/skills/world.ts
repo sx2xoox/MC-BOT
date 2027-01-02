@@ -96,6 +96,15 @@ export function clearLine(bot: Bot, from: Vec3, to: Vec3): boolean {
   return true
 }
 
+/** 모서리를 스치는 시선은 서버에서 막힐 수 있으므로 조금씩 비켜 봐도 뚫려 있어야 보이는 것으로 친다 */
+export function sees(bot: Bot, eye: Vec3, point: Vec3): boolean {
+  const way = point.minus(eye), n = Math.ceil(way.norm() / 0.05)
+  return [[0, 0], [0.08, 0.08], [-0.08, 0.08], [0.08, -0.08], [-0.08, -0.08]].every(([x, z]) => {
+    for (let i = 0; i <= n; i++) if (isSolid(at(bot, eye.plus(way.scaled(i / n)).offset(i === n ? 0 : x, 0, i === n ? 0 : z).floored()))) return false
+    return true
+  })
+}
+
 /** p 칸이 비었을 때 거기로 발을 디디면 크게 다치는가. 석순 위로 떨어지면 여섯 칸에도 18을 잃는다 */
 export function badDrop(bot: Bot, p: Vec3, limit = 3): boolean {
   for (let d = 0; d <= 16; d++) {

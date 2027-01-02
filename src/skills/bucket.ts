@@ -5,7 +5,7 @@ import { count, equip, find } from './inventory.ts'
 import { approachOre, findBlocks } from './gather.ts'
 import { scoopLater } from './landing.ts'
 import { goals, goTo, nearestStandable } from './move.ts'
-import { at, center, clearLine, dimensionOf, feet, isAir, isLiquid, isSolid } from './world.ts'
+import { at, center, dimensionOf, feet, isAir, isLiquid, isSolid, sees } from './world.ts'
 
 /** 흐르는 물·용암이 아니라 양동이로 뜰 수 있는 원천 블록인가 */
 export const isSource = (ctx: Ctx, p: Vec3, liquid: 'water' | 'lava') => {
@@ -62,7 +62,7 @@ export async function fillBucket(ctx: Ctx): Promise<boolean> {
     // 서버는 시선이 벽에 막히면 물을 떠 주지 않으므로, 눈에서 곧게 보이는 물을 고른다
     const inSight = () => {
       const eye = bot.entity.position.offset(0, 1.62, 0)
-      return findBlocks(ctx, ['water'], 6, (p) => isSource(ctx, p, 'water') && inReach(ctx, p) && clearLine(bot, eye, center(p)))
+      return findBlocks(ctx, ['water'], 6, (p) => isSource(ctx, p, 'water') && inReach(ctx, p) && sees(bot, eye, center(p)))
     }
     let targets = inSight()
     if (!targets.length && await attempt(goTo(ctx, new goals.GoalBlock(water.x, water.y, water.z), 8000, 'combat'))) targets = inSight() // 물속에 들어가 발밑에서 뜬다
@@ -70,6 +70,8 @@ export async function fillBucket(ctx: Ctx): Promise<boolean> {
     // 물풀이나 헤엄치는 물고기가 가리면 떠지지 않는다. 다른 칸을 겨눈다
     const filled = () => count(bot, 'water_bucket') > 0
     for (const p of [targets[0], targets[1], targets.at(-1)]) if (p && !filled()) await attempt(useBucket(ctx, 'bucket', center(p), filled))
+    // 그래도 안 되면 물로 들어가서 뜬다. 다른 물을 찾아가면 몇 분이 든다
+    if (!filled() && await attempt(goTo(ctx, new goals.GoalBlock(water.x, water.y, water.z), 8000, 'combat'))) for (const p of inSight().slice(0, 3)) if (!filled()) await attempt(useBucket(ctx, 'bucket', center(p), filled))
     if (!filled()) throw new SkillFailed('물을 뜨지 못함')
   } catch (err) {
     if (err instanceof SkillFailed) ctx.memory.ban(water)

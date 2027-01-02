@@ -7,7 +7,7 @@ import { count, fillerCount } from '../skills/inventory.ts'
 import { centerOn, goals, goTo, setLavaside } from '../skills/move.ts'
 import { stockUp } from './blazeRods.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
-import { at, DIRS, feet, FACES, isAir, isLiquid, isPassable, isSolid, touchesLava } from '../skills/world.ts'
+import { at, DIRS, feet, FACES, isAir, isLiquid, isPassable, isSolid, sees, touchesLava } from '../skills/world.ts'
 import { cell, type Site } from './enterNether.ts'
 import { findBank, seekLava } from './getObsidian.ts'
 
@@ -152,15 +152,6 @@ async function carve(ctx: Ctx, plan: Cast) {
   }
   for (let pass = 0; pass < 3 && holes().length; pass++) for (const p of holes()) { await attempt(placeFiller(ctx, p)); ctx.progress() }
   if (solid().length) throw new SkillFailed('거푸집을 다 파지 못함')
-}
-
-/** 모서리를 스치는 시선은 서버에서 막힐 수 있으므로 조금씩 비켜 봐도 뚫려 있어야 보이는 것으로 친다 */
-function sees(bot: Ctx['bot'], eye: Vec3, point: Vec3): boolean {
-  const way = point.minus(eye), n = Math.ceil(way.norm() / 0.05)
-  return [[0, 0], [0.08, 0.08], [-0.08, 0.08], [0.08, -0.08], [-0.08, -0.08]].every(([x, z]) => {
-    for (let i = 0; i <= n; i++) if (isSolid(at(bot, eye.plus(way.scaled(i / n)).offset(i === n ? 0 : x, 0, i === n ? 0 : z).floored()))) return false
-    return true
-  })
 }
 
 /** 눈에서 그 칸을 겨눌 점. place면 시선이 그 칸을 지나 뒤의 벽에 닿아야 액체가 그 칸에 놓인다 */
