@@ -46,6 +46,8 @@ const piglins = ({ bot, memory }: Ctx, range = PIGLIN_RANGE) => Object.values(bo
   .filter((e) => e.name === 'piglin' && e.isValid && !baby(e) && !memory.banned(`piglin${e.id}`) && (range === PIGLIN_RANGE ? Math.hypot(e.position.x - bot.entity.position.x, e.position.z - bot.entity.position.z) : e.position.distanceTo(bot.entity.position)) < range)
   .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))
 
+const hoglins = (bot: Ctx['bot']) => Object.values(bot.entities).filter((e) => e.name === 'hoglin' && e.isValid && !baby(e))
+
 const SPENT = 3
 let spending = false
 
@@ -81,7 +83,7 @@ export async function barter(ctx: Ctx) {
   const near = piglins(ctx)
   if (!near.length) return seekHome(ctx) // 걷다 보면 온다. 굴 밖의 무리는 64칸 안에 들어와야 보인다
   log.event('barter', { piglins: near.length, gold: count(bot, 'gold_ingot') }, `피글린 ${near.length}마리, 금괴 ${count(bot, 'gold_ingot')}개`)
-  await approach(ctx, flock(near, bot.entity.position)[0])
+  await approach(ctx, flock(near, bot.entity.position, () => hoglins(bot))[0])
   await trade(ctx)
   await glean(ctx)
 }
@@ -154,8 +156,11 @@ async function mint(ctx: Ctx) {
 
 /** 여럿이 한꺼번에 받으면 금이 그만큼 빨리 바뀐다. 한 마리가 금 하나를 6초씩 들여다보므로, 조금 멀어도 떼를 찾아간다 */
 const COMPANY = 7, COMPANY_WORTH = 5, COMPANY_MAX = 5
-function flock(all: Entity[], from: Vec3): Entity[] {
-  const cost = (e: Entity) => e.position.distanceTo(from) - COMPANY_WORTH * Math.min(COMPANY_MAX, all.filter((o) => o !== e && Math.abs(o.position.y - e.position.y) < 3 && o.position.distanceTo(e.position) < COMPANY).length)
+const BEAST = 8
+function flock(all: Entity[], from: Vec3, herd: () => Entity[] = () => []): Entity[] {
+  const beasts = all.length ? herd() : []
+  // 호글린 떼 한가운데로 들어갔다가 여섯 마리에게 받혀 2초 만에 죽었다
+  const cost = (e: Entity) => e.position.distanceTo(from) + BEAST * beasts.filter((h) => h.position.distanceTo(e.position) < 12).length - COMPANY_WORTH * Math.min(COMPANY_MAX, all.filter((o) => o !== e && Math.abs(o.position.y - e.position.y) < 3 && o.position.distanceTo(e.position) < COMPANY).length)
   return all.map((e) => [cost(e), e] as const).sort((a, b) => a[0] - b[0]).map(([, e]) => e)
 }
 
@@ -165,7 +170,7 @@ async function approach(ctx: Ctx, first: Entity) {
   let target = first
   for (let fails = 0; fails < 3;) {
     ctx.check(); ctx.progress()
-    target = flock(piglins(ctx, CHASE_RANGE), bot.entity.position)[0] ?? target
+    target = flock(piglins(ctx, CHASE_RANGE), bot.entity.position, () => hoglins(bot))[0] ?? target
     if (!target.isValid) return
     const d = target.position.distanceTo(bot.entity.position)
     if (d < GIVE_RANGE && visible(bot, target)) return

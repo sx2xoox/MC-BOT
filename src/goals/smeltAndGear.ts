@@ -1,6 +1,6 @@
 import { attempt, type Ctx } from '../core/context.ts'
 import { COOKABLE } from '../core/items.ts'
-import { canBurnPlanks, coalCount, missingGear } from '../core/planner.ts'
+import { canBurnPlanks, coalCount, missingGear, urgentIron } from '../core/planner.ts'
 import { craft, reclaimStations } from '../skills/craft.ts'
 import { count, equipBestGear, snapshot } from '../skills/inventory.ts'
 import { bunker } from '../skills/shelter.ts'
@@ -19,6 +19,10 @@ export async function smeltAndGear(ctx: Ctx) {
   if (raw().length && coalCount(snapshot(bot)) >= raw().length) await smeltTogether(ctx, raw())
   if (amount() && canBurnPlanks(snapshot(bot), amount())) await smeltTogether(ctx, raw(), await plankFuel(ctx, amount()))
   else if (count(bot, 'raw_iron') && canBurnPlanks(snapshot(bot), count(bot, 'raw_iron'))) await smelt(ctx, 'raw_iron', 64, await plankFuel(ctx, count(bot, 'raw_iron')))
+  else {
+    const s = snapshot(bot), n = urgentIron(s)
+    if (s.route === 'speedrun' && n && !coalCount(s) && canBurnPlanks(s, n)) await smelt(ctx, 'raw_iron', n, await plankFuel(ctx, n))
+  }
   for (const { item, iron } of missingGear(snapshot(bot))) {
     if (count(bot, 'iron_ingot') < iron) continue
     await craft(ctx, item)

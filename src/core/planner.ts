@@ -196,10 +196,14 @@ export function canBurnPlanks(s: Snapshot, n: number): boolean {
   return Math.max(0, ...Object.values(bySpecies)) >= planks && woodUnits(s) - planks >= WOOD_RESERVE
 }
 
+/** 장비를 만드는 데 모자란, 지금 구워야 할 원철 */
+export const urgentIron = (s: Snapshot) => Math.max(0, Math.min(s.items.raw_iron ?? 0, ironNeeded(s) - (s.items.iron_ingot ?? 0)))
+
 /** 남은 원철을 전부 제련할 연료가 있는가 */
 function fuelReady(s: Snapshot): boolean {
   const left = (s.items.raw_iron ?? 0) + rawFoodCount(s) - coalCount(s) * 8
-  return left <= 0 || canBurnPlanks(s, left)
+  // 기록을 잴 때는 당장 쓸 철만 나무로 구워도 된다. 철을 다 캐고도 석탄을 찾아 3분을 더 판 적이 있다
+  return left <= 0 || canBurnPlanks(s, left) || (s.route === 'speedrun' && !coalCount(s) && canBurnPlanks(s, urgentIron(s)))
 }
 
 /** 수정 여덟 개에 하나씩, 빗나갈 몫 네 발 */
