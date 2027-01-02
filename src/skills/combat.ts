@@ -129,14 +129,17 @@ export async function blockSpears(ctx: Ctx) {
       ctx.check(); ctx.progress()
       const foe = spearman(bot)
       if (!foe || (bot.oxygenLevel ?? 20) < 5) return
+      if (!bot.entity.isInWater && bot.entity.onGround) return // 뭍에서는 적 대응이 맡는다
+      // 던지는 놈만 보다가는 곁에 붙은 다른 놈에게 맞아 죽는다
+      const close = threats(bot).find((e) => dist(bot, e) <= 3.3)
       for (const e of Object.values(bot.entities)) if (e.name === 'trident' && !seen.has(e.id)) { seen.add(e.id); thrownAt = Date.now() }
       // 던진 것이 날아와 닿을 때까지, 그리고 다음 것을 던지기 조금 전부터
       const since = Date.now() - thrownAt, free = since > RAISE_MS && since < THROW_MS - RAISE_MS / 2
       bot.setControlState('jump', !!bot.entity.isInWater)
-      if (dist(bot, foe) <= 3.3 && Date.now() - swung >= swingMs(bot)) {
+      if (close && Date.now() - swung >= swingMs(bot)) {
         await equipWeapon(ctx)
-        await bot.lookAt(foe.position.offset(0, 1, 0), true)
-        bot.attack(foe); swung = Date.now(); attacked.set(foe.id, swung)
+        await bot.lookAt(close.position.offset(0, 1, 0), true)
+        bot.attack(close); swung = Date.now(); attacked.set(close.id, swung)
       } else if (free) {
         guard(false)
         await bot.look(Math.atan2(-way.x, -way.z), 0, true)

@@ -57,7 +57,10 @@ export async function escapeSmoke(ctx: Ctx, run = false) {
   const { bot } = ctx
   // 떨어지는 중이면 발이 닿고 나서
   for (let t = 0; t < 60 && !bot.entity.onGround && !bot.entity.isInWater; t++) await ctx.sleep(25)
-  if (!run && await rise(ctx)) return
+  const y = feet(bot).y
+  const risen = !run && await rise(ctx)
+  if (process.env.DEBUG_BOT) console.debug(`  · 연기 ${cloudsAt(bot, bot.entity.position).map((e) => `${e.name} 높이 ${e.position.y.toFixed(1)}`).join(', ')}: ${y} → ${bot.entity.position.y.toFixed(1)} ${risen ? '올라섬' : '달아남'}`)
+  if (risen) return
   const here = bot.entity.position.clone()
   const cloud = Object.values(bot.entities).filter((e) => e.isValid && /^(area_effect_cloud|dragon_fireball)$/.test(e.name ?? '')).sort((a, b) => a.position.distanceTo(here) - b.position.distanceTo(here))[0]
   if (!cloud) return
