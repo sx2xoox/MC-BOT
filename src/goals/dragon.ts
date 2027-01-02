@@ -264,14 +264,38 @@ async function raise(ctx: Ctx, post: Post) {
 async function ramp(ctx: Ctx, { stand, dir }: Post) {
   const { bot } = ctx
   const steps = [3, 2, 1].map((k) => stand.plus(dir.scaled(3 + k)).offset(0, -k, 0))
-  if (isSolid(at(bot, steps[2])) || isSolid(at(bot, steps[2].offset(0, 1, 0)))) return
+  const high = (p: Vec3) => isSolid(at(bot, p)) || isSolid(at(bot, p.offset(0, 1, 0)))
+  if (steps.every(high)) return
   const from = stand.plus(dir.scaled(7))
   if (!(await attempt(goTo(ctx, new goals.GoalNearXZ(from.x, from.z, 0), 5000)))) return
-  for (const top of steps) {
+  // 안쪽 단부터. 옆에 붙일 데가 있으면 깊은 구멍을 밑바닥부터 메우지 않고 걸쳐 놓는다
+  const braced = (p: Vec3) => [...DIRS, new Vec3(0, -1, 0)].some((v) => isSolid(at(bot, p.plus(v))))
+  for (const top of steps.reverse()) {
+    if (high(top)) continue
+    const spot = [top, top.offset(0, 1, 0)].find(braced)
+    if (spot) { await attempt(placeFiller(ctx, spot)); continue }
     let low = 0
     while (low < 5 && !isSolid(at(bot, top.offset(0, -low - 1, 0)))) low++
-    for (let up = -low; up <= 0; up++) if (!isSolid(at(bot, top.offset(0, up, 0)))) await attempt(placeFiller(ctx, top.offset(0, up, 0)))
+    for (let up = -low; up <= 0; up++) if (!(await attempt(placeFiller(ctx, top.offset(0, up, 0))))) break
   }
+}
+
+/** 바깥 바닥에서 자리까지 한 칸 턱만으로 올라올 수 있는가 */
+function paved(bot: Bot, post: Post): boolean {
+  const high = (p: Vec3) => isSolid(at(bot, p)) || isSolid(at(bot, p.offset(0, 1, 0)))
+  return runway(post).every((p) => isSolid(at(bot, p))) && [1, 2, 3].every((k) => high(post.stand.plus(post.dir.scaled(3 + k)).offset(0, -k, 0)))
+}
+/** 폭발에 날아간 길을 다시 잇는다. 자리만 남고 길이 없으면 드래곤이 코앞에 앉아도 들어가지 못한다 */
+async function pave(ctx: Ctx, post: Post) {
+  const { bot } = ctx
+  ctx.log.event('pave', { pos: feet(bot) }, '자리로 가는 길을 다시 놓음')
+  await ramp(ctx, post)
+  for (const p of runway(post).reverse()) {
+    if (isSolid(at(bot, p))) continue
+    if (!inReach(ctx, p)) { const by = post.stand.plus(post.dir.scaled(4)); await attempt(goTo(ctx, new goals.GoalNearXZ(by.x, by.z, 1), 4000)) }
+    if (!(await attempt(placeFiller(ctx, p)))) break
+  }
+  if (!paved(bot, post)) ctx.memory.ban('pave', 5000)
 }
 
 /** 고개를 이만큼 안으로 돌려 앉으면 침대가 제대로 먹힌다. 처음부터 STRAIGHT 안이면 미리 다가가도 홱 돌지 않는다 */
@@ -292,7 +316,7 @@ async function fight(ctx: Ctx, y: number) {
   const post = postFor(EAST, y)
   // 날아다니는 드래곤이 뱉은 불덩이는 30초 동안 1초에 6씩 깎는 연기를 깐다. 연기가 없는 자리에서 기다린다
   const smoky = (p: Vec3) => smokeNear(bot, p)
-  let lastPhase = -1, lastSwing = 0, traced = 0, dealt = 0, flames = 0, full = false, weave = 1
+  let lastPhase = -1, lastSwing = 0, traced = 0, traced2 = 0, dealt = 0, flames = 0, full = false, weave = 1
   let guarding = false
   const guard = (on: boolean) => { if (on === guarding) return; if (on) bot.activateItem(true); else bot.deactivateItem(); guarding = on }
   const swing = async (target: Entity, aim: Vec3) => {
@@ -350,7 +374,9 @@ async function fight(ctx: Ctx, y: number) {
     if (!(built(bot, post) && (sitting || phase === LANDING)) && shootable(ctx)) return
     // 남은 수정이 있으면 침대로 깎아도 1분이면 도로 찬다. 침대를 아끼고 블록부터 모으러 간다
     const healing = hp > SIT_LIMIT && fillerShort(ctx) > 0
-    if (healing && !sitting && phase !== LANDING && !ctx.memory.banned('scavenge') && !menaced(bot) && !smoky(bot.entity.position)) return
+    // 길을 이을 블록이 없으면 몇 번을 내려앉아도 들어가지 못한다
+    const broke = fillerCount(bot) < 8 && !(built(bot, post) && paved(bot, post))
+    if ((healing || broke) && !sitting && phase !== LANDING && !ctx.memory.banned('scavenge') && !menaced(bot) && !smoky(bot.entity.position)) return
     if (!sitting) {
       if (inSmoke(bot)) { guard(false); await escapeSmoke(ctx, bot.health > RUN_HP); await ctx.sleep(50); continue }
       if (smoky(bot.entity.position)) { guard(false); await sitOut(ctx); await ctx.sleep(50); continue }
@@ -370,6 +396,7 @@ async function fight(ctx: Ctx, y: number) {
       }
       // 내려앉기 시작했어도 아직 높으면 쌓을 틈이 있다. 발판 없이 앉으면 그 기회는 통째로 날아간다
       if ((phase !== LANDING || d.position.y - y > 10) && !built(bot, post) && !smoky(post.stand)) { await attempt(raise(ctx, post)); await ctx.sleep(50); continue }
+      if ((phase !== LANDING || d.position.y - y > 10) && built(bot, post) && !paved(bot, post) && fillerCount(bot) && !ctx.memory.banned('pave') && !smoky(post.stand.plus(post.dir.scaled(5)))) { await attempt(pave(ctx, post)); await ctx.sleep(50); continue }
       if (!smoky(bot.entity.position) && (bot.food < 18 || (bot.food < 20 && bot.health < 16)) && pickFood(bot)) { await attempt(eat(ctx, 20)); continue }
       // 연기를 가로질러 피하면 더 다친다. 가까운 데부터, 가는 길도 맑은 데로 비킨다
       const here = bot.entity.position
@@ -394,7 +421,10 @@ async function fight(ctx: Ctx, y: number) {
     // 나을 길이 없으면 기다려 봐야 더 약해질 뿐이다
     const hardy = bot.food >= 18 || pickFood(bot) ? HARDY : SPENT
     const dash = (phase === ROAR || (phase === BREATH && settled)) && lined && bot.health >= 17 && beds >= 2
+    if (process.env.DEBUG_BOT && settled && phaseAt !== traced2) { traced2 = phaseAt; console.debug(`  · 칠 틈 ${phase}: 체력 ${Math.round(bot.health)} 침대 ${beds} 자리 ${built(bot, post)} 블록 ${[post.stand, ...wallOf(post)].map((p) => at(bot, p)?.name)} 줄 ${lined} 서기 ${!!stance(post, d)} 비낌 ${off.toFixed(2)} 불 ${flames} 정면 ${full} 회복중 ${healing}`) }
     if (!settled || healing || bot.health <= 8 || (!ready(bot, post) && bot.health < hardy) || !built(bot, post) || !stance(post, d) || off > ALIGNED || (!full && !last && !dash && hp > SIT_LIMIT)) {
+      // 길이 끊겼으면 드래곤이 앉아 있는 동안에라도 잇는다. 길목은 머리에서 여섯 칸 떨어져 있다
+      if (phase !== ROAR && built(bot, post) && !paved(bot, post) && fillerCount(bot) && !ctx.memory.banned('pave') && ![3, 5].some((k) => smoky(post.stand.plus(post.dir.scaled(k))))) { await attempt(pave(ctx, post)); await ctx.sleep(50); continue }
       // 네 번째 불이 끝나면 머리 위로 날아오르며 받는다. 방패를 들고 맞는다
       if (phase === BREATH && flames >= 4 && hasShield(bot) && !smoky(bot.entity.position)) { guard(true); await bot.lookAt(d.position.offset(0, 1, 0), true); await ctx.sleep(50); continue }
       // 드래곤은 머리와 가까운 봇일수록 빨리 돌아본다(거리 제곱에 반비례). 불을 뿜는 동안 머리 옆으로 가서 조금씩 동쪽으로 끌고 온다

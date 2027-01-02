@@ -203,9 +203,11 @@ export async function scavenge(ctx: Ctx, want: number, stop: () => boolean = () 
   const { bot, memory } = ctx
   const before = fillerCount(bot), end = Date.now() + 90_000
   // 엔드의 섬에서는 얕게 걷어 낸다. 가까운 것부터 캐 내려가면 제가 판 구덩이에 갇힌다
-  const floor = feet(bot).y - (dimensionOf(bot) === 'the_end' ? 2 : 12)
+  const inEnd = dimensionOf(bot) === 'the_end', floor = feet(bot).y - (inEnd ? 2 : 12)
+  // 분수 둘레에는 드래곤을 칠 자리와 거기로 오르는 계단이 있다
+  const kept = (p: Vec3) => inEnd && Math.hypot(p.x, p.z) < 22
   // 캔 것이 밑으로 떨어져 버리지 않게 바로 밑이 막힌 것만 캔다
-  const usable = (p: Vec3) => !memory.banned(p) && p.y >= Math.max(floor, feet(bot).y - 12) && isSolid(at(bot, p.offset(0, -1, 0))) && !isSolid(at(bot, p.offset(0, 1, 0))) && safeToOpen(ctx, p)
+  const usable = (p: Vec3) => !memory.banned(p) && !kept(p) && p.y >= Math.max(floor, feet(bot).y - 12) && isSolid(at(bot, p.offset(0, -1, 0))) && !isSolid(at(bot, p.offset(0, 1, 0))) && safeToOpen(ctx, p)
   for (let fails = 0; fillerCount(bot) < want && fails < 6 && Date.now() < end && !stop();) {
     const under = feet(bot).offset(0, -1, 0)
     const p = findBlocks(ctx, SURFACE, 32, (q) => !q.equals(under) && usable(q), 1500)[0]
