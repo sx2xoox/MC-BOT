@@ -1,12 +1,12 @@
 import type { Interrupt } from '../core/engine.ts'
 import { beforeNether, eyesReady, nextStage, worksUnderground } from '../core/planner.ts'
 import { attempt, type Ctx } from '../core/context.ts'
-import { armorPieces } from '../skills/combat.ts'
+import { armorPieces, threats } from '../skills/combat.ts'
 import { isBed } from '../core/items.ts'
 import { find, hasBow, hasShield, snapshot } from '../skills/inventory.ts'
 import { bunker, canUseBed, sinkDown, sleepInBed, waitInside } from '../skills/shelter.ts'
 import { explore, leavePortal } from '../skills/move.ts'
-import { canSleepNow, isEnclosed, isNight, reachesSky } from '../skills/world.ts'
+import { canSleepNow, dimensionOf, isEnclosed, isNight, reachesSky } from '../skills/world.ts'
 
 /** 지금 단계가 굴 안에서도 계속할 수 있는 일인가 */
 const canKeepDigging = ({ bot, memory }: Ctx) => {
@@ -30,6 +30,10 @@ const trekking = ({ bot, memory }: Ctx) => {
 const canNap = (ctx: Ctx) => trekking(ctx) && outside(ctx) && canSleepNow(ctx.bot) && !!find(ctx.bot, isBed) && !ctx.bot.entity.isInWater && !ctx.memory.banned('nap') &&
   (hasBow(ctx.bot) || nextStage(snapshot(ctx.bot), ctx.memory, ctx.memory.deferredStages()) !== 'BOW') // 활시위를 줄 거미는 밤에만 나온다
 
+/** 땅속에서 일하다 밤이 되어도 마을에서 챙긴 침대가 있으면 그 자리에서 자고 넘긴다. 곧 물과 나무를 구하러 지상에 나가야 한다 */
+const napBelow = (ctx: Ctx) => snapshot(ctx.bot).route === 'speedrun' && dimensionOf(ctx.bot) === 'overworld' && !trekking(ctx) && !outside(ctx) && canSleepNow(ctx.bot) && !!find(ctx.bot, isBed) &&
+  ctx.bot.entity.onGround && !ctx.bot.entity.isInWater && !threats(ctx.bot).length && !ctx.memory.banned('nap')
+
 let exposures: number[] = []
 let outingUntil = 0
 
@@ -45,10 +49,10 @@ const geared = ({ bot }: Ctx) => armorPieces(bot) >= 1 && hasShield(bot) && bot.
 export const night: Interrupt = {
   name: '야간 대피',
   priority: 40,
-  should: (ctx) => Date.now() > ctx.memory.divingUntil && ((canNap(ctx) && !ctx.bot.entity.isInWater) || (isNight(ctx.bot) && !trekking(ctx) && ((outside(ctx) && !outing(ctx)) || !canKeepDigging(ctx)))),
+  should: (ctx) => Date.now() > ctx.memory.divingUntil && (napBelow(ctx) || (canNap(ctx) && !ctx.bot.entity.isInWater) || (isNight(ctx.bot) && !trekking(ctx) && ((outside(ctx) && !outing(ctx)) || !canKeepDigging(ctx)))),
   async run(ctx) {
     const { bot } = ctx
-    if (trekking(ctx)) { ctx.memory.ban('nap', 30_000); await sleepInBed(ctx); return }
+    if (trekking(ctx) || napBelow(ctx)) { ctx.memory.ban('nap', 30_000); await sleepInBed(ctx); return }
     await leavePortal(ctx)
     const hid = outside(ctx) && !isEnclosed(bot)
     if (reachesSky(bot)) {

@@ -12,7 +12,7 @@ import { count, equipBestGear, snapshot } from '../skills/inventory.ts'
 import { goInTown, goals, goTo } from '../skills/move.ts'
 import { at } from '../skills/world.ts'
 
-const SIGHT = 128, FAR = 320, MAX_MS = 110_000, HAY = 4, MAX_CHESTS = 5
+const SIGHT = 128, FAR = 320, NEAR = 48, MAX_MS = 110_000, HAY = 4, MAX_CHESTS = 5
 const GOODS = /^(iron|gold)_ingot$|^(diamond|obsidian|bread|coal|flint_and_steel|flint|bucket|iron_ore|arrow|bow|string|hay_block|wheat|stick)$|^(iron|diamond)_(pickaxe|sword|axe|chestplate|leggings|helmet|boots)$|^golden_boots$|_log$/
 /** 마을임을 알리는 블록. 들판에는 없다 */
 const SIGNS = ['bell', 'hay_block', 'composter', 'lectern', 'smithing_table', 'blast_furnace', 'cartography_table', 'fletching_table']
@@ -27,12 +27,7 @@ export async function village(ctx: Ctx) {
   if (spot) {
     log.event('village', { spot }, `마을이 있을 자리로 감 @ (${spot.x}, ${spot.z}), ${Math.round(far(spot, bot.entity.position))}칸`)
     const to = new Vec3(spot.x + 8, bot.entity.position.y, spot.z + 8)
-    for (let leg = 0; leg < 12 && !sighted() && far(to, bot.entity.position) > 16; leg++) {
-      if (await runStraight(ctx, to, 15_000, 8, sighted) < 6) {
-        const p = bot.entity.position, d = Math.min(20, far(to, p)), a = Math.atan2(to.z - p.z, to.x - p.x)
-        await attempt(goTo(ctx, new goals.GoalNearXZ(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, 4), 10_000))
-      }
-    }
+    for (let leg = 0; leg < 12 && !sighted() && far(to, bot.entity.position) > 16; leg++) await head(ctx, to, 8, sighted)
   }
   const beds = Object.keys(bot.registry.blocksByName).filter(isBed)
   const since = memory.villageSince ??= Date.now()
@@ -50,6 +45,8 @@ export async function village(ctx: Ctx) {
       ctx.check(); ctx.progress()
       const p = next()
       if (!p) break
+      // 멀리서는 청크가 덜 와서 길을 셈해 봐야 도중에 끊긴다. 곧장 달려 다가간다
+      if (far(p, bot.entity.position) > NEAR && !missed.has(String(p))) { for (let leg = 0; leg < 6 && far(p, bot.entity.position) > NEAR; leg++) await head(ctx, p, NEAR - 8) }
       // 두 칸 거리면 담 너머에서 캐고는 침대를 방 안에 두고 온다. 바로 옆 칸은 언제나 같은 방이다
       const t0 = Date.now()
       const went = await attempt(goInTown(ctx, p, isBed(at(bot, p)?.name ?? '') ? 1 : 2, 8_000 + bot.entity.position.distanceTo(p) * 300))
@@ -63,6 +60,14 @@ export async function village(ctx: Ctx) {
     log.event('village', { beds: bedCount(snapshot(bot)), hay: count(bot, 'hay_block'), before: start.items }, `마을에서 침대 ${bedCount(snapshot(bot))}개, 건초 ${count(bot, 'hay_block')}개, 철 ${count(bot, 'iron_ingot')}개 (${Math.round((Date.now() - since) / 1000)}초)`)
   }
   memory.looted = true
+}
+
+/** to 쪽으로 곧장 달리고, 막히면 조금만 길을 셈해 넘어간다 */
+async function head(ctx: Ctx, to: Vec3, within: number, stop?: () => boolean) {
+  const { bot } = ctx
+  if (await runStraight(ctx, to, 15_000, within, stop) >= 6 || stop?.()) return
+  const p = bot.entity.position, d = Math.min(20, far(to, p)), a = Math.atan2(to.z - p.z, to.x - p.x)
+  await attempt(goTo(ctx, new goals.GoalNearXZ(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, 4), 10_000))
 }
 
 async function loot(ctx: Ctx, pos: ReturnType<typeof findBlocks>[number]) {
