@@ -33,7 +33,8 @@ export async function getIron(ctx: Ctx) {
     }
     await keepSparePickaxe(ctx, 'pickaxe', 2)
     // 맨몸으로 30개를 다 모을 때까지 버티는 것보다, 모이는 대로 입는 편이 훨씬 덜 죽는다
-    if (needIron && ironCount(s) >= BATCH_IRON && coalCount(s) >= 3) { await smeltAndGear(ctx); continue }
+    // 스피드런은 필요한 철이 적어, 두 번 굽느라 기다리는 1분이 더 아깝다
+    if (s.route !== 'speedrun' && needIron && ironCount(s) >= BATCH_IRON && coalCount(s) >= 3) { await smeltAndGear(ctx); continue }
     try {
       await huntOre(ctx, oreNames(needIron, needCoal), () => { const n = state(); return !n.needIron && !n.needCoal })
     } catch (err) {

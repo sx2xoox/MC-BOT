@@ -8,7 +8,7 @@ import { craft, craftOnce, openStation, reclaimStations, uninterrupted } from '.
 import { count, equipBestGear, find, hasShield, snapshot } from './inventory.ts'
 import { at } from './world.ts'
 
-const MAX_FURNACES = 6
+const MAX_FURNACES = 8
 const [INPUT_SLOT, FUEL_SLOT, OUTPUT_SLOT] = [0, 1, 2]
 
 async function withFurnace(ctx: Ctx, pos: Vec3, fn: (f: Furnace) => Promise<void>) {
