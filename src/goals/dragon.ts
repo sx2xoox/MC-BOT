@@ -395,6 +395,8 @@ async function fight(ctx: Ctx, y: number) {
     if (!sitting) {
       if (inSmoke(bot)) { guard(false); await escapeSmoke(ctx, bot.health > RUN_HP); await ctx.sleep(50); continue }
       if (smoky(bot.entity.position)) { guard(false); await sitOut(ctx); await ctx.sleep(50); continue }
+      // 날아오를 때는 동쪽 길목 위를 훑고 간다. 벽 뒤 자리에 있으면 머리 위로 지나가고, 길목으로 나서면 받힌다
+      if (phase === 4 && ready(bot, post) && Date.now() - phaseAt < 2500) { guard(hasShield(bot)); await bot.lookAt(d.position.offset(0, 1, 0), true); await ctx.sleep(50); continue }
       // 날아다니는 몸에 부딪히면 9씩 깎이고 밀려난다
       const charging = d.position.distanceTo(bot.entity.position) < 16 && hasShield(bot)
       guard(charging)
@@ -443,6 +445,9 @@ async function fight(ctx: Ctx, y: number) {
     if (!settled || healing || (bot.health <= 8 && !finish) || (!ready(bot, post) && bot.health < hardy) || !built(bot, post) || !stance(post, d) || off > ALIGNED || (!full && !last && !dash && hp > SIT_LIMIT)) {
       // 길이 끊겼으면 드래곤이 앉아 있는 동안에라도 잇는다. 길목은 머리에서 여섯 칸 떨어져 있다
       if (phase !== ROAR && built(bot, post) && !paved(bot, post) && fillerCount(bot) && !ctx.memory.banned('pave') && ![3, 5].some((k) => smoky(post.stand.plus(post.dir.scaled(k))))) { await attempt(pave(ctx, post)); await ctx.sleep(50); continue }
+      // 방패가 없으면 날아오르기 전에 길목 옆으로 비켜선다
+      const aside = waitAt(post.dir, y, bot.entity.position.z < 0 ? -12 : 12)
+      if (phase === BREATH && flames >= 4 && !hasShield(bot) && !smoky(aside)) { await near(aside); await bot.look(bot.entity.yaw, -1.2, true); await ctx.sleep(50); continue }
       // 네 번째 불이 끝나면 머리 위로 날아오르며 받는다. 방패를 들고 맞는다
       if (phase === BREATH && flames >= 4 && hasShield(bot) && !smoky(bot.entity.position)) { guard(true); await bot.lookAt(d.position.offset(0, 1, 0), true); await ctx.sleep(50); continue }
       // 드래곤은 머리와 가까운 봇일수록 빨리 돌아본다(거리 제곱에 반비례). 불을 뿜는 동안 머리 옆으로 가서 조금씩 동쪽으로 끌고 온다
