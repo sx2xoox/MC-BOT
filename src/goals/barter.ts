@@ -12,7 +12,7 @@ import { count, dropJunk, equipBestGear, find, snapshot } from '../skills/invent
 import { goNear } from '../skills/move.ts'
 import { routeTo } from '../skills/route.ts'
 import { DIRS, at, isLava, touchesLava } from '../skills/world.ts'
-import { stockUp, travel } from './blazeRods.ts'
+import { SIGHT, stockUp, travel } from './blazeRods.ts'
 import { stockPicks } from '../skills/picks.ts'
 
 /** 1.16.1에서 금괴 하나가 주는 진주의 기댓값 (423번에 20번, 4~8개) */
@@ -68,20 +68,45 @@ export async function barter(ctx: Ctx) {
   // 금을 신기 전에 나를 보고 화난 놈은 30초가 지나야 가라앉는다
   if (!truced()) { ctx.progress(); await ctx.sleep(1000); return }
   const near = piglins(ctx)
-  if (!near.length) return travel(ctx) // 걷다 보면 온다. 굴 밖의 무리는 64칸 안에 들어와야 보인다
+  if (!near.length) return seekHome(ctx) // 걷다 보면 온다. 굴 밖의 무리는 64칸 안에 들어와야 보인다
   log.event('barter', { piglins: near.length, gold: count(bot, 'gold_ingot') }, `피글린 ${near.length}마리, 금괴 ${count(bot, 'gold_ingot')}개`)
   await approach(ctx, flock(near, bot.entity.position)[0])
   await trade(ctx)
   await glean(ctx)
 }
 
+/** 피글린은 진홍빛 숲에 떼로 산다. 아무 데로나 파 나가면 몇백 칸을 가도 못 만난다 */
+const homes: Vec3[] = [], visited: Vec3[] = []
+const HOME_RANGE = 28
+const level = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z)
+function homeland(ctx: Ctx): Vec3 | undefined {
+  const here = ctx.bot.entity.position
+  const fresh = (p: Vec3) => !visited.some((v) => level(v, p) < HOME_RANGE)
+  const near = homes.find((p) => level(p, here) < ROUTE_NEAR)
+  if (near && fresh(near)) visited.push(near)
+  for (const p of findBlocks(ctx, ['crimson_nylium'], SIGHT, undefined, 200)) if (!homes.some((h) => level(h, p) < HOME_RANGE)) homes.push(p)
+  for (const e of piglins(ctx)) if (!homes.some((h) => level(h, e.position) < HOME_RANGE)) homes.push(e.position.floored())
+  return homes.filter((p) => fresh(p) && level(p, here) >= ROUTE_NEAR).sort((a, b) => level(a, here) - level(b, here))[0]
+}
+const ROUTE_NEAR = 24
+async function seekHome(ctx: Ctx) {
+  const home = homeland(ctx)
+  if (!home) return travel(ctx)
+  ctx.log.event('homeland', { pos: home }, `피글린이 사는 진홍빛 숲으로 감 @ ${home} (${Math.round(level(home, ctx.bot.entity.position))}칸)`)
+  const from = ctx.bot.entity.position.clone()
+  await travel(ctx, home)
+  // 더 다가가지 못했으면 거기는 그만 간다
+  if (level(home, ctx.bot.entity.position) < 40 || level(from, ctx.bot.entity.position) < 8) visited.push(home)
+}
+
 async function mineGold(ctx: Ctx, want: number) {
   const { bot, memory, log } = ctx
+  homeland(ctx)
   await stockUp(ctx)
   await stockPicks(ctx) // 금을 찾아 오래 돌아다니면 나무부터 떨어진다. 숲에 있을 때 줄기를 캐 둔다
   const watchers = piglins(ctx, 40)
   const ore = findBlocks(ctx, [ORE], ORE_RANGE, (p) => p.y >= ABOVE_SEA && !memory.banned(p) && !touchesLava(bot, p) && !watchers.some((e) => e.position.distanceTo(p) < WITNESS), 64)[0]
-  if (!ore) return travel(ctx, undefined, [ORE])
+  if (!ore) { const home = homeland(ctx); return home ? travel(ctx, home, [ORE], true) : travel(ctx, undefined, [ORE]) }
   const before = gold(ctx)
   const reached = await attempt(routeTo(ctx, besides(ctx, ore)))
   // 금을 캐면 열여섯 칸 안의 피글린은 벽 너머에서도, 금 부츠를 신었어도 덤빈다. 가는 사이 다가왔으면 다른 광석부터 캔다
