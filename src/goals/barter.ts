@@ -11,7 +11,7 @@ import { findBlocks, mineVein } from '../skills/gather.ts'
 import { count, dropJunk, equipBestGear, find, snapshot } from '../skills/inventory.ts'
 import { goNear } from '../skills/move.ts'
 import { routeTo } from '../skills/route.ts'
-import { DIRS, touchesLava } from '../skills/world.ts'
+import { DIRS, at, isLava, touchesLava } from '../skills/world.ts'
 import { stockUp, travel } from './blazeRods.ts'
 
 /** 1.16.1에서 금괴 하나가 주는 진주의 기댓값 (423번에 20번, 4~8개) */
@@ -33,6 +33,7 @@ const LONELY_MS = 4000
 const IDLE_MS = 12_000
 /** 마지막 금괴의 답이 땅에 떨어질 때까지 */
 const SETTLE_MS = 2000
+const GLEAN_RANGE = 24
 const ORE = 'nether_gold_ore'
 /** 네더의 용암 바다는 y 31까지 찬다. 그보다 밑의 광석을 캐러 들어가면 터진 벽으로 바다가 쏟아진다 */
 const ABOVE_SEA = 34
@@ -48,6 +49,7 @@ export async function barter(ctx: Ctx) {
   const { bot, log } = ctx
   const short = PEARLS - pearlCount(snapshot(bot))
   const want = Math.min(MAX_GOLD, Math.max(MIN_GOLD, Math.ceil((short / PEARLS_PER_INGOT) * 1.1))) + (gilded(bot) ? 0 : BOOTS)
+  if (!threats(bot).length) await glean(ctx)
   // 이미 거래를 시작했으면 금이 떨어질 때까지 한다
   const trading = gilded(bot) && count(bot, 'gold_ingot') > 0 && piglins(ctx, 24).length > 0
   // 금 없이 눈에 띄면 떼로 덤비므로, 부츠 몫이 모이는 대로 먼저 신는다
@@ -63,6 +65,7 @@ export async function barter(ctx: Ctx) {
   log.event('barter', { piglins: near.length, gold: count(bot, 'gold_ingot') }, `피글린 ${near.length}마리, 금괴 ${count(bot, 'gold_ingot')}개`)
   await approach(ctx, near[0])
   await trade(ctx)
+  await glean(ctx)
 }
 
 async function mineGold(ctx: Ctx, want: number) {
@@ -121,6 +124,24 @@ async function approach(ctx: Ctx, first: Entity) {
 /** 금을 왼손에 들고 들여다보는 중인가 */
 const admiring = (e: Entity) => (e.equipment ?? []).some((i) => i?.name === 'gold_ingot')
 
+/** 땅에 떨어진 대가. 진주부터, 가까운 것부터 */
+const loot = ({ bot, memory }: Ctx, range: number) => Object.values(bot.entities)
+  .filter((e) => e.name === 'item' && e.isValid && WANTED.test(dropName(e) ?? '') && !memory.banned(`loot${e.id}`) && e.position.distanceTo(bot.entity.position) < range && !isLava(at(bot, e.position.floored())))
+  .sort((a, b) => Number(dropName(b) === 'ender_pearl') - Number(dropName(a) === 'ender_pearl') || a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))
+/** 줍지 못하고 남은 대가를 길을 내서라도 챙긴다. 금 서른 개에 한 번 나오는 진주를 몇 칸 옆에 두고 떠나곤 했다 */
+async function glean(ctx: Ctx) {
+  const { bot, memory } = ctx
+  for (let n = 0; n < 8; n++) {
+    const drop = loot(ctx, GLEAN_RANGE)[0]
+    if (!drop) return
+    ctx.progress()
+    const p = drop.position.floored()
+    if (!(await attempt(goNear(ctx, p, 0, 4000)))) await attempt(routeTo(ctx, p, undefined, 1))
+    await ctx.sleep(300)
+    if (bot.entities[drop.id]) memory.ban(`loot${drop.id}`, 60_000)
+  }
+}
+
 async function trade(ctx: Ctx) {
   const { bot, memory, log } = ctx
   const pearls = () => count(bot, 'ender_pearl')
@@ -151,6 +172,8 @@ async function trade(ctx: Ctx) {
       // 먼 데로 던지면 주우러 걸어오느라 몇 초씩 놀린다. 팔이 닿을 만큼 다가가서 준다
       const loose = piglins(ctx, CHASE_RANGE)
       if (!crowd.some(admiring) && !left && loose[0] && (loose[0].position.distanceTo(bot.entity.position) > GIVE_RANGE || !visible(bot, loose[0])) && count(bot, 'gold_ingot')) await approach(ctx, loose[0])
+      // 금을 던지는 데만 매달리면 진주가 옆에서 굴러다니다 시야를 벗어난다
+      if (loot(ctx, 9).some((e) => dropName(e) === 'ender_pearl') && !threats(bot).length) await glean(ctx)
       if (crowd.length && left < crowd.length && count(bot, 'gold_ingot') && Date.now() - lastGive > 400) { await give(crowd); lastGive = Date.now() }
       else if (!threats(bot).length) await attempt(pickup(ctx, 9, (n) => WANTED.test(n), 2000))
       await ctx.sleep(150)
