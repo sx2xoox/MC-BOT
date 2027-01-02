@@ -5,7 +5,7 @@ import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { dig, gatherFiller, inReach, placeFiller, safeToOpen } from './blocks.ts'
 import { equipToolFor, fillerCount, usesLeft, WORN_OUT } from './inventory.ts'
 import { centerOn, stepTo } from './move.ts'
-import { DIRS, FACES, HARMFUL, at, falls, feet, isLava, isLiquid, isPassable, isSolid, touchesLava } from './world.ts'
+import { DIRS, FACES, HARMFUL, at, dimensionOf, falls, feet, isLava, isLiquid, isPassable, isSolid, touchesLava } from './world.ts'
 
 /** 발 위치에서 수평 1칸 + 수직 dy(-1·0·1)로 나아갈 때 비워야 할 칸과 바닥 */
 export function stepPlan(from: Vec3, dir: Vec3, dy: -1 | 0 | 1) {
@@ -102,6 +102,61 @@ function fillerGuard(ctx: Ctx): () => Promise<void> {
   }
 }
 
+/** 이보다 얕으면 계단이 낫다 */
+const SHAFT = 5
+/** 몸이 들어갈 빈 곳으로 이만큼까지는 다치지 않고 떨어진다 */
+const SHAFT_DROP = 3
+/**
+ * 발밑을 곧장 파 내려간다. 계단은 한 칸에 셋을 캐고 걸음까지 더해 세 배 넘게 걸린다.
+ * 밑에 용암·물·깊은 굴이 있으면 그 위에서 멈춘다. 내려간 칸 수를 돌려준다.
+ */
+export async function sink(ctx: Ctx, toY: number, stop: () => boolean = () => false): Promise<number> {
+  const { bot } = ctx
+  const start = feet(bot)
+  if (ctx.config.route !== 'speedrun' || start.y - toY < SHAFT || dimensionOf(bot) !== 'overworld') return 0
+  const x = start.x, z = start.z, cell = (y: number) => start.offset(0, y - start.y, 0)
+  /** y 칸을 캐고 그 밑으로 내려서도 되는가 */
+  const ok = (y: number) => {
+    const b = at(bot, cell(y))
+    if (!b || isLiquid(b) || touchesLava(bot, cell(y)) || (isSolid(b) && !(b.diggable && safeToOpen(ctx, cell(y))))) return false
+    for (let d = 1; d <= SHAFT_DROP + 1; d++) {
+      const under = at(bot, cell(y - d))
+      if (!under || isLiquid(under) || touchesLava(bot, cell(y - d))) return false
+      if (isSolid(under)) return !HARMFUL.has(under.name)
+    }
+    return false
+  }
+  if (!ok(start.y - 1)) return 0
+  const checkPickaxe = pickaxeGuard(ctx)
+  const began = Date.now()
+  try {
+    await centerOn(ctx, start)
+    for (let y = feet(bot).y; y > toY && !stop(); y = feet(bot).y) {
+      checkPickaxe()
+      const f = feet(bot)
+      if (f.x !== x || f.z !== z || !ok(y - 1)) break
+      const under = at(bot, cell(y - 1))!
+      if (isSolid(under)) {
+        await equipToolFor(ctx, under)
+        const ticks = ticksFor(bot, under)
+        const quick = ticks <= SLOW_TICKS && bot.heldItem?.name.endsWith('_pickaxe') && usesLeft(bot.heldItem) > WORN_OUT
+        if (quick) {
+          const drill = startDrill(bot)
+          drill.aim([cell(y - 1)])
+          try { for (const end = Date.now() + ticks * 50 + 600; isSolid(at(bot, cell(y - 1))) && Date.now() < end;) { ctx.check(); await ctx.sleep(25) } } finally { drill.stop() }
+        }
+        if (isSolid(at(bot, cell(y - 1)))) await dig(ctx, cell(y - 1))
+      }
+      for (let t = 0; t < 40 && (feet(bot).y >= y || !bot.entity.onGround); t++) await ctx.sleep(25)
+      if (feet(bot).y >= y) break
+      ctx.progress()
+    }
+  } catch (err) { if (!(err instanceof SkillFailed)) throw err }
+  const down = start.y - feet(bot).y
+  if (process.env.DEBUG_BOT) console.debug(`  · 곧장 파 내려감 ${down}칸 ${((Date.now() - began) / 1000).toFixed(1)}초`)
+  return down
+}
+
 /** pos 근처(손 닿는 거리)까지 계단식으로 판다. */
 export async function tunnelTo(ctx: Ctx, pos: Vec3, range = 2, opts: TunnelOptions = {}) {
   const { bot } = ctx
@@ -126,6 +181,7 @@ export async function tunnelTo(ctx: Ctx, pos: Vec3, range = 2, opts: TunnelOptio
       const turn = DIRS[(DIRS.findIndex((v) => v.equals(lastDir)) + 1) % 4]
       dirs.splice(dirs.indexOf(turn), 1); dirs.unshift(turn)
     }
+    if (dy < 0 && await sink(ctx, pos.y + 1) > 0) { if (opts.onStep && await opts.onStep()) return; continue }
     let moved = false
     for (const dir of dirs) {
       if (await tunnelStep(ctx, dir, dy) || (dy !== 0 && await tunnelStep(ctx, dir, 0))) { lastDir = dir; moved = true; break }

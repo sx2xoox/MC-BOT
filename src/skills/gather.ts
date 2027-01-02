@@ -7,7 +7,7 @@ import { dig, inReach, pickup, safeToOpen } from './blocks.ts'
 import { isHostile } from './combat.ts'
 import { count, dropJunk, snapshot } from './inventory.ts'
 import { distance, goNear, goals, goTo, standable } from './move.ts'
-import { tunnelAlong, tunnelTo } from './tunnel.ts'
+import { sink, tunnelAlong, tunnelTo } from './tunnel.ts'
 import { DIRS, FACES, at, exposed, feet, isAir, isLiquid, isNight, reachesSky } from './world.ts'
 
 /** 가까운 순으로 블록 위치를 찾는다. */
@@ -177,6 +177,8 @@ export async function huntOre(ctx: Ctx, names: string[], done: () => boolean, de
     return
   }
   // 노출된 광석이 없음 → 목표 높이까지 내려가 파면서 새로 드러나는 광석을 찾는다
+  // 내려가는 동안 곁에 드러나는 것이 있으면 거기서 멈춘다
+  await sink(ctx, depth, () => done() || findBlocks(ctx, names, 6, reachable, 8).length > 0)
   await tunnelAlong(ctx, 24, () => (feet(bot).y > depth + 1 ? -1 : feet(bot).y < depth - 4 ? 1 : 0), async () => {
     const near = findBlocks(ctx, names, 6, reachable, 8)[0]
     if (near) await mineVein(ctx, near)
