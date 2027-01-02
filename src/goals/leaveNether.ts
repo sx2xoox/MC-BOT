@@ -4,8 +4,9 @@ import { exitPoint } from '../core/stronghold.ts'
 import { travel } from './blazeRods.ts'
 import { usePortal } from './enterNether.ts'
 import { salvage } from './salvage.ts'
-import { inDen, slipAway } from '../skills/den.ts'
+import { findDen, inDen, slipAway } from '../skills/den.ts'
 import { count, fillerCount } from '../skills/inventory.ts'
+import { findBlocks } from '../skills/gather.ts'
 import { restock } from '../skills/route.ts'
 import { leavePortal } from '../skills/move.ts'
 
@@ -14,7 +15,11 @@ const WALL_OBSIDIAN = 4, TRIP_BLOCKS = 32
 /** 요새가 놓이는 고리 밑까지 네더로 질러간 뒤(한 칸이 지상의 여덟 칸) 가져온 흑요석으로 포탈을 지어 나간다. */
 export async function leaveNether(ctx: Ctx) {
   const { bot, memory } = ctx
-  if (memory.den) { const den = memory.den; if (inDen(bot, den)) await slipAway(ctx, den); memory.den = null }
+  // 다시 접속해 방을 잊었어도 스포너 곁이면 같은 자리를 다시 찾는다
+  const spawner = memory.den ? undefined : findBlocks(ctx, ['spawner'], 6, undefined, 1)[0]
+  const den = memory.den ?? (spawner ? findDen(ctx, spawner) : null)
+  memory.den = null
+  if (den && (inDen(bot, den) || spawner)) await slipAway(ctx, den)
   const p = bot.entity.position
   const to = exitPoint(p.x, p.z)
   // 엔더맨 사냥에 블록을 다 쓰고 길을 나서면 낭떠러지도 못 건너고, 적이 몰려도 숨지 못한다

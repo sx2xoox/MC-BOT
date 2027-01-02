@@ -1,6 +1,7 @@
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { CLICKABLE, dig, placeAt, placeFiller, safeToOpen } from '../skills/blocks.ts'
+import { isHostile } from '../skills/combat.ts'
 import { equip, find } from '../skills/inventory.ts'
 import { goals, goTo, stepTo } from '../skills/move.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
@@ -73,6 +74,8 @@ async function approach(ctx: Ctx, site: Site) {
 function findSite(ctx: Ctx): Site | undefined {
   const { bot } = ctx
   const from = feet(bot)
+  // 블레이즈가 보는 데서 지으면 짓는 내내 맞는다. 그때는 파는 수고가 들어도 바위 속이 낫다
+  const watched = dimensionOf(bot) === 'the_nether' && Object.values(bot.entities).some((e) => e.isValid && isHostile(e) && e.position.distanceTo(from.offset(0.5, 0, 0.5)) < 32)
   let best: Site | undefined
   let bestCost = Infinity
   for (let y = -5; y <= 2; y++) for (let x = -SITE_RANGE; x <= SITE_RANGE; x++) for (let z = -SITE_RANGE; z <= SITE_RANGE; z++) for (const dir of DIRS) {
@@ -84,8 +87,8 @@ function findSite(ctx: Ctx): Site | undefined {
       if (!isSolid(at(bot, floor))) cost += 4
       for (let up = 0; up < 5; up++) {
         const p = cell(site, across, up, depth)
-        if (isPassable(at(bot, p))) { if (touchesLava(bot, p)) cost = Infinity; continue }
-        cost += at(bot, p)?.diggable && safeToOpen(ctx, p) ? 1 : Infinity // 네더 천장의 기반암은 캘 수 없다
+        if (isPassable(at(bot, p))) { cost = touchesLava(bot, p) ? Infinity : cost + (watched ? 1.5 : 0); continue }
+        cost += at(bot, p)?.diggable && at(bot, p)!.name !== 'spawner' && safeToOpen(ctx, p) ? 1 : Infinity // 네더 천장의 기반암은 캘 수 없다
       }
     }
     if (cost < bestCost) { best = site; bestCost = cost }
