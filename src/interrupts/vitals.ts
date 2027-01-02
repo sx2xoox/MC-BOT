@@ -13,7 +13,7 @@ import { canLookDown, canPerch, canStandOff, lookDown, standOff } from '../goals
 import { holding, inDen } from '../skills/den.ts'
 import { tunnelAlong } from '../skills/tunnel.ts'
 import { DIRS, dimensionOf, isEnclosed } from '../skills/world.ts'
-import { fillerCount, hasShield } from '../skills/inventory.ts'
+import { count, fillerCount, hasShield } from '../skills/inventory.ts'
 
 const WARDEN_RANGE = 26
 let wardenRetryAt = 0
@@ -125,6 +125,6 @@ export const hunger: Interrupt = {
   name: '식사',
   priority: 60,
   // 허기 18 미만이면 자연 회복이 멈추므로, 다쳤을 때는 더 일찍 먹는다
-  should: ({ bot, memory }) => (bot.food <= 14 || (bot.health <= (inDen(bot, memory.den) ? 17 : 14) && bot.food < 18)) && !!pickFood(bot) && !grabbed(bot) && !smokeNear(bot, bot.entity.position) && !isBracing() && !underHead(bot),
+  should: ({ bot, memory }) => (bot.food <= 14 || (bot.health <= (inDen(bot, memory.den) || (dimensionOf(bot) === 'the_nether' && count(bot, (n) => /^(cooked_|bread|baked_)/.test(n)) >= 5) ? 17 : 14) && bot.food < 18)) && !!pickFood(bot) && !grabbed(bot) && !smokeNear(bot, bot.entity.position) && !isBracing() && !underHead(bot),
   run: (ctx) => eat(ctx, 18),
 }

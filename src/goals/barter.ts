@@ -45,6 +45,9 @@ const piglins = ({ bot, memory }: Ctx, range = PIGLIN_RANGE) => Object.values(bo
   .filter((e) => e.name === 'piglin' && e.isValid && !baby(e) && !memory.banned(`piglin${e.id}`) && (range === PIGLIN_RANGE ? Math.hypot(e.position.x - bot.entity.position.x, e.position.z - bot.entity.position.z) : e.position.distanceTo(bot.entity.position)) < range)
   .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))
 
+const SPENT = 3
+let spending = false
+
 /** 금광석을 캐 금괴를 만들고, 피글린에게 던져 진주와 실과 흑요석을 받는다. */
 export async function barter(ctx: Ctx) {
   const { bot, log } = ctx
@@ -52,7 +55,10 @@ export async function barter(ctx: Ctx) {
   const want = Math.min(MAX_GOLD, Math.max(MIN_GOLD, Math.ceil((short / PEARLS_PER_INGOT) * 1.1))) + (gilded(bot) ? 0 : BOOTS)
   if (!threats(bot).length) await glean(ctx)
   // 이미 거래를 시작했으면 금이 떨어질 때까지 한다
-  const trading = gilded(bot) && count(bot, 'gold_ingot') > 0 && piglins(ctx, 24).length > 0
+  // 한 번 다 모았으면 거의 쓸 때까지는 무리를 찾아간다. 한두 개 모자란다고 피글린 곁에서 광석을 캐다 맞아 죽었다
+  if (gold(ctx) >= want) spending = true
+  else if (gold(ctx) < SPENT) spending = false
+  const trading = gilded(bot) && count(bot, 'gold_ingot') > 0 && (spending || piglins(ctx, 24).length > 0)
   // 금 없이 눈에 띄면 떼로 덤비므로, 부츠 몫이 모이는 대로 먼저 신는다
   if (!gilded(bot) && gold(ctx) >= BOOTS && !threats(bot).length) await attempt(mint(ctx))
   if (!trading && gold(ctx) < want) return mineGold(ctx, want)
@@ -80,7 +86,7 @@ async function mineGold(ctx: Ctx, want: number) {
   const reached = await attempt(routeTo(ctx, besides(ctx, ore)))
   // 금을 캐면 열여섯 칸 안의 피글린은 벽 너머에서도, 금 부츠를 신었어도 덤빈다. 가는 사이 다가왔으면 다른 광석부터 캔다
   if (reached && piglins(ctx, 17).length) { memory.ban(ore, 45_000); return }
-  if (!reached || !(await mineVein(ctx, ore))) { memory.ban(ore, 10 * 60_000); return }
+  if (!reached || !(await mineVein(ctx, ore, () => piglins(ctx, 17).length > 0))) { memory.ban(ore, 10 * 60_000); return }
   log.event('gold', { have: gold(ctx), want }, `금 ${before} → ${gold(ctx)}/${want}`)
 }
 /** 광석 곁에서 그나마 안전하게 설 칸 */

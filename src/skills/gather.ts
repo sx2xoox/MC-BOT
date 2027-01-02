@@ -65,7 +65,7 @@ const picked = new Map<string, number[]>()
 const MAX_PICKS = 4, PICK_WINDOW = 120_000
 
 /** 광맥 하나를 통째로 캔다. */
-export async function mineVein(ctx: Ctx, start: Vec3) {
+export async function mineVein(ctx: Ctx, start: Vec3, stop: () => boolean = () => false) {
   const { bot, memory } = ctx
   const name = at(bot, start)?.name ?? ''
   // 다가가다 익사 회피 같은 일로 매번 끊기면 실패로 잡히지 않아 같은 광석으로 끝없이 돌아간다
@@ -75,6 +75,7 @@ export async function mineVein(ctx: Ctx, start: Vec3) {
   const names = [IRON_ORES, COAL_ORES, DIAMOND_ORES].find((g) => g.includes(name)) ?? [name]
   let mined = 0
   for (const p of vein(ctx, start, names)) {
+    if (stop()) break
     if (names === COAL_ORES && count(bot, 'coal') >= MAX_COAL) break
     if (!names.includes(at(bot, p)?.name ?? '')) continue
     if (!safeToOpen(ctx, p)) { memory.ban(p, 600_000); continue }
