@@ -12,6 +12,7 @@ export const STONE_BLOCKS = ['stone', 'cobblestone', 'mossy_cobblestone', 'deeps
 export const FILLER_BLOCKS = ['dirt', 'andesite', 'diorite', 'granite', 'tuff', 'netherrack', 'nether_bricks', 'soul_sand', 'soul_soil', 'basalt', 'blackstone', 'nether_wart_block', 'warped_wart_block', 'end_stone', 'cobbled_deepslate', 'cobblestone']
 
 export const IRON_ORES = ['iron_ore', 'deepslate_iron_ore']
+export const GOLD_ORES = ['gold_ore', 'deepslate_gold_ore']
 export const DIAMOND_ORES = ['diamond_ore', 'deepslate_diamond_ore']
 export const COAL_ORES = ['coal_ore', 'deepslate_coal_ore']
 
@@ -55,7 +56,7 @@ export const JUNK_KEEP: Record<string, number> = {
   gravel: 4, sand: 0, red_sand: 0, flint: 5, wheat_seeds: 0, rotten_flesh: 0, bone: 0, string: 128, arrow: 64,
   gunpowder: 0, spider_eye: 0, feather: 8, leather: 0, egg: 0, pointed_dripstone: 0, dripstone_block: 0,
   furnace: 1, cocoa_beans: 0, amethyst_block: 0, moss_carpet: 0, azalea: 0, flowering_azalea: 0, rail: 0, smooth_basalt: 0, glow_lichen: 0, kelp: 0, ink_sac: 0, magma_block: 0, shroomlight: 0, crimson_roots: 0, warped_roots: 0,
-  clay_ball: 0, raw_copper: 0, redstone: 0, lapis_lazuli: 0, copper_ingot: 0, raw_gold: 0, rabbit_hide: 0, moss_block: 0, sandstone: 0, short_grass: 0, stick: 32,
+  clay_ball: 0, raw_copper: 0, redstone: 0, lapis_lazuli: 0, copper_ingot: 0, raw_gold: 8, rabbit_hide: 0, moss_block: 0, sandstone: 0, short_grass: 0, stick: 32,
 }
 
 const USEFUL = /_(pickaxe|sword|axe|shovel|helmet|chestplate|leggings|boots|log|stem|planks|wool|bed)$|^(bow|arrow|shield|shears|string|feather|flint|gravel|flint_and_steel|stick|crafting_table|furnace|coal|charcoal|raw_iron|iron_ingot|raw_gold|gold_ingot|gold_nugget|golden_boots|diamond|obsidian|ender_pearl|ender_eye|blaze_rod|blaze_powder|bread)$|bucket$/

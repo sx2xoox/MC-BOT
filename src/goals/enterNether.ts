@@ -1,5 +1,6 @@
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
+import { wearGoldBoots } from '../skills/boots.ts'
 import { CLICKABLE, dig, placeAt, placeFiller, safeToOpen } from '../skills/blocks.ts'
 import { isHostile } from '../skills/combat.ts'
 import { equip, find } from '../skills/inventory.ts'
@@ -52,6 +53,7 @@ export async function usePortal(ctx: Ctx, dest: string) {
     await light(ctx, memory.portal, lit)
   } else await approach(ctx, memory.portal!)
 
+  if (dest === 'the_nether') await wearGoldBoots(ctx)
   const site = memory.portal!
   await attempt(stepTo(ctx, cell(site, 1, 0, 1)))
   await attempt(stepTo(ctx, cell(site, 1, 1)))

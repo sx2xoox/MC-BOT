@@ -1,6 +1,7 @@
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { DIAMOND_ORES, DIAMOND_TIER, IRON_ORES } from '../core/items.ts'
+import { DIAMOND_ORES, DIAMOND_TIER, GOLD_ORES, IRON_ORES } from '../core/items.ts'
 import { bestTool, ironCount, missingDiamond } from '../core/planner.ts'
+import { makeGoldBoots, wantsGold } from '../skills/boots.ts'
 import { craft, keepSparePickaxe, reclaimStations } from '../skills/craft.ts'
 import { diamondDepth, huntOre } from '../skills/gather.ts'
 import { count, equipBestGear, snapshot } from '../skills/inventory.ts'
@@ -15,6 +16,7 @@ export async function getDiamonds(ctx: Ctx) {
     if (ready()) {
       await attempt(bunker(ctx))
       await craft(ctx, next().item)
+      await makeGoldBoots(ctx)
       await reclaimStations(ctx)
       await equipBestGear(ctx)
       return // 도구·갑옷 단계를 다시 판정한다
@@ -22,7 +24,7 @@ export async function getDiamonds(ctx: Ctx) {
     const s = snapshot(bot)
     if (bestTool(s, 'pickaxe') < DIAMOND_TIER) await keepSparePickaxe(ctx, 'stone_pickaxe', 1)
     // 철 곡괭이가 깨질 때를 대비해 지나는 길의 철도 3개까지 챙긴다
-    const names = [...DIAMOND_ORES, ...(ironCount(s) < 3 ? IRON_ORES : [])]
+    const names = [...DIAMOND_ORES, ...(ironCount(s) < 3 ? IRON_ORES : []), ...(wantsGold(ctx) ? GOLD_ORES : [])]
     try {
       await huntOre(ctx, names, ready, diamondDepth(bot))
     } catch (err) {
