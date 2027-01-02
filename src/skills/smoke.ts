@@ -1,6 +1,7 @@
 import type { Bot } from 'mineflayer'
+import type { Vec3 } from 'vec3'
 import { attempt, type Ctx } from '../core/context.ts'
-import { placeFiller } from './blocks.ts'
+import { dig, placeFiller } from './blocks.ts'
 import { fillerCount } from './inventory.ts'
 import { goals, goTo } from './move.ts'
 import { runStraight } from './run.ts'
@@ -18,7 +19,11 @@ const cloudsAt = (bot: Bot, p: { x: number; z: number }) => Object.values(bot.en
 /** 그 자리에 연기가 깔렸거나 곧 깔리는가. 높이는 따지지 않는다 */
 export const smokeNear = (bot: Bot, p: { x: number; z: number }) => cloudsAt(bot, p).length > 0
 /** 지금 몸이 연기에 닿는가. 블록을 밟고 그 위에 올라서 있으면 아니다 */
-export const inSmoke = (bot: Bot) => cloudsAt(bot, bot.entity.position).some((e) => e.name !== 'area_effect_cloud' || bot.entity.position.y < e.position.y + SMOKE_HEIGHT + 0.1)
+export const inSmoke = (bot: Bot) => cloudsAt(bot, bot.entity.position).some((e) => e.name !== 'area_effect_cloud' || touches(bot, e))
+/** 이미 깔린 연기만 친다. 날아가는 불덩이는 높이 떠 있을 수도 있다 */
+export const choking = (bot: Bot) => cloudsAt(bot, bot.entity.position).some((e) => e.name === 'area_effect_cloud' && touches(bot, e))
+// 굴속에 있으면 머리 위의 연기는 닿지 않는다
+const touches = (bot: Bot, e: { position: Vec3 }) => bot.entity.position.y < e.position.y + SMOKE_HEIGHT + 0.1 && bot.entity.position.y + 1.8 > e.position.y
 
 /** 발밑에 블록을 놓아 연기 위로 올라선다. 밖으로 달아나는 데는 2초 넘게 걸려 그사이 두세 번 맞지만, 이것은 반 초면 된다. */
 async function rise(ctx: Ctx): Promise<boolean> {
@@ -26,7 +31,9 @@ async function rise(ctx: Ctx): Promise<boolean> {
   const over = () => Math.max(...cloudsAt(bot, bot.entity.position).filter((e) => e.name === 'area_effect_cloud').map((e) => e.position.y), -Infinity) + SMOKE_HEIGHT + 0.1
   for (let n = 0; n < 4 && bot.entity.position.y < over(); n++) {
     const cell = feet(bot)
-    if (fillerCount(bot) < 1 || ![2, 3].every((y) => isPassable(at(bot, cell.offset(0, y, 0))))) return false
+    if (fillerCount(bot) < 1) return false
+    // 굴속이면 한 칸 올라설 만큼만 천장을 튼다
+    if (!isPassable(at(bot, cell.offset(0, 2, 0))) && !(await attempt(dig(ctx, cell.offset(0, 2, 0))))) return false
     bot.setControlState('jump', true)
     try {
       for (let t = 0; t < 30 && bot.entity.position.y < cell.y + 1.02; t++) await ctx.sleep(25)

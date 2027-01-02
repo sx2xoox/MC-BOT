@@ -5,7 +5,7 @@ import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { menaced, shootCrystal, shootable } from './crystals.ts'
 import { isBed } from '../core/items.ts'
 import { dig, placeAt, placeFiller } from '../skills/blocks.ts'
-import { enraged, enragedAtMe, setBracing, setLuring, swingMs } from '../skills/combat.ts'
+import { enraged, enragedAtMe, setBracing, setLuring, swingMs, threats } from '../skills/combat.ts'
 import { leap } from '../skills/leap.ts'
 import { escapeSmoke, smokeNear, inSmoke } from '../skills/smoke.ts'
 import { eat, pickFood } from '../skills/eat.ts'
@@ -123,6 +123,11 @@ function traceAnger(bot: Bot) {
     if (!e || dimensionOf(bot) !== 'the_end') return
     history.push({ eye: e.position.offset(0, 1.62, 0), yaw: e.yaw, pitch: e.pitch })
     if (history.length > 12) history.shift()
+  })
+  // 맞고도 적을 못 알아보는 일이 있어, 때린 놈이 이쪽에는 어떻게 보이는지 남긴다
+  bot._client.on('damage_event', (p: { entityId: number; sourceCauseId: number }) => {
+    const m = p.entityId === bot.entity?.id ? bot.entities[p.sourceCauseId - 1] : undefined
+    if (m?.name === 'enderman') console.debug(`  · 때린 엔더맨 ${m.id} ${m.position.distanceTo(bot.entity.position).toFixed(1)}칸 (${m.position.floored()}) 유효 ${m.isValid} 표시 ${JSON.stringify((m.metadata as unknown[])?.slice(16))} 위협 ${threats(bot).some((e) => e.id === m.id)}`)
   })
   bot.on('entityUpdate', (m: Entity) => {
     if (m.name !== 'enderman' || enraged(m) === mad.has(m.id)) return

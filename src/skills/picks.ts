@@ -4,7 +4,7 @@ import { stoneCount, woodUnits } from '../core/planner.ts'
 import { craft, reclaimStations } from './craft.ts'
 import { count, dropJunk, find, snapshot, usesLeft, WORN_OUT } from './inventory.ts'
 import { collect, findBlocks } from './gather.ts'
-import { smelt } from './smelt.ts'
+import { plankFuel, smelt } from './smelt.ts'
 import { tunnelTo } from './tunnel.ts'
 import { dimensionOf, openings } from './world.ts'
 
@@ -40,11 +40,14 @@ export async function stockPicks(ctx: Ctx) {
   const n = Math.min(hasPick(bot) && dimensionOf(bot) === 'the_nether' ? 1 : 3, Math.floor(stoneCount(s) / 3), woodUnits(s) - (s.items.crafting_table ? 0 : 4))
   if (n <= 0 && !hasPick(bot) && count(bot, 'iron_ingot') + count(bot, 'raw_iron') >= 3) {
     picksRetryAt = Date.now() + 60_000
-    await attempt((async () => {
-      if (count(bot, 'iron_ingot') < 3) await smelt(ctx, 'raw_iron', 3 - count(bot, 'iron_ingot'))
+    const made = await attempt((async () => {
+      const short = 3 - count(bot, 'iron_ingot')
+      // 석탄이 없어도 나무를 때면 된다
+      if (short > 0) await smelt(ctx, 'raw_iron', short, count(bot, (n) => n === 'coal' || n === 'charcoal') ? undefined : await plankFuel(ctx, short))
       await craft(ctx, 'iron_pickaxe')
     })())
-    return reclaimStations(ctx)
+    await reclaimStations(ctx)
+    if (made) return
   }
   if (n <= 0 && !hasPick(bot)) return lastResort(ctx)
   if (n <= 0) return
@@ -65,7 +68,10 @@ async function lastResort(ctx: Ctx) {
     const stem = findBlocks(ctx, ['warped_stem', 'crimson_stem'], 80, undefined, 2000)[0]
     if (stem && await attempt(tunnelTo(ctx, stem, 2, { maxSteps: 120 }))) { stemsRetryAt = 0; await stockStems(ctx) }
   }
-  if (!find(bot, 'wooden_pickaxe')) { await attempt(craft(ctx, 'wooden_pickaxe')); await reclaimStations(ctx) }
+  // 나무 곡괭이도 맨손보다 일곱 배 빠르다. 서른 칸이면 닳으므로 둘씩 만든다
+  const wooden = () => bot.inventory.items().filter((i) => i.name === 'wooden_pickaxe' && usesLeft(i) > WORN_OUT).length
+  if (!wooden()) { for (let i = 0; i < 2; i++) if (!(await attempt(craft(ctx, 'wooden_pickaxe')))) break; await reclaimStations(ctx) }
+  if (wooden()) picksRetryAt = Date.now() + 8000
   if (!find(bot, 'wooden_pickaxe')) return
   for (let i = 0; i < 6 && stoneCount(snapshot(bot)) < 6; i++) {
     const rock = findBlocks(ctx, ['blackstone', 'cobblestone', 'stone', 'deepslate'], 24)[0]

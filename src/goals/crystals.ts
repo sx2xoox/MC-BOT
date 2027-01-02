@@ -222,7 +222,6 @@ async function climb(ctx: Ctx, crystal: Entity) {
   if (y === undefined) throw new SkillFailed('탑 옆에 설 데가 없음')
   const top = perchY(c)
   if (fillerCount(bot) < top - (climbing ? feet(bot).y : y) + 2) throw new SkillFailed('기둥을 쌓을 블록이 모자람')
-  setLuring(60_000)
   if (!climbing) {
     if (bot.food < 18 && pickFood(bot)) await attempt(eat(ctx, 20)) // 오르다 배고파 멈추지 않게
     await dash(ctx, base.offset(0.5, 0, 0.5), 2)
@@ -231,6 +230,7 @@ async function climb(ctx: Ctx, crystal: Entity) {
     await goTo(ctx, new goals.GoalBlock(base.x, y, base.z), 20_000)
   }
   log.event('crystal', { pos: c, climb: true }, `수정을 치러 올라감 @ ${base} (${top - y}칸)`)
+  setLuring(60_000)
   await pillar(ctx, top)
   if (feet(bot).y < top) throw new SkillFailed('기둥을 다 쌓지 못함')
   await equipWeapon(ctx)

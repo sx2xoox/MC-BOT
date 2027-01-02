@@ -4,7 +4,9 @@ import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx, type Memory } from '../core/context.ts'
 import { nextStage, PEARLS, pearlCount } from '../core/planner.ts'
 import { dig, pickup, placeAt, placeFiller, safeToOpen } from '../skills/blocks.ts'
-import { attacked, enraged, jab, setLuring, swingMs } from '../skills/combat.ts'
+import { attacked, enraged, enragedAtMe, jab, setLuring, swingMs } from '../skills/combat.ts'
+import { pourWater } from '../skills/bucket.ts'
+import { scoopLater } from '../skills/landing.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { count, equipWeapon, fillerCount, hasShield, snapshot } from '../skills/inventory.ts'
@@ -331,4 +333,46 @@ async function lure(ctx: Ctx, cell: Vec3) {
   // 화난 놈들이 밑에서 기다리는데 내려가면 둘러싸여 몇 초 만에 죽는다
   const waiting = Object.values(bot.entities).filter((e) => enraged(e) && flat(e.position, bot.entity.position) < 9 && Math.abs(e.position.y - bot.entity.position.y) < 4.5).length > 1
   if (memory.dryLures >= (waiting ? 4 : 2)) { memory.dryLures = 0; moveOn(memory, cell) }
+}
+
+/** 기둥을 쌓아 화난 엔더맨을 피할 수 있는 자리에 서 있는가. 둘레에 한 칸 넘는 턱이 있으면 딛고 올라와 때린다 */
+export const canStandOff = ({ bot }: Ctx) => {
+  const f = feet(bot)
+  return bot.entity.onGround && fillerCount(bot) >= STAND + 2 && underSky(bot) && !cliffNear(bot, f) &&
+    !AROUND.some((x) => AROUND.some((z) => isSolid(at(bot, f.offset(x, 1, z)))))
+}
+const STAND = 4
+/**
+ * 물을 옆 칸에 부어 다가오지 못하게 해 두고 그 틈에 기둥을 쌓아 올라선다. 엔더맨은 키가 2.9칸이라 네 칸 위에는 팔이 닿지 않지만 이쪽 검은 닿는다.
+ * 물을 걷고 나서 쌓으면 그 2초 사이에 둘에게 맞아 죽는다.
+ */
+export async function standOff(ctx: Ctx, over: () => boolean) {
+  const { bot } = ctx
+  const foot = feet(bot)
+  // 둘레에서 가장 높은 땅에 선 놈의 정수리(2.9칸)보다 높아야 한다
+  const near = [-2, -1, 0, 1, 2]
+  const ground = Math.max(...near.flatMap((x) => near.map((z) => [2, 1, 0].find((y) => isSolid(at(bot, foot.offset(x, y - 1, z)))) ?? 0)))
+  const goal = foot.y + ground + STAND - 1
+  const side = DIRS.map((d) => foot.plus(d)).find((p) => at(bot, p)?.name === 'air' && isSolid(at(bot, p.offset(0, -1, 0))))
+  const wet = !!side && count(bot, 'water_bucket') > 0 && await attempt(pourWater(ctx, side))
+  ctx.log.event('standoff', { pos: foot, wet }, `기둥 위에서 엔더맨을 상대함${wet ? ' (둘레에 물)' : ''}`)
+  try {
+    // 물이 퍼지기 전에 한 대 맞고 밀려나기 쉽다. 밀려난 자리에서 다시 쌓는다
+    for (let n = 0; n < 3 && feet(bot).y < goal; n++) await attempt(pillar(ctx, goal))
+    if (feet(bot).y < goal) throw new SkillFailed('엔더맨을 피할 기둥을 쌓지 못함')
+    let last = 0, seen = Date.now()
+    for (const end = Date.now() + 45_000; Date.now() < end && Date.now() - seen < 4000 && !over() && feet(bot).y >= goal;) {
+      ctx.check(); ctx.progress()
+      const men = Object.values(bot.entities).filter((e) => e.isValid && enragedAtMe(e) && e.position.distanceTo(bot.entity.position) < 20)
+      if (men.length) seen = Date.now()
+      const close = men.filter((e) => gap(bot, e) <= REACH).sort((a, b) => gap(bot, a) - gap(bot, b))[0]
+      if (close && Date.now() - last >= swingMs(bot)) {
+        await equipWeapon(ctx)
+        await bot.lookAt(close.position.offset(0, 0.3, 0), true)
+        bot.attack(close)
+        last = Date.now(); attacked.set(close.id, last)
+      } else if (!close) await bot.look(bot.entity.yaw, -1.5, true)
+      await ctx.sleep(50)
+    }
+  } finally { if (wet) scoopLater(bot, side!) }
 }

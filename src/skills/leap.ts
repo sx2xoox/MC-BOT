@@ -1,4 +1,5 @@
 import type { Ctx } from '../core/context.ts'
+import { setLuring } from './combat.ts'
 import { count, equipWeapon } from './inventory.ts'
 import { centerOn } from './move.ts'
 import { smokeNear } from './smoke.ts'
@@ -34,6 +35,7 @@ export async function leap(ctx: Ctx, prefer?: Vec3): Promise<boolean> {
     for (let t = 0; t < 40 && bot.entity.position.y > from.y - 0.1; t++) await ctx.sleep(25)
   } finally { bot.clearControlStates() }
   for (let t = 0; t < 120 && !bot.entity.onGround && !bot.entity.isInWater; t++) { ctx.progress(); await ctx.sleep(50) }
+  setLuring(0) // 땅에 내려왔으면 엔더맨 팔이 닿는다. 물을 퍼 담는 1.5초 사이에도 세 대를 맞는다
   for (let t = 0; t < 30 && !count(bot, 'water_bucket'); t++) await ctx.sleep(50)
   await equipWeapon(ctx)
   return feet(bot).y < from.y

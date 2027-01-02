@@ -2,13 +2,14 @@ import type { Bot } from 'mineflayer'
 import type { Interrupt } from '../core/engine.ts'
 import { attempt } from '../core/context.ts'
 import { sealSelf } from '../skills/blocks.ts'
-import { smokeNear } from '../skills/smoke.ts'
+import { choking, escapeSmoke, smokeNear } from '../skills/smoke.ts'
 import { menaced, underHead } from '../goals/crystals.ts'
 import { NEAR_CHARGE, blockVolley, canHeal, defend, enragedAtMe, incoming, isBracing, lowHp, setLuring, strikeNear, threats } from '../skills/combat.ts'
 import { canPuddle, puddle } from '../skills/bucket.ts'
 import { eat, pickFood } from '../skills/eat.ts'
+import { isCatching } from '../skills/landing.ts'
 import { fleeFrom } from '../skills/move.ts'
-import { canPerch } from '../goals/pearls.ts'
+import { canPerch, canStandOff, standOff } from '../goals/pearls.ts'
 import { holding, inDen } from '../skills/den.ts'
 import { tunnelAlong } from '../skills/tunnel.ts'
 import { DIRS, dimensionOf, isEnclosed } from '../skills/world.ts'
@@ -39,6 +40,14 @@ export const warden: Interrupt = {
 }
 const nearestWarden = (bot: Bot) => bot.nearestEntity((e) => e.name === 'warden' && e.position.distanceTo(bot.entity.position) < WARDEN_RANGE)
 
+/** 드래곤의 연기는 1초에 6씩 깎는다. 굴을 파든 걷든 무엇을 하던 중이라도 먼저 벗어난다 */
+export const smoke: Interrupt = {
+  name: '연기 피하기',
+  priority: 88,
+  should: ({ bot }) => dimensionOf(bot) === 'the_end' && choking(bot) && !isBracing() && !isCatching(bot),
+  run: (ctx) => escapeSmoke(ctx, ctx.bot.health > 14 && Math.hypot(ctx.bot.entity.position.x, ctx.bot.entity.position.z) < 20),
+}
+
 export const threat: Interrupt = {
   name: '적 대응',
   priority: 80,
@@ -48,10 +57,14 @@ export const threat: Interrupt = {
   async run(ctx) {
     // 진주를 모으는 중이면 화난 엔더맨은 피할 것이 아니라 잡을 것이다. 단계로 돌아가 그 자리에 발판을 쌓게 한다
     if (threats(ctx.bot).every((e) => e.name === 'enderman' && e.position.distanceTo(ctx.bot.entity.position) > 8) && canPerch(ctx)) { setLuring(5000); return }
-    if (dimensionOf(ctx.bot) === 'the_end' && canPuddle(ctx) && threats(ctx.bot).every((e) => e.name === 'enderman')) {
-      let seen = Date.now() // 순간이동으로 잠깐 안 보이는 것은 물러난 것이 아니다
-      const over = () => { if (threats(ctx.bot, 1.25).length) seen = Date.now(); return Date.now() - seen > 2500 || menaced(ctx.bot) || smokeNear(ctx.bot, ctx.bot.entity.position) }
-      if (await attempt(puddle(ctx, over, () => strikeNear(ctx)))) return
+    if (dimensionOf(ctx.bot) === 'the_end' && threats(ctx.bot).every((e) => e.name === 'enderman')) {
+      const unsafe = () => menaced(ctx.bot) || underHead(ctx.bot) || smokeNear(ctx.bot, ctx.bot.entity.position)
+      if (canStandOff(ctx) && !unsafe()) { if (await attempt(standOff(ctx, unsafe))) return }
+      if (canPuddle(ctx)) {
+        let seen = Date.now() // 순간이동으로 잠깐 안 보이는 것은 물러난 것이 아니다
+        const over = () => { if (threats(ctx.bot, 1.25).length) seen = Date.now(); return Date.now() - seen > 2500 || unsafe() }
+        if (await attempt(puddle(ctx, over, () => strikeNear(ctx)))) return
+      }
     }
     // 연기 속에서 싸움을 이어 가면 몇 초 만에 죽는다. 물러나는 일은 드래곤 단계가 맡는다
     await defend(ctx, (foes) => holding(ctx.bot, ctx.memory.den, foes) || smokeNear(ctx.bot, ctx.bot.entity.position) || menaced(ctx.bot))
