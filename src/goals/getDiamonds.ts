@@ -15,13 +15,14 @@ export async function getDiamonds(ctx: Ctx) {
   const next = () => missingDiamond(snapshot(bot))[0]
   const ready = () => { const n = next(); return !n || count(bot, 'diamond') >= n.diamonds }
   const since = memory.diamondsSince ??= Date.now()
+  // 들어가는 포탈은 용암을 굳혀 만들고 나올 때는 그 포탈로 돌아오면 된다. 피글린 앞에서 신을 금 장화만 갖추면 다이아를 찾지 않는다
+  const enough = () => bestTool(snapshot(bot), 'pickaxe') < DIAMOND_TIER && !count(bot, 'diamond') && canCast(snapshot(bot)) && !memory.banned('cast') && (!wantsGold(ctx) || Date.now() - since > DIAMOND_MS)
   while (next()) {
-    // 들어가는 포탈은 용암을 굳혀 만들고 나올 때는 그 포탈로 돌아오면 된다. 다이아가 안 나오면 붙들려 있지 않는다
-    if (Date.now() - since > DIAMOND_MS && bestTool(snapshot(bot), 'pickaxe') < DIAMOND_TIER && !count(bot, 'diamond') && canCast(snapshot(bot)) && !memory.banned('cast')) {
+    if (enough()) {
       await makeGoldBoots(ctx)
       await reclaimStations(ctx)
       memory.deferred.set('DIAMOND_TOOLS', Date.now() + 60 * 60_000)
-      ctx.log.event('defer', { stage: 'DIAMOND_TOOLS' }, '다이아가 안 나와 없이 네더로 감')
+      ctx.log.event('defer', { stage: 'DIAMOND_TOOLS' }, '다이아 없이 용암으로 포탈을 굳히러 감')
       return
     }
     if (ready()) {
@@ -39,7 +40,7 @@ export async function getDiamonds(ctx: Ctx) {
     // 철 곡괭이가 깨질 때를 대비해 지나는 길의 철도 3개까지 챙긴다
     const names = [...DIAMOND_ORES, ...(ironCount(s) < 3 ? IRON_ORES : []), ...(wantsGold(ctx) ? GOLD_ORES : [])]
     try {
-      await huntOre(ctx, names, ready, diamondDepth(bot))
+      await huntOre(ctx, names, () => ready() || enough(), diamondDepth(bot))
     } catch (err) {
       if (err instanceof SkillFailed) memory.mineHeading = (memory.mineHeading + 1) % 4
       throw err
