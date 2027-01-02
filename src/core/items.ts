@@ -1,5 +1,5 @@
 /** 아이템 이름 분류. mineflayer에 의존하지 않는 순수 데이터라 단독 테스트가 가능하다. */
-export const isLog = (n: string) => /^(?!stripped_).*_(log|stem)$/.test(n) && n !== 'mushroom_stem'
+export const isLog = (n: string) => /^(?!stripped_).*_(log|stem)$/.test(n) && !/(mushroom|melon|pumpkin)_stem$/.test(n) // 수박·호박 줄기는 나무가 아니다
 export const isPlanks = (n: string) => n.endsWith('_planks')
 export const isWool = (n: string) => n.endsWith('_wool')
 export const isBed = (n: string) => n.endsWith('_bed')
