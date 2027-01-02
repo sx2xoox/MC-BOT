@@ -6,7 +6,8 @@ import { fillerShort, menaced, shootCrystal, shootable, sitOut } from './crystal
 import { cookRaw, rawCount } from './getFood.ts'
 import { isBed } from '../core/items.ts'
 import { dig, inReach, placeAt, placeFiller } from '../skills/blocks.ts'
-import { reclaimStations } from '../skills/craft.ts'
+import { craft, reclaimStations } from '../skills/craft.ts'
+import { smelt } from '../skills/smelt.ts'
 import { enraged, enragedAtMe, setBracing, setLuring, swingMs, threats } from '../skills/combat.ts'
 import { leap } from '../skills/leap.ts'
 import { escapeSmoke, smokeNear, inSmoke } from '../skills/smoke.ts'
@@ -115,6 +116,14 @@ export async function dragon(ctx: Ctx) {
     return
   }
   if (!menaced(bot) && await climbOut(ctx)) return
+  // 방패 하나는 드래곤전 중간에 부서진다. 철이 남았으면 드래곤이 멀 때 다시 만든다
+  const far = dragonOf(ctx)
+  if (!hasShield(bot) && !memory.banned('shield') && count(bot, (n) => n.endsWith('_planks')) >= 6 && (count(bot, 'iron_ingot') || (count(bot, 'raw_iron') && count(bot, 'furnace') && count(bot, 'coal')))
+    && !threats(bot).length && !menaced(bot) && !(far && SITTING.has(phaseOf(far)))) {
+    memory.ban('shield', 2 * 60_000)
+    await attempt((async () => { if (!count(bot, 'iron_ingot')) await smelt(ctx, 'raw_iron', 1); await craft(ctx, 'shield') })())
+    return
+  }
   const rim = fountain(ctx)
   // 드래곤이 내려앉은 동안은 드래곤이 먼저다. 그 밖에는 수정부터 없앤다
   const d = dragonOf(ctx)
