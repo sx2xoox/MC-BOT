@@ -94,12 +94,18 @@ const PUDDLE_MS = 25_000
 export async function puddle(ctx: Ctx, over: () => boolean, strike: () => Promise<void>) {
   const { bot } = ctx
   const cell = feet(bot)
-  await pourWater(ctx, cell)
-  ctx.log.event('puddle', { pos: cell }, '물을 붓고 엔더맨을 막음')
+  // 다리 위에서는 흐르는 물이 몸을 옆으로 떠민다. 웅크리면 가장자리를 넘지 않는다
+  const ledge = [-1, 0, 1].some((x) => [-1, 0, 1].some((z) => ![1, 2].some((y) => isSolid(at(bot, cell.offset(x, -y, z))))))
   try {
-    for (const end = Date.now() + PUDDLE_MS; Date.now() < end && !over();) { ctx.check(); ctx.progress(); await strike(); await ctx.sleep(50) }
-  } finally { scoopLater(bot, cell) }
-  for (let t = 0; t < 30 && !count(bot, 'water_bucket'); t++) await ctx.sleep(50)
+    if (ledge) { bot.clearControlStates(); bot.setControlState('sneak', true); await ctx.sleep(100) }
+    await pourWater(ctx, cell)
+    ctx.log.event('puddle', { pos: cell, ledge }, '물을 붓고 엔더맨을 막음')
+    try {
+      for (const end = Date.now() + PUDDLE_MS; Date.now() < end && !over();) { ctx.check(); ctx.progress(); await strike(); await ctx.sleep(50) }
+    } finally { scoopLater(bot, cell) }
+    for (let t = 0; t < 30 && !count(bot, 'water_bucket'); t++) await ctx.sleep(50)
+    for (let t = 0; ledge && t < 60 && [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([x, z]) => isLiquid(at(bot, cell.offset(x, 0, z)))); t++) await ctx.sleep(50)
+  } finally { bot.setControlState('sneak', false) }
 }
 
 /** 단단한 바닥 위의 빈칸에 물을 붓는다. */
