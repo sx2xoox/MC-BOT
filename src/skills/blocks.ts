@@ -187,7 +187,7 @@ export async function findStationSpot(ctx: Ctx): Promise<Vec3> {
   }
   cells.sort((a, b) => a.distanceTo(origin) - b.distanceTo(origin))
   const free = (b: Block | null) => isAir(b) || /^(short_grass|grass|fern|snow|dead_bush)$/.test(b?.name ?? '')
-  const open = cells.find((p) => !blocked(p) && free(at(bot, p)) && supported(p) && isSolid(at(bot, p.offset(0, -1, 0))))
+  const open = cells.find((p) => !blocked(p) && free(at(bot, p)) && supported(p) && isSolid(at(bot, p.offset(0, -1, 0))) && at(bot, p.offset(0, -1, 0))!.name !== 'pointed_dripstone')
   if (open) return open
   const wall = cells.find((p) => !blocked(p) && p.distanceTo(origin) <= 1.5 && isSolid(at(bot, p)) && at(bot, p)!.diggable &&
     !CLICKABLE.test(at(bot, p)!.name) && safeToOpen(ctx, p))

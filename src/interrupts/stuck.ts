@@ -31,11 +31,20 @@ export function stuck(): Interrupt {
       const action = level === 1 ? '경로 재계산' : level === 2 ? '주변 블록 파기' : '랜덤 이동'
       ctx.log.event('stuck', { level, pos: feet(bot), action }, `${action} (${level}회차)`)
       // 이 시점에 기존 태스크는 이미 중단되었으므로, 1회차는 돌아가기만 해도 경로를 새로 짠다
+      await freeBody(ctx)
       if (level === 2) await digAround(ctx)
       if (level >= 3) { await digAround(ctx); await wiggle(ctx); await explore(ctx); if (level >= 5) level = 0 }
       ctx.progress()
     },
   }
+}
+
+/** 몸이 걸친 칸에 종유석 같은 가는 블록이 있으면 길찾기도 한 칸 이동도 거기서 꼼짝 못 한다 */
+async function freeBody(ctx: Ctx) {
+  const { bot } = ctx
+  const p = bot.entity.position
+  const cells = new Map([0, 1].flatMap((y) => [-0.31, 0.31].flatMap((x) => [-0.31, 0.31].map((z) => p.offset(x, y + 0.01, z).floored()))).map((c) => [String(c), c]))
+  for (const c of cells.values()) if (isSolid(at(bot, c)) && safeToOpen(ctx, c)) await attempt(dig(ctx, c))
 }
 
 async function digAround(ctx: Ctx) {
