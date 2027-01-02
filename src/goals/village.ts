@@ -35,13 +35,14 @@ export async function village(ctx: Ctx) {
       const p = next()
       if (!p) break
       const t0 = Date.now()
-      const went = await attempt(goInTown(ctx, p, /_bed$/.test(at(bot, p)?.name ?? '') ? 3 : 2, 8_000 + bot.entity.position.distanceTo(p) * 300))
+      const went = await attempt(goInTown(ctx, p, 2, 8_000 + bot.entity.position.distanceTo(p) * 300))
       if (process.env.DEBUG_BOT) console.debug(`  · 마을 ${at(bot, p)?.name} ${p} ${went ? '닿음' : '못 감'} ${Date.now() - t0}ms 지금 ${bot.entity.position.floored()}`)
       if (!went) { memory.ban(p, missed.has(String(p)) ? 600_000 : 15_000); missed.add(String(p)); continue } // 집을 돌아 들어가야 하는 것은 다른 쪽에서 한 번 더 가 본다
       if (at(bot, p)?.name === 'chest') { memory.ban(p, 600_000); memory.chests++; await attempt(loot(ctx, p)); continue }
       if (!(await attempt(dig(ctx, p)))) { memory.ban(p, 600_000); continue }
       await ctx.sleep(300) // 떨어진 것이 보이기까지
-      await pickup(ctx, 4, (n) => isBed(n) || n === 'hay_block', 2500)
+      if (bot.entity.position.distanceTo(p) > 2) await attempt(goInTown(ctx, p, 1, 4000)) // 벽 너머로 캤으면 문으로 들어가 줍는다
+      await pickup(ctx, 5, (n) => isBed(n) || n === 'hay_block', 2500)
     }
     log.event('village', { beds: bedCount(snapshot(bot)), hay: count(bot, 'hay_block'), before: start.items }, `마을에서 침대 ${bedCount(snapshot(bot))}개, 건초 ${count(bot, 'hay_block')}개, 철 ${count(bot, 'iron_ingot')}개 (${Math.round((Date.now() - since) / 1000)}초)`)
   }

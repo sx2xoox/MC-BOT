@@ -98,6 +98,13 @@ export function createMovements(bot: Bot) {
     if (!WOOD_DOOR.test(b.name ?? '')) return b
     return Object.assign(b, { safe: true, physical: false, height: pos.y + dy })
   }
+  // 문 칸은 정면으로만 드나든다. 비스듬히 가면 문틀에 걸린다
+  const doorway = (p: Vec3) => { const b = at(bot, p); return b && WOOD_DOOR.test(b.name) ? String(b.getProperties().facing) : undefined }
+  const around = town.getNeighbors.bind(town)
+  town.getNeighbors = (node) => around(node).filter((n) => {
+    const facing = doorway(new Vec3(node.x, node.y, node.z)) ?? doorway(new Vec3(n.x, n.y, n.z))
+    return !facing || (/east|west/.test(facing) ? n.z === node.z : n.x === node.x)
+  })
   return { travel, combat, town }
 }
 
@@ -150,22 +157,42 @@ export function attachPathWatchdog(bot: Bot): () => void {
 }
 
 const WOOD_DOOR = /^(?!iron_).*_door$/
-/** 마을 안을 다닌다. 앞을 막은 문은 손으로 부수지 않고 연다 */
+/**
+ * 마을 안을 다닌다. 길찾기는 닫힌 문을 벽으로 알고 그 앞에 멈춰 서거나 손으로 부순다.
+ * 그래서 길만 셈하게 하고, 문 앞뒤 몇 칸은 문을 열며 한 칸씩 직접 걷는다. 주민이 문을 도로 닫으므로 디딜 때마다 본다.
+ */
 export async function goInTown(ctx: Ctx, p: Vec3, range: number, timeoutMs: number) {
   const { bot } = ctx
-  let busy = false
-  const timer = setInterval(() => {
-    if (busy) return
-    // 길찾기는 걸음을 미리 셈해 보는데 닫힌 문은 거기서 벽이라, 문 두 칸 앞에서 멈춰 선다. 손이 닿으면 미리 연다
-    const here = bot.entity.position
-    const door = bot.findBlocks({ matching: (b) => WOOD_DOOR.test(b.name), maxDistance: 5, count: 8 }).map((q) => at(bot, q))
-      .find((b) => b && String(b.getProperties().open) === 'false' && String(b.getProperties().half) === 'lower' && b.position.offset(0.5, 0, 0.5).distanceTo(here) < 3.5)
-    if (!door) return
-    busy = true
-    if (process.env.DEBUG_BOT) console.debug(`  · 문 ${door.name} ${door.position} 염 봇 ${here} 땅 ${bot.entity.onGround}`)
-    bot.activateBlock(door).catch(() => {}).finally(() => setTimeout(() => { busy = false }, 500))
-  }, 100)
-  try { await goTo(ctx, new goals.GoalNear(p.x, p.y, p.z, range), timeoutMs, 'town') } finally { clearInterval(timer) }
+  const goal = new goals.GoalNear(p.x, p.y, p.z, range), end = Date.now() + timeoutMs
+  const isDoor = (q: Vec3) => WOOD_DOOR.test(at(bot, q)?.name ?? '')
+  for (let t = 0; t < 12 && Date.now() < end; t++) {
+    ctx.check(); ctx.progress()
+    if (goal.isEnd(feet(bot) as never)) return
+    bot.pathfinder.setGoal(null)
+    const { path, status } = bot.pathfinder.getPathTo(ctx.moves.town, goal as never, 1500)
+    const cells = path.map((n) => new Vec3(Math.floor(n.x), Math.round(n.y), Math.floor(n.z)))
+    cells.forEach((c, i) => { if (isDoor(c.offset(0, -1, 0))) cells[i] = c.offset(0, -1, 0) }) // 문 칸은 문 꼭대기 높이로 나온다
+    const door = isDoor(feet(bot)) ? 0 : cells.findIndex(isDoor)
+    const left = () => Math.max(500, end - Date.now())
+    // 멀면 길이 도중까지만 나온다. 집 앞 문은 거기 가서야 보인다
+    const last = cells.at(-1)
+    if (door < 0 && status !== 'success' && last) { await attempt(goTo(ctx, new goals.GoalNear(last.x, last.y, last.z, 2), Math.min(left(), 2500 + cells.length * 250), 'town')); continue }
+    if (door < 0) { if (await attempt(goTo(ctx, goal, left(), 'town'))) return; continue }
+    if (door > 10) { const c = cells[door - 6]; if (!(await attempt(goTo(ctx, new goals.GoalNear(c.x, c.y, c.z, 2), Math.min(left(), 2500 + door * 250), 'town')))) await ctx.sleep(200); continue }
+    await attempt((async () => {
+      for (const [i, c] of cells.slice(0, door + 2).entries()) {
+        if (path[i].toBreak.length || path[i].toPlace.length) throw new SkillFailed('캐야 하는 길')
+        for (const q of [c, feet(bot)]) for (let n = 0; n < 4; n++) {
+          const b = at(bot, q)
+          if (!b || !isDoor(q) || String(b.getProperties().open) === 'true') break
+          await attempt(ctx.guard(bot.activateBlock(b), 1000, '문 열기'))
+          await ctx.sleep(150)
+        }
+        await stepTo(ctx, c)
+      }
+    })())
+  }
+  if (!goal.isEnd(feet(bot) as never)) throw new SkillFailed('마을 집에 들어가지 못함')
 }
 
 export async function goTo(ctx: Ctx, goal: InstanceType<typeof goals.Goal>, timeoutMs = 45_000, mode: 'travel' | 'combat' | 'town' = 'travel') {
