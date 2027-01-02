@@ -61,7 +61,7 @@ export async function barter(ctx: Ctx) {
   // 한 번 다 모았으면 거의 쓸 때까지는 무리를 찾아간다. 한두 개 모자란다고 피글린 곁에서 광석을 캐다 맞아 죽었다
   if (gold(ctx) >= want) spending = true
   else if (gold(ctx) < SPENT) spending = false
-  const trading = gilded(bot) && count(bot, 'gold_ingot') > 0 && (spending || piglins(ctx, 24).length > 0)
+  const trading = gilded(bot) && count(bot, 'gold_ingot') > 0 && (spending || (gold(ctx) >= want / 2 && piglins(ctx, 24).length > 0))
   // 금 없이 눈에 띄면 떼로 덤비므로, 부츠 몫이 모이는 대로 먼저 신는다
   if (!gilded(bot) && gold(ctx) >= BOOTS && !threats(bot).length) await attempt(mint(ctx))
   if (!trading && gold(ctx) < want) return mineGold(ctx, want)
