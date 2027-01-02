@@ -266,7 +266,8 @@ export function nextStage(s: Snapshot, m: PlanMemory, deferred: ReadonlySet<Stag
   // 막대와 진주를 다 모았으면 지상으로 돌아와도 포탈을 다시 짓지 않는다
   // 거미와 스켈레톤은 밤에, 양은 낮에 찾기 쉽다
   // 먹을 것 없이 네더를 나왔으면 그것부터다. 굶은 채로는 다친 것이 낫지 않아 거미 한 마리에도 죽는다
-  if (s.route === 'speedrun' && eyesReady(s, m) && foodCount(s) < (m.eyesUsed ? 1 : END_FOOD) && !deferred.has('GET_FOOD')) return 'GET_FOOD'
+  // 1.16에서는 사막에서 토끼를 쫓느라 9분을 쓴 적이 있어, 요새로 가는 길에 만나는 짐승으로 채운다
+  if (s.route === 'speedrun' && !s.barter && eyesReady(s, m) && foodCount(s) < (m.eyesUsed ? 1 : END_FOOD) && !deferred.has('GET_FOOD')) return 'GET_FOOD'
   if (s.route === 'speedrun' && eyesReady(s, m)) return (s.night ? ['BOW', 'BEDS'] as const : ['BEDS', 'BOW'] as const).find((st) => !deferred.has(st) && !isStageDone(st, s, m)) ?? 'STRONGHOLD'
   const next = STAGES[s.route ?? 'survival'].find((st) => !deferred.has(st) && !isStageDone(st, s, m)) ?? 'CLEAR'
   // 준비물은 지상에서 구해야 하므로, 밤이면 땅속 일인 다이아를 먼저 한다
