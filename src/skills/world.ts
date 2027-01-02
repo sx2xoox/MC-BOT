@@ -105,6 +105,9 @@ export function sees(bot: Bot, eye: Vec3, point: Vec3): boolean {
   })
 }
 
+/** 마그마 블록은 몸이 닿는 칸이 아니라 딛고 선 칸이라 따로 본다. 0.5초마다 1씩 깎여 10초면 죽는다. 웅크리면 깎이지 않는다 */
+export const onMagma = (bot: Bot) => bot.entity.onGround && at(bot, bot.entity.position.offset(0, -0.05, 0).floored())?.name === 'magma_block'
+
 /** p 칸이 비었을 때 거기로 발을 디디면 크게 다치는가. 석순 위로 떨어지면 여섯 칸에도 18을 잃는다 */
 export function badDrop(bot: Bot, p: Vec3, limit = 3): boolean {
   for (let d = 0; d <= 16; d++) {

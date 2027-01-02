@@ -93,6 +93,8 @@ const provoked = (bot: Bot, e: Entity) => !/^(cave_)?spider$/.test(e.name ?? '')
 /** 턱이나 벽 때문에 서로 닿지 못하는 적 → 이 시각까지 무시. 3칸 안으로 들어오면 다시 상대한다. */
 const ignored = new Map<number, number>()
 const STANDOFF_MS = 5000
+/** 쪼개진 작은 마그마 큐브는 한 대면 죽는다. 수에 밀려 달아나면 등만 물린다 */
+const frail = (e: Entity) => e.name === 'magma_cube' && Number(meta(e, 16) ?? 1) <= 2
 let lastSwing = 0
 let regainAt = 0
 /** 사이를 막던 것을 치웠으면 다시 상대한다 */
@@ -264,6 +266,8 @@ export async function defend(ctx: Ctx, enough: (foes: Entity[]) => boolean = () 
     while (Date.now() - started < 30_000) {
       ctx.check()
       ctx.progress()
+      // 뛰거나 밀려 잠깐 떠도 풀지 않는다. 내려앉는 순간 덴다
+      bot.setControlState('sneak', [0, 1].some((y) => at(bot, feet(bot).offset(0, -1 - y, 0))?.name === 'magma_block'))
       const bomb = hasShield(bot) && swelling(bot)
       if (bomb) {
         stopChase(); shield(true)
@@ -306,7 +310,7 @@ export async function defend(ctx: Ctx, enough: (foes: Entity[]) => boolean = () 
       // 엔더맨은 정면에서 방패로 다 막힌다. 달아나 숨으면 계속 쫓아오므로 둘까지는 맞선다
       const duel = foe.name === 'enderman' && armed && hasShield(bot) && bot.health > 7 && list.filter((e) => e.name === 'enderman').length <= 2
       const outmatched = (AVOID.has(foe.name!) && !duel) || (hasTrident(foe) && (d > 6 || bot.health < 14)) ||
-        (foe.name === 'drowned' && bot.entity.isInWater && d > 3) || (inside ? bot.health <= lowHp(bot) && canHeal(bot) : bot.health <= lowHp(bot) || list.length > manageable(bot)) ||
+        (foe.name === 'drowned' && bot.entity.isInWater && d > 3) || (inside ? bot.health <= lowHp(bot) && canHeal(bot) : bot.health <= lowHp(bot) || list.filter((e) => !frail(e)).length > manageable(bot)) ||
         (!armed && (foe.name === 'creeper' || RANGED.has(foe.name!) || bot.health < 12))
       // 아래층이나 벽 너머의 호글린처럼 서로 닿지 못하는 적이면, 달아날 길만 찾다 몇 분을 쓴다. 그동안 다치지 않았으면 두고 간다
       if (outmatched && d > 3 && bot.health >= healthAt && Date.now() - started > STANDOFF_MS * 2.5) { ignored.set(foe.id, Date.now() + 30_000); continue }
