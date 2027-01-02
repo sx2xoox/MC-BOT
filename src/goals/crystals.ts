@@ -3,6 +3,7 @@ import type { Entity } from 'prismarine-entity'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { setLuring, threats } from '../skills/combat.ts'
+import { leap } from '../skills/leap.ts'
 import { escapeSmoke, smokeNear } from '../skills/smoke.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { dig } from '../skills/blocks.ts'
@@ -237,8 +238,9 @@ async function climb(ctx: Ctx, crystal: Entity) {
   log.event('crystal', { pos: c, hit: !crystal.isValid, climb: true }, `수정 ${c.floored()} ${crystal.isValid ? '을 기둥에서 치지 못함' : '을 기둥에서 깨뜨림'} (체력 ${Math.round(bot.health)})`)
   // 창살에 싸였고 닿지도 않으면 뜯어 두고 내려와 쏜다. 연기는 높이가 반 칸이라 한두 칸만 내려가도 벗어난다
   if (crystal.isValid && !smokeNear(bot, bot.entity.position)) for (const p of holes(c, side)) if (at(bot, p)?.name === 'iron_bars') await attempt(dig(ctx, p))
-  // 발밑을 캐며 한 칸씩 내려온다
-  while (feet(bot).y > y) {
+  // 물이 있으면 뛰어내리고, 없으면 발밑을 캐며 한 칸씩 내려온다. 맞아서 기둥에서 떨어졌으면 땅을 파고 있지 않는다
+  if (feet(bot).y - y >= 4 && await leap(ctx, side)) return
+  while (feet(bot).y > y && feet(bot).x === base.x && feet(bot).z === base.z) {
     const under = feet(bot).offset(0, -1, 0)
     await dig(ctx, under)
     for (let t = 0; t < 20 && feet(bot).y > under.y; t++) await ctx.sleep(30)

@@ -6,6 +6,7 @@ import { shootCrystal, shootable } from './crystals.ts'
 import { isBed } from '../core/items.ts'
 import { dig, placeAt, placeFiller } from '../skills/blocks.ts'
 import { enraged, enragedAtMe, setBracing, setLuring, swingMs } from '../skills/combat.ts'
+import { leap } from '../skills/leap.ts'
 import { escapeSmoke, smokeNear } from '../skills/smoke.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { findBlocks } from '../skills/gather.ts'
@@ -59,6 +60,7 @@ async function getDown(ctx: Ctx, column: boolean) {
     if (!floats && !(column && drop === 1 && DIRS.filter((v) => { const k = depth(under.plus(v)); return !k || k >= PERCHED }).length >= 3)) return
     if (!drop || (floats && !count(bot, 'water_bucket'))) return
     if (!n) ctx.log.event('descend', { drop, pos: under }, floats ? `허공의 블록에서 내려감 (${drop}칸)` : '기둥을 캐며 내려감')
+    if (await leap(ctx)) return
     await centerOn(ctx, feet(bot))
     await equipToolFor(ctx, b)
     await ctx.guard(bot.dig(b, true), 15_000, '발밑 캐기')
