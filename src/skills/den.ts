@@ -70,6 +70,26 @@ export function holding(bot: Bot, den: Den | null, foes: Entity[]): boolean {
   return bot.entity.position.distanceTo(den.cell) < CLAIM_RANGE && !foes.some((e) => e.position.distanceTo(bot.entity.position) < 3)
 }
 
+const SLIP_DEPTH = 12
+/**
+ * 막대를 다 모은 뒤 떠난다. 방을 열고 걸어 나가면 밖에서 기다리던 블레이즈와 위더 스켈레톤을 한꺼번에 만난다.
+ * 스포너 단 밑은 땅까지 통째로 벽돌 기둥이므로, 그 속으로 곧장 파 내려가며 머리 위를 막는다.
+ */
+export async function slipAway(ctx: Ctx, den: Den) {
+  const { bot } = ctx
+  if (!atCell(bot, den) && !(await attempt(goTo(ctx, new goals.GoalBlock(den.cell.x, den.cell.y, den.cell.z), 6000, 'combat')))) return
+  for (let n = 1; n <= SLIP_DEPTH; n++) {
+    const f = feet(bot), under = f.offset(0, -1, 0)
+    if ([under, under.offset(0, -1, 0), ...DIRS.map((d) => under.plus(d))].some((p) => !isSolid(at(bot, p)))) break
+    ctx.progress()
+    await attempt(centerOn(ctx, f))
+    if (!(await attempt(dig(ctx, under)))) break
+    for (let t = 0; t < 20 && feet(bot).y >= f.y; t++) await ctx.sleep(50)
+    if (n === 2) await attempt(placeFiller(ctx, feet(bot).offset(0, 2, 0)))
+  }
+  ctx.log.event('den', { pos: feet(bot) }, `기둥 속으로 내려가 빠져나감 @ ${feet(bot)}`)
+}
+
 /** 스포너 옆 바닥 속 네 자리 가운데 가장 가까운 곳 */
 export function findDen(ctx: Ctx, spawner: Vec3): Den | null {
   const { bot, memory } = ctx

@@ -230,6 +230,8 @@ export async function blockVolley(ctx: Ctx) {
   try {
     let last = Date.now()
     for (const end = last + 4000; Date.now() < end;) {
+      // 방패는 앞만 막는다. 옆에서 붙은 놈이 있으면 그놈부터 상대한다
+      if (threats(bot).some((e) => dist(bot, e) < 4)) return
       const shot = incoming(bot, NEAR_CHARGE)
       if (shot) { last = Date.now(); await bot.lookAt(shot.at, true) }
       else if (Date.now() - last > VOLLEY_GAP) return

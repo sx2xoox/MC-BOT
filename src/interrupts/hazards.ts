@@ -108,7 +108,8 @@ export const fire: Interrupt = {
   name: '불 끄기',
   priority: 98,
   should: (ctx) => burning(ctx.bot) && !inWater(ctx.bot) && Date.now() > douseRetryAt &&
-    (dimensionOf(ctx.bot) === 'the_nether' ? ctx.bot.food < 20 && !!pickFood(ctx.bot) : count(ctx.bot, 'water_bucket') > 0 || !!nearWater(ctx)),
+    // 붙은 적을 두고 먹고 있으면 불보다 그쪽에 먼저 죽는다
+    (dimensionOf(ctx.bot) === 'the_nether' ? !threats(ctx.bot).some((e) => e.position.distanceTo(ctx.bot.entity.position) < 4) && ctx.bot.food < 20 && !!pickFood(ctx.bot) : count(ctx.bot, 'water_bucket') > 0 || !!nearWater(ctx)),
   async run(ctx) {
     const { bot } = ctx
     douseRetryAt = Date.now() + 2000 // 실패해도 도망·전투가 막히지 않게
