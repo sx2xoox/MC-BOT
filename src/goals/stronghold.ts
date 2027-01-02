@@ -52,7 +52,9 @@ export async function stronghold(ctx: Ctx) {
   }
   await forage(ctx)
   // 드래곤에게 튕겨 떨어질 때 받아 줄 물이다. 엔드에는 물이 없으니 가는 길에 떠 간다
-  if (count(bot, 'bucket') && !count(bot, 'water_bucket') && !memory.banned('refill') && findWater(ctx)) {
+  // 하나는 엔더맨을 막는 데 쓰므로 둘을 가져간다. 둘째는 지나는 길에 물이 있을 때만 뜬다
+  const water = count(bot, 'bucket') && !memory.banned('refill') ? findWater(ctx) : undefined
+  if (water && (!count(bot, 'water_bucket') || (count(bot, 'water_bucket') < 2 && water.distanceTo(bot.entity.position) < 12 && !bot.entity.isInWater))) {
     memory.ban('refill', 60_000)
     await attempt(fillBucket(ctx))
   }

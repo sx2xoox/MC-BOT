@@ -4,7 +4,7 @@ import { inReach } from './blocks.ts'
 import { count, equip, find } from './inventory.ts'
 import { approachOre, findBlocks } from './gather.ts'
 import { scoopLater } from './landing.ts'
-import { goals, goTo, nearestStandable } from './move.ts'
+import { goals, goNear, goTo, nearestStandable } from './move.ts'
 import { at, center, dimensionOf, feet, isAir, isLiquid, isSolid, sees } from './world.ts'
 
 /** 흐르는 물·용암이 아니라 양동이로 뜰 수 있는 원천 블록인가 */
@@ -50,6 +50,19 @@ export async function rescoop(ctx: Ctx): Promise<boolean> {
   return count(bot, 'water_bucket') > 0
 }
 
+/** 엔드에는 물이 나지 않으니 보이는 것은 엔더맨을 막으려 붓고 못 걷은 제 물이다. 잃으면 드래곤에게 튕겨 떨어질 때 받을 것이 없다 */
+export async function reclaimWater(ctx: Ctx): Promise<boolean> {
+  const { bot, memory } = ctx
+  if (!count(bot, 'bucket') || count(bot, 'water_bucket') || memory.banned('reclaim')) return false
+  const water = findBlocks(ctx, ['water'], 48, (p) => isSource(ctx, p, 'water'), 64)[0]
+  if (!water) return false
+  memory.ban('reclaim', 10_000)
+  ctx.log.event('water', { pos: water }, `두고 온 물을 도로 담으러 감 @ ${water}`)
+  if (!inReach(ctx, water)) await attempt(goNear(ctx, water, 2, 8000))
+  await attempt(useBucket(ctx, 'bucket', center(water), () => count(bot, 'water_bucket') > 0))
+  return true
+}
+
 /** 가까운 물을 떠 온다. 보이는 물이 없으면 false. */
 export async function fillBucket(ctx: Ctx): Promise<boolean> {
   const { bot } = ctx
@@ -68,7 +81,7 @@ export async function fillBucket(ctx: Ctx): Promise<boolean> {
     if (!targets.length && await attempt(goTo(ctx, new goals.GoalBlock(water.x, water.y, water.z), 8000, 'combat'))) targets = inSight() // 물속에 들어가 발밑에서 뜬다
     if (!targets.length) throw new SkillFailed('물이 가려져 있음')
     // 물풀이나 헤엄치는 물고기가 가리면 떠지지 않는다. 다른 칸을 겨눈다
-    const filled = () => count(bot, 'water_bucket') > 0
+    const had = count(bot, 'water_bucket'), filled = () => count(bot, 'water_bucket') > had
     for (const p of [targets[0], targets[1], targets.at(-1)]) if (p && !filled()) await attempt(useBucket(ctx, 'bucket', center(p), filled))
     // 그래도 안 되면 물로 들어가서 뜬다. 다른 물을 찾아가면 몇 분이 든다
     if (!filled() && await attempt(goTo(ctx, new goals.GoalBlock(water.x, water.y, water.z), 8000, 'combat'))) for (const p of inSight().slice(0, 3)) if (!filled()) await attempt(useBucket(ctx, 'bucket', center(p), filled))

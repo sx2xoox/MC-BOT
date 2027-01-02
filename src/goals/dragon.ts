@@ -7,6 +7,7 @@ import { crystalsLeft, fillerShort, menaced, shootCrystal, shootable, sitOut } f
 import { cookRaw, rawCount } from './getFood.ts'
 import { isBed } from '../core/items.ts'
 import { dig, inReach, placeAt, placeFiller } from '../skills/blocks.ts'
+import { reclaimWater } from '../skills/bucket.ts'
 import { craft, reclaimStations } from '../skills/craft.ts'
 import { smelt } from '../skills/smelt.ts'
 import { enraged, enragedAtMe, setBracing, setLuring, swingMs, threats } from '../skills/combat.ts'
@@ -109,6 +110,7 @@ export async function dragon(ctx: Ctx) {
   if (inSmoke(bot)) { await escapeSmoke(ctx, bot.health > RUN_HP && Math.hypot(bot.entity.position.x, bot.entity.position.z) < WAIT_RADIUS + 6); return }
   if (await sitOut(ctx)) return
   await getDown(ctx, !shootable(ctx))
+  if (!threats(bot).length && !menaced(bot) && await reclaimWater(ctx)) return
   // 굽다가 연기에 끊겼으면 화로 속의 고기부터 꺼낸다
   memory.stations = memory.stations.filter((st) => inReach(ctx, st.pos))
   if (memory.stations.length) await attempt(reclaimStations(ctx))
