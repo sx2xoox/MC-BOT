@@ -270,6 +270,13 @@ export async function sitOut(ctx: Ctx): Promise<boolean> {
   if (bot.food < 20 && bot.health < 20 && pickFood(bot)) await attempt(eat(ctx, 20))
   for (let t = 0; t < 100 && above(); t++) {
     ctx.progress()
+    // 높이 올라선 김에 보이는 수정을 쏜다. 걷히기만 기다리면 다음 불덩이가 와서 몇 분이고 기둥만 높아진다
+    if (canShoot(bot) && !menaced(bot) && Math.hypot(bot.entity.position.x, bot.entity.position.z) >= CENTER - 4) {
+      const eye = bot.entity.position.offset(0, EYE, 0)
+      const seen = Object.values(bot.entities).filter((e) => e.name === 'end_crystal' && e.isValid && !ctx.memory.banned(key(e)) && solve(bot, eye, e.position) !== undefined)
+        .sort((a, b) => a.position.distanceTo(eye) - b.position.distanceTo(eye))[0]
+      if (seen) { await volley(ctx, seen, bot.entity.position.clone()); continue }
+    }
     if (diving(bot)) await shieldUp(ctx)
     await ctx.sleep(100)
   }
@@ -300,13 +307,20 @@ export async function shootCrystal(ctx: Ctx) {
     return
   }
   const { crystal, spot } = shot
-  const c = crystal.position.clone()
   const off = () => Math.hypot(bot.entity.position.x - spot.x, bot.entity.position.z - spot.z)
   if (off() > 1.5) {
     const moved = await dash(ctx, spot, 1)
     if (menaced(bot)) return evade(ctx)
     if (moved < 1 || off() > 3) await attempt(goTo(ctx, new goals.GoalNearXZ(spot.x, spot.z, 1), 15_000))
   }
+  await volley(ctx, crystal, spot)
+}
+
+/** 선 자리에서 수정이 깨질 때까지 쏜다 */
+async function volley(ctx: Ctx, crystal: Entity, spot: Vec3) {
+  const { bot, memory, log } = ctx
+  const c = crystal.position.clone()
+  const off = () => Math.hypot(bot.entity.position.x - spot.x, bot.entity.position.z - spot.z)
   for (let miss = 0; miss < MAX_MISSES; miss++) {
     const bow = bestBow(bot)
     if (!bow || !count(bot, 'arrow') || inSmoke(bot)) return
