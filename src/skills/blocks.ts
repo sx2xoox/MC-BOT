@@ -58,9 +58,11 @@ let refused = 0
 async function resyncInventory(bot: Bot) {
   if (bot.currentWindow) return
   const fresh = new Promise<void>((done) => { bot._client.once('window_items', () => done()); setTimeout(done, 500) })
+  const list = () => bot.inventory.slots.map((i) => (i ? `${i.name}x${i.count}` : '-'))
+  const before = list()
   requestInventory(bot)
   await fresh
-  if (process.env.DEBUG_BOT) console.debug(`  · 가방을 다시 맞춤, 손에 ${bot.heldItem?.name}x${bot.heldItem?.count}`)
+  if (process.env.DEBUG_BOT) console.debug(`  · 가방을 다시 맞춤, 손 ${bot.quickBarSlot} ${bot.heldItem?.name}x${bot.heldItem?.count}, 달랐던 칸 ${list().flatMap((v, n) => (v === before[n] ? [] : [`${n}: ${before[n]}→${v}`])).join(' ')}`)
 }
 
 /** 이웃한 단단한 블록을 짚고 pos 칸에 블록을 놓는다. 물·용암 칸도 덮어쓴다. */

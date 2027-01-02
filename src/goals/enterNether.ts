@@ -13,7 +13,7 @@ export interface Site { origin: Vec3; dir: Vec3 }
 
 /** 틀이 뻗는 방향의 앞쪽. 봇은 여기 서서 짓고 들어간다. */
 const front = (dir: Vec3) => new Vec3(-dir.z, 0, dir.x)
-const cell = ({ origin, dir }: Site, across: number, up: number, depth = 0) =>
+export const cell = ({ origin, dir }: Site, across: number, up: number, depth = 0) =>
   origin.plus(dir.scaled(across)).plus(front(dir).scaled(depth)).offset(0, up, 0)
 
 /** 놓는 순서대로. 모서리는 흑요석 대신 잡석으로 받친다. */

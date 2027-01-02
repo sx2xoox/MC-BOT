@@ -1,5 +1,6 @@
 import { dropName } from '../core/compat.ts'
 import type { Vec3 } from 'vec3'
+import { castPortal } from './castPortal.ts'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { PORTAL_OBSIDIAN } from '../core/planner.ts'
 import { dig, inReach, pickup, placeFiller, safeToOpen } from '../skills/blocks.ts'
@@ -10,12 +11,23 @@ import { goals, goTo, holdPosition, nearestStandable, setLavaside, swimTo } from
 import { tunnelAlong, tunnelTo } from '../skills/tunnel.ts'
 import { DIRS, FACES, HARMFUL, at, feet, isAir, isLava, isLiquid, isPassable, isSolid, touchesLava } from '../skills/world.ts'
 
+/** 흑요석을 이만큼 캐 두었으면 마저 캔다 */
+const CAST_BELOW = 6
 /** 이보다 작은 용암 웅덩이는 한 번 부어도 흑요석이 모자란다 */
 const MIN_POOL = 8
 const LAVA_RECALL = 160
 
 /** 용암 호숫가에 물을 부어 굳힌 뒤 흑요석을 캔다. 물을 틀어 둔 채 캐야 아래층 용암도 굳고 떨어진 흑요석이 타지 않는다. */
 export async function getObsidian(ctx: Ctx) {
+  const { bot, memory } = ctx
+  const buckets = count(bot, 'bucket') + count(bot, 'water_bucket') + count(bot, 'lava_bucket')
+  // 양동이가 둘이면 캐지 않고 포탈을 그 자리에서 굳힌다. 캐서 쓰는 것의 절반도 걸리지 않는다
+  if (buckets >= 2 && (memory.castSite || (count(bot, 'water_bucket') && count(bot, 'obsidian') < CAST_BELOW && !memory.banned('cast')))) {
+    const before = Date.now()
+    if (await attempt(castPortal(ctx).then((site) => { memory.portal = site }))) return
+    if (!memory.castSite && Date.now() - before > 1000) memory.ban('cast', 5 * 60_000)
+    return
+  }
   setLavaside(ctx.bot, true)
   try { await work(ctx) } finally { setLavaside(ctx.bot, false) }
 }
@@ -62,26 +74,32 @@ async function work(ctx: Ctx) {
       if (!(await attempt(flood(ctx, bank)))) memory.ban(`bank${bank.pour}`, 300_000)
       continue
     }
-    const seen = memory.knownLava(bot.entity.position)
-    if (seen && Math.hypot(seen.x - bot.entity.position.x, seen.z - bot.entity.position.z) < LAVA_RECALL) {
-      ctx.log.event('lava', { pos: seen }, `전에 본 용암으로 이동 @ ${seen}`)
-      const from = bot.entity.position.clone()
-      memory.ban(seen, 600_000) // 한 번 가 봤으면 같은 곳으로 되돌아가지 않는다
-      await attempt(tunnelTo(ctx, seen.offset(0, 1, 0), 4, { maxSteps: 220, onStep: () => !!findBank(ctx) }))
-      if (bot.entity.position.distanceTo(from) < 5) memory.ban(seen, 60_000) // 출발도 못 했으면 잠시 뒤 다시 해 본다
-      continue
-    }
-    // 물을 뜬 물가에 잠긴 채로는 어느 쪽으로도 파지 못한다. 마른 데로 나와서 내려간다
-    if (DIRS.some((d) => isLiquid(at(bot, feet(bot).plus(d)))) || isLiquid(at(bot, feet(bot)))) {
-      const dry = nearestStandable(bot, 24, (p) => [-2, 0, 2].every((x) => [-2, 0, 2].every((z) => [0, -1, -2].every((y) => !isLiquid(at(bot, p.offset(x, y, z)))))))
-      if (dry) await attempt(goTo(ctx, new goals.GoalBlock(dry.x, dry.y, dry.z), 20_000))
-    }
-    steerFromSculk(ctx)
-    const depth = diamondDepth(bot)
-    await tunnelAlong(ctx, 24, () => (feet(bot).y > depth + 1 ? -1 : feet(bot).y < depth - 1 ? 1 : 0), () => !!findBank(ctx))
+    await seekLava(ctx)
   }
   // 용암가를 떠날 때 물이 있어야 불이 붙어도 끌 수 있다
   if (memory.waterPoured && !count(bot, 'water_bucket')) await attempt(fillBucket(ctx))
+}
+
+/** 전에 본 용암으로 가거나, 용암이 흔한 깊이까지 내려가 굴을 판다 */
+export async function seekLava(ctx: Ctx) {
+  const { bot, memory } = ctx
+  const seen = memory.knownLava(bot.entity.position)
+  if (seen && Math.hypot(seen.x - bot.entity.position.x, seen.z - bot.entity.position.z) < LAVA_RECALL) {
+    ctx.log.event('lava', { pos: seen }, `전에 본 용암으로 이동 @ ${seen}`)
+    const from = bot.entity.position.clone()
+    memory.ban(seen, 600_000) // 한 번 가 봤으면 같은 곳으로 되돌아가지 않는다
+    await attempt(tunnelTo(ctx, seen.offset(0, 1, 0), 4, { maxSteps: 220, onStep: () => !!findBank(ctx) }))
+    if (bot.entity.position.distanceTo(from) < 5) memory.ban(seen, 60_000) // 출발도 못 했으면 잠시 뒤 다시 해 본다
+    return
+  }
+  // 물을 뜬 물가에 잠긴 채로는 어느 쪽으로도 파지 못한다. 마른 데로 나와서 내려간다
+  if (DIRS.some((d) => isLiquid(at(bot, feet(bot).plus(d)))) || isLiquid(at(bot, feet(bot)))) {
+    const dry = nearestStandable(bot, 24, (p) => [-2, 0, 2].every((x) => [-2, 0, 2].every((z) => [0, -1, -2].every((y) => !isLiquid(at(bot, p.offset(x, y, z)))))))
+    if (dry) await attempt(goTo(ctx, new goals.GoalBlock(dry.x, dry.y, dry.z), 20_000))
+  }
+  steerFromSculk(ctx)
+  const depth = diamondDepth(bot)
+  await tunnelAlong(ctx, 24, () => (feet(bot).y > depth + 1 ? -1 : feet(bot).y < depth - 1 ? 1 : 0), () => !!findBank(ctx))
 }
 
 /** 물에 잠겨 있어 안전하게 캘 수 있는 가장 가까운 흑요석 */
@@ -187,7 +205,7 @@ async function openCeiling(ctx: Ctx) {
 interface Bank { stand: Vec3; pour: Vec3 }
 
 /** 용암 호숫가에서 물을 부을 칸과 그 뒤에 설 칸 */
-function findBank(ctx: Ctx): Bank | undefined {
+export function findBank(ctx: Ctx, minPool = MIN_POOL): Bank | undefined {
   const { bot, memory } = ctx
   const surface = findBlocks(ctx, ['lava'], 40, (p) => isSource(ctx, p, 'lava') && isAir(at(bot, p.offset(0, 1, 0))), 600)
   const shriekers = surface.length ? findBlocks(ctx, ['sculk_shrieker'], 40) : []
@@ -203,7 +221,7 @@ function findBank(ctx: Ctx): Bank | undefined {
       if (![pour, stand].every((c) => floorOk(c.offset(0, -1, 0)) && open(c) && open(c.offset(0, 1, 0)))) continue
       let size = 0
       for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) if (key.has(String(lava.offset(x, 0, z)))) size++
-      if (size >= MIN_POOL) return { stand, pour }
+      if (size >= minPool) return { stand, pour }
     }
   }
 }

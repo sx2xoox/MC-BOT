@@ -61,6 +61,8 @@ export class Memory implements PlanMemory {
   /** 엔더맨이 보이지 않아 떠난 자리 */
   usedHides: Vec3[] = []
   obsidianPlaced = 0
+  /** 파고 있는 포탈 거푸집 */
+  castSite: { origin: Vec3; dir: Vec3 } | null = null
   /** 엔더의 눈으로 알아낸 요새 시작 지점 */
   stronghold: Vec3 | null = null
   dragonDead = false
@@ -86,6 +88,7 @@ export class Memory implements PlanMemory {
 
   /** 좌표에 묶인 기억은 다른 차원에서 의미가 없다 */
   onDimensionChange() {
+    this.castSite = null
     if (this.portal) { this.portal = null; this.obsidianPlaced = 0 }
     this.den = null
     this.course = null

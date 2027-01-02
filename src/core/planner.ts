@@ -33,6 +33,8 @@ export interface PlanMemory {
   nightsSurvived: number
   /** 짓고 있는 포탈 틀에 이미 놓은 흑요석 */
   obsidianPlaced?: number
+  /** 포탈 거푸집을 파기 시작했는가 */
+  castSite?: unknown
   /** 엔더의 눈을 던지거나 틀에 끼우기 시작했는가 */
   eyesUsed?: boolean
   /** 방금 나온 포탈의 흑요석을 아직 캐지 않았는가 */
@@ -95,7 +97,7 @@ export const cookedCount = (s: Snapshot) => count(s, (n) => COOKED.includes(n) |
 export const rawFoodCount = (s: Snapshot) => count(s, (n) => n in COOKABLE)
 export const ironCount = (s: Snapshot) => (s.items.raw_iron ?? 0) + (s.items.iron_ingot ?? 0)
 
-const hasBucket = (s: Snapshot) => ['bucket', 'water_bucket', 'lava_bucket'].some((n) => has(s, n))
+const bucketCount = (s: Snapshot) => ['bucket', 'water_bucket', 'lava_bucket'].reduce((n, b) => n + (s.items[b] ?? 0), 0)
 
 /** 아직 없는 철 장비 목록. 앞쪽부터 제작한다(생존 기여도 순). */
 export function missingGear(s: Snapshot): { item: string; iron: number }[] {
@@ -108,7 +110,8 @@ export function missingGear(s: Snapshot): { item: string; iron: number }[] {
     if (!has(s, 'shield')) out.push({ item: 'shield', iron: 1 })
     armor('chestplate') // 첫 철 9개로 방패와 흉갑부터. 맨몸으로 동굴에서 마주친 궁수 둘이면 죽는다
     if (bestTool(s, 'pickaxe') < IRON_TIER) out.push({ item: 'iron_pickaxe', iron: 3 })
-    if (!hasBucket(s)) out.push({ item: 'bucket', iron: 3 })
+    // 하나는 물, 하나는 용암. 포탈을 그 자리에서 굳히는 데 쓴다
+    for (let n = bucketCount(s); n < 2; n++) out.push({ item: 'bucket', iron: 3 })
     return out
   }
   // 철 9개씩 끊어 만들기 좋게: 방패+흉갑 → 검+각반 → 투구+부츠 → 곡괭이
@@ -194,9 +197,11 @@ export const ARROWS = 12
 const armed = (s: Snapshot) => has(s, 'bow') && (s.items.arrow ?? 0) >= ARROWS
 export const eyesReady = (s: Snapshot, m: PlanMemory) => m.eyesUsed || has(s, 'ender_eye') || (has(s, 'ender_pearl') && has(s, 'blaze_powder')) || (isStageDone('BLAZE_RODS', s, m) && isStageDone('PEARLS', s, m))
 
+/** 포탈을 굳히러 가기만 하면 되는가 */
+const castable = (s: Snapshot) => bucketCount(s) >= 2 && has(s, 'water_bucket') && has(s, 'flint_and_steel') && diamondToolsReady(s)
 const obsidianReady = (s: Snapshot, m: PlanMemory) => (s.items.obsidian ?? 0) + (m.obsidianPlaced ?? 0) >= PORTAL_OBSIDIAN
 
-export const beforeNether = (s: Snapshot, m: PlanMemory) => s.route === 'speedrun' && obsidianReady(s, m) && !m.obsidianPlaced && s.dimension !== 'the_nether'
+export const beforeNether = (s: Snapshot, m: PlanMemory) => s.route === 'speedrun' && !m.castSite && (obsidianReady(s, m) || castable(s)) && !m.obsidianPlaced && s.dimension !== 'the_nether'
 
 export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
   switch (stage) {

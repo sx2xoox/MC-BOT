@@ -14,7 +14,7 @@ export const isSource = (ctx: Ctx, p: Vec3, liquid: 'water' | 'lava') => {
 }
 
 /** 손에 든 양동이를 point를 바라보고 쓴다. 서버는 마지막으로 받은 시선으로 판정하므로 한 박자 기다린다. */
-async function useBucket(ctx: Ctx, name: string, point: Vec3, done: () => boolean) {
+export async function useBucket(ctx: Ctx, name: string, point: Vec3, done: () => boolean) {
   const { bot } = ctx
   const item = find(bot, name)
   if (!item) throw new SkillFailed(`${name} 없음`)
@@ -23,7 +23,7 @@ async function useBucket(ctx: Ctx, name: string, point: Vec3, done: () => boolea
   await ctx.sleep(150)
   bot.activateItem()
   for (let t = 0; t < 20 && !done(); t++) await ctx.sleep(100)
-  if (!done()) throw new SkillFailed(`${name} 사용 실패`)
+  if (!done()) throw new SkillFailed(`${name} 사용 실패 ${bot.entity.position.toArray().map((n) => n.toFixed(1))} → ${point.toArray().map((n) => n.toFixed(1))} ${at(bot, point.floored())?.name}, 손 ${bot.heldItem?.name}x${bot.heldItem?.count}`)
   ctx.progress()
 }
 

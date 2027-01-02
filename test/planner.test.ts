@@ -1,3 +1,6 @@
+import { Vec3 } from 'vec3'
+import { castPlan } from '../src/goals/castPortal.ts'
+import { framePlan } from '../src/goals/enterNether.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { isLog } from '../src/core/items.ts'
@@ -87,16 +90,19 @@ test('스피드런: 최소 철 장비 → 준비물 → 다이아 곡괭이 → 
   const run = (items: Record<string, number>, worn: string[] = [], o: Partial<Snapshot> = {}): Snapshot => ({ ...snap(items, worn), route: 'speedrun', ...o })
   const m = mem({ foodSecured: true })
   const base = { ...STONE, cooked_beef: 3, stick: 4 }
-  assert.equal(ironNeeded(run(base)), 16)
-  const geared = { ...base, shield: 1, iron_pickaxe: 1, bucket: 1, iron_chestplate: 1, iron_ingot: 1 }
+  assert.equal(ironNeeded(run(base)), 19)
+  const geared = { ...base, shield: 1, iron_pickaxe: 1, bucket: 2, iron_chestplate: 1, iron_ingot: 1 }
   const worn = ['shield', 'iron_chestplate']
   assert.equal(nextStage(run(geared, worn), m), 'NETHER_KIT')
   assert.equal(nextStage(run(geared, worn, { night: true }), m), 'DIAMOND_TOOLS')
   const { bucket: _b, iron_ingot: _i, ...rest } = geared
-  const kit = { ...rest, water_bucket: 1, flint_and_steel: 1 }
+  const kit = { ...rest, cooked_beef: 8, oak_planks: 24, bucket: 1, water_bucket: 1, flint_and_steel: 1 }
   assert.equal(nextStage(run(kit, worn), m), 'DIAMOND_TOOLS')
   assert.equal(nextStage(run({ ...kit, diamond_pickaxe: 1 }, worn), m), 'OBSIDIAN')
-  const { water_bucket: _w, ...poured } = { ...kit, bucket: 1, diamond_pickaxe: 1 }
+  // 파기 전에 식량을 채우고, 거푸집을 파기 시작했으면 되돌아가지 않는다
+  assert.equal(nextStage(run({ ...kit, cooked_beef: 3, diamond_pickaxe: 1 }, worn), m), 'GET_FOOD')
+  assert.equal(nextStage(run({ ...kit, cooked_beef: 3, diamond_pickaxe: 1 }, worn), { ...m, castSite: {} }), 'OBSIDIAN')
+  const { water_bucket: _w, ...poured } = { ...kit, bucket: 2, diamond_pickaxe: 1 }
   assert.equal(nextStage(run(poured, worn), { ...m, waterPoured: true }), 'OBSIDIAN')
   assert.equal(nextStage(run(poured, worn), m), 'NETHER_KIT')
   assert.equal(nextStage(run({ ...poured, obsidian: 4 }, worn), { ...m, obsidianPlaced: 6 }), 'ENTER_NETHER')
@@ -137,4 +143,15 @@ test('피글린이 진주를 주는 버전에서는 막대보다 진주를 먼�
   assert.equal(nextStage({ ...s, barter: true }, m), 'PEARLS')
   assert.equal(nextStage(s, m), 'BLAZE_RODS')
   assert.equal(nextStage({ ...s, barter: true, items: { ender_pearl: 14 } }, m), 'BLAZE_RODS')
+})
+
+test('포탈 거푸집: 용암을 붓는 칸은 틀의 흑요석 열 칸과 같고 파낼 칸에 든다', () => {
+  const site = { origin: new Vec3(3, 11, -5), dir: new Vec3(0, 0, 1) }
+  const plan = castPlan(site)
+  const keys = (v: Vec3[]) => v.map(String).sort()
+  assert.deepEqual(keys(plan.pours.map((p) => p.pos)), keys(framePlan(site).filter((f) => f.obsidian).map((f) => f.pos)))
+  const hollow = new Set(plan.hollow.map(String)), wall = new Set(plan.wall.map(String))
+  for (const p of plan.pours) { assert.ok(hollow.has(String(p.pos))); assert.ok(hollow.has(String(p.water))) }
+  for (const h of hollow) assert.ok(!wall.has(h))
+  assert.ok(wall.has(String(plan.stand.offset(0, -1, 0))))
 })
