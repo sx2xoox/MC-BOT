@@ -36,5 +36,14 @@ test('나란하거나 뒤에서 만나는 방향은 버린다', () => {
 test('네더에서 나갈 자리는 첫 고리 밑이고, 이미 그 안이면 그대로다', () => {
   const p = exitPoint(30, 40)
   assert.ok(Math.abs(Math.hypot(p.x, p.z) - 230) < 1e-6 && p.x > 0 && p.z > p.x)
-  assert.deepEqual(exitPoint(200, 100), { x: 200, z: 100 })
+  const q = exitPoint(200, 100)
+  assert.ok(Math.abs(q.x - 200) < 1e-6 && Math.abs(q.z - 100) < 1e-6)
+})
+
+test('네더 멀리에서는 첫 고리로 돌아가지 않고 가까운 바깥 고리에서 나간다', () => {
+  const far = exitPoint(0, 1800)
+  assert.ok(Math.abs(far.z - 1800) < 1e-6)
+  const between = Math.hypot(exitPoint(600, 600).x, exitPoint(600, 600).z)
+  assert.ok(between > 900 && between < 1100, String(between))
+  assert.ok(Math.hypot(exitPoint(0, 330).x, exitPoint(0, 330).z) < 320)
 })

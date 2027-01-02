@@ -36,11 +36,24 @@ export function locate(a: Ray, b: Ray, slack = 400): { x: number; z: number } | 
   return best
 }
 
-/** 네더의 (x, z)에서 가장 가까운, 첫 고리 밑의 나갈 자리 */
+/** 요새는 여덟 고리에 나뉘어 있다. 고리마다 3072칸씩 멀어지고, 바깥일수록 개수가 많아 고리 위 어디서든 가장 가까운 요새까지는 천 칸 남짓으로 비슷하다 */
+const RING_COUNTS = [3, 6, 10, 15, 21, 28, 36]
+const RING_FIRST = 2048, RING_STEP = 3072, RING_HALF = 640
+/** 네더에서 한 칸 가는 데는 지상에서 두 칸 가는 만큼 걸린다 */
+const NETHER_COST = 2
+
+/** 네더의 (x, z)에서 나가기에 가장 빠른 고리 밑의 자리. 요새나 엔더맨을 찾아 멀리 왔으면 첫 고리로 돌아가지 않는다 */
 export function exitPoint(x: number, z: number): { x: number; z: number } {
   const r = Math.hypot(x, z)
   if (r < 1) return { x: EXIT_RADIUS, z: 0 }
-  // 이미 고리 안이면 옮기지 않는다
-  if (r * 8 > RING.min + 200 && r * 8 < RING.max - 200) return { x, z }
-  return { x: (x / r) * EXIT_RADIUS, z: (z / r) * EXIT_RADIUS }
+  let best = { radius: EXIT_RADIUS, cost: Infinity }
+  RING_COUNTS.forEach((n, i) => {
+    const mid = RING_FIRST + RING_STEP * i
+    const min = (i ? mid - RING_HALF : RING.min) + 200, max = (i ? mid + RING_HALF : RING.max) - 200
+    // 이미 고리 안이면 옮기지 않는다
+    const radius = r * 8 > min && r * 8 < max ? r : i ? (r * 8 < mid ? min : max) / 8 : EXIT_RADIUS
+    const cost = Math.abs(r - radius) * NETHER_COST + (Math.PI * 2 * mid) / n / 4
+    if (cost < best.cost) best = { radius, cost }
+  })
+  return { x: (x / r) * best.radius, z: (z / r) * best.radius }
 }
