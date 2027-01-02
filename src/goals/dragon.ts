@@ -35,7 +35,7 @@ const WAIT_RADIUS = 17
 /** 폭발 하나가 준 피해 뒤 10틱 동안은 더 맞지 않는다 */
 const BED_GAP_MS = 520
 /** 날아오른 드래곤의 머리가 이보다 멀어지면 남은 침대는 다음 착지를 위해 아낀다 */
-const WORTH = 10
+const WORTH = 7
 
 /**
  * 봇을 알아본 드래곤. 서버는 드래곤이 봇을 볼 수 있는지 처음 한 번만 따지고 그 답을 끝까지 쓴다.
@@ -425,6 +425,7 @@ async function burst(ctx: Ctx, { stand, dir }: Post) {
     const support = at(bot, column.offset(0, up, 0)), foot = column.minus(dir).offset(0, up, 0)
     if (!isSolid(support)) throw new SkillFailed('벽이 없음')
     const miss = head.distanceTo(foot.minus(dir).offset(0.5, 0.5, 0.5))
+    if (n && !SITTING.has(phaseOf(d)) && healthOf(d) > 25 && miss > WORTH) return
     // 놓고 나서 확인을 기다리면 그사이 드래곤 머리가 침대를 부순다. 놓기와 누르기를 한 틱에 보낸다
     const click = (bot as unknown as { _genericPlace(ref: { position: Vec3 }, face: Vec3, options: object): Promise<Vec3> })._genericPlace
     await click(support!, dir.scaled(-1), { forceLook: 'ignore', swingArm: 'right' })
