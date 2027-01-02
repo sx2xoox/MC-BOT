@@ -4,7 +4,7 @@ import { CLICKABLE, dig, placeAt, placeFiller, safeToOpen } from '../skills/bloc
 import { equip, find } from '../skills/inventory.ts'
 import { goals, goTo, stepTo } from '../skills/move.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
-import { DIRS, at, dimensionOf, feet, isLava, isPassable, isSolid, touchesLava } from '../skills/world.ts'
+import { DIRS, at, dimensionOf, feet, isAir, isLava, isPassable, isSolid, touchesLava } from '../skills/world.ts'
 
 /** 흑요석을 캔 용암 호수에서 벗어난 자리까지 찾는다 */
 const SITE_RANGE = 12
@@ -45,7 +45,8 @@ export async function usePortal(ctx: Ctx, dest: string) {
       memory.portal = site
       ctx.log.event('portal', { pos: site.origin }, `포탈 짓기 시작 @ ${site.origin}`)
     }
-    await build(ctx, memory.portal)
+    // 굳혀 만든 틀은 모서리가 비어 있어도 그대로 불이 붙는다
+    if (!framed(ctx, memory.portal)) await build(ctx, memory.portal)
     await light(ctx, memory.portal, lit)
   } else await approach(ctx, memory.portal!)
 
@@ -91,6 +92,9 @@ function findSite(ctx: Ctx): Site | undefined {
   }
   return best
 }
+
+const framed = ({ bot }: Ctx, site: Site) => framePlan(site).every((f) => !f.obsidian || at(bot, f.pos)?.name === 'obsidian') &&
+  [1, 2].every((across) => [1, 2, 3].every((up) => isAir(at(bot, cell(site, across, up)))))
 
 async function build(ctx: Ctx, site: Site) {
   const { bot, memory } = ctx
