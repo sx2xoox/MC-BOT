@@ -568,6 +568,11 @@ async function burst(ctx: Ctx, { stand, dir }: Post) {
     const d = dragonOf(ctx)
     if (!bed || !d || healthOf(d) <= 0) return
     const t0 = Date.now(), before = healthOf(d)
+    // 흑요석이 아닌 벽은 한 발에 날아간다. 드래곤이 아직 앉아 있는 동안 도로 세우고 이어서 터뜨린다
+    if (!isSolid(at(bot, column.offset(0, 1, 0)))) {
+      for (const k of [0, 1, 2]) { const p = column.offset(0, k, 0); if (!isSolid(at(bot, p))) await attempt(placeFiller(ctx, p)) }
+      log.event('bed', { wall: true, ms: Date.now() - t0 }, `날아간 벽을 다시 세움 (${Date.now() - t0}ms)`)
+    }
     await equip(ctx, bed)
     await bot.look(yaw, -0.4, true)
     await ctx.sleep(Math.max(60, lastBlast + BED_GAP_MS - Date.now())) // 시선은 다음 틱에야 전송된다

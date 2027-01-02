@@ -78,7 +78,7 @@ export const EXIT_OBSIDIAN = PORTAL_OBSIDIAN + 4
 /** 피글린과 거래하면 벽 몫은 덤으로 나온다. 하나 캐는 데 9초가 넘는다 */
 export const exitObsidian = (s: Snapshot) => (s.barter ? PORTAL_OBSIDIAN : EXIT_OBSIDIAN)
 /** 막대 하나가 눈 두 개. 포탈 틀 12칸에 던져서 방향을 찾을 몫 두 개를 더한다 */
-export const BLAZE_RODS = 8
+export const BLAZE_RODS = 7
 /** 엔드 포탈 틀 12칸 몫에 던지다 깨지거나 놓칠 둘. 모자라면 네더까지 되돌아가야 한다 */
 export const PEARLS = 14
 /** 드래곤이 한 번 앉을 때 둘에서 셋을 터뜨린다 */
@@ -88,6 +88,9 @@ const BEDS_LEFT = 4
 export const bedCount = (s: Snapshot) => Object.entries(s.items).reduce((n, [name, c]) => n + (isBed(name) ? c : name.endsWith('_wool') ? Math.floor(c / 3) : 0), 0)
 export const pearlCount = (s: Snapshot) => (s.items.ender_pearl ?? 0) + (s.items.ender_eye ?? 0)
 /** 눈을 만들며 막대가 줄어도 모은 것으로 친다 (가루 둘이 막대 하나) */
+/** 눈 열두 개 몫. 먹을 것이 떨어지면 다쳐도 낫지 않으니 이만큼에서 나온다 */
+const RODS_LEAST = 6
+export const rodsReady = (s: Snapshot) => rodCount(s) >= BLAZE_RODS - 0.5 || (rodCount(s) >= RODS_LEAST && !foodCount(s))
 export const rodCount = (s: Snapshot) => (s.items.blaze_rod ?? 0) + ((s.items.blaze_powder ?? 0) + (s.items.ender_eye ?? 0)) / 2
 const ARMOR_COST: Record<ArmorPiece, number> = { helmet: 5, chestplate: 8, leggings: 7, boots: 4 }
 
@@ -252,7 +255,7 @@ export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
     case 'ENTER_NETHER': return s.dimension === 'the_nether'
     // 열 개를 캐는 데 1분 40초가 들고 가스트가 쏘면 끝이 없다. 거래로 가까운 데서 구하는 1.16에서는 들어온 포탈로 돌아간다
     case 'SALVAGE': return !m.salvage || !!s.barter || (s.items.obsidian ?? 0) >= exitObsidian(s)
-    case 'BLAZE_RODS': return rodCount(s) >= BLAZE_RODS - 0.5
+    case 'BLAZE_RODS': return rodsReady(s)
     case 'PEARLS': return pearlCount(s) >= PEARLS
     case 'LEAVE_NETHER': return s.dimension !== 'the_nether'
     case 'STRONGHOLD': return s.dimension === 'the_end'

@@ -2,7 +2,7 @@ import type { Bot } from 'mineflayer'
 import { Vec3 } from 'vec3'
 import { netherSpots } from '../core/seedmap.ts'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { bestTool, BLAZE_RODS } from '../core/planner.ts'
+import { bestTool, rodsReady } from '../core/planner.ts'
 import { DIAMOND_TIER } from '../core/items.ts'
 import { threats } from '../skills/combat.ts'
 import { gatherFiller, placeFiller } from '../skills/blocks.ts'
@@ -25,7 +25,6 @@ export const ROUTE_RANGE = 40
 const APPROACH = 16
 /** 엄폐하며 가는 데와 방을 두르는 데 쓸 블록 */
 const DEN_FILLER = 180
-const rods = (ctx: Ctx) => count(ctx.bot, 'blaze_rod')
 
 /** 네더 요새를 찾아 스포너 곁에서 블레이즈를 잡아 막대를 모은다. 싸움 자체는 적 대응 인터럽트가 맡는다. */
 export async function blazeRods(ctx: Ctx) {
@@ -255,5 +254,5 @@ async function farm(ctx: Ctx, spawner: Vec3) {
       return
     }
   }
-  await holdDen(ctx, den, () => rods(ctx) >= BLAZE_RODS, 60_000)
+  await holdDen(ctx, den, () => rodsReady(snapshot(ctx.bot)), 60_000)
 }
