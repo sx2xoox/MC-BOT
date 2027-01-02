@@ -311,7 +311,7 @@ async function fight(ctx: Ctx, y: number) {
         await ctx.sleep(50)
         continue
       }
-      if (phase !== LANDING && beds && !built(bot, post) && !smoky(post.stand)) { await attempt(raise(ctx, post)); await ctx.sleep(50); continue }
+      if (phase !== LANDING && !built(bot, post) && !smoky(post.stand)) { await attempt(raise(ctx, post)); await ctx.sleep(50); continue }
       if (!smoky(bot.entity.position) && (bot.food < 18 || (bot.food < 20 && bot.health < 16)) && pickFood(bot)) { await attempt(eat(ctx, 20)); continue }
       // 연기를 가로질러 피하면 더 다친다. 가까운 데부터, 가는 길도 맑은 데로 비킨다
       const here = bot.entity.position
@@ -330,7 +330,10 @@ async function fight(ctx: Ctx, y: number) {
     // 무기를 바꿔 쥐면 힘이 다시 차야 하므로 미리 들고 기다린다
     await equipWeapon(ctx)
     // 포효하고서야 정면을 본 때도 몸이 성하면 달려든다. 불길이 퍼지기 전에 두세 개는 터뜨린다
-    const dash = (phase === ROAR || (phase === BREATH && settled)) && bot.health >= 17 && beds >= 2
+    // 길목에 서 있지 않으면 돌아가는 사이 포효가 끝나 불길 한가운데에 닿는다
+    const gate = bot.entity.position.minus(post.stand.offset(0.5, 0, 0.5))
+    const lined = ready(bot, post) || (Math.abs(gate.x * post.dir.z) + Math.abs(gate.z * post.dir.x) < 1.5 && gate.dot(post.dir) > 0 && gate.dot(post.dir) < 8)
+    const dash = (phase === ROAR || (phase === BREATH && settled)) && lined && bot.health >= 17 && beds >= 2
     if (!settled || bot.health <= 8 || !built(bot, post) || !stance(post, d) || off > ALIGNED || (!full && !last && !dash && hp > SIT_LIMIT)) {
       // 네 번째 불이 끝나면 머리 위로 날아오르며 받는다. 방패를 들고 맞는다
       if (phase === BREATH && flames >= 4 && hasShield(bot) && !smoky(bot.entity.position)) { guard(true); await bot.lookAt(d.position.offset(0, 1, 0), true); await ctx.sleep(50); continue }
