@@ -4,6 +4,7 @@ import type { Interrupt } from '../core/engine.ts'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { dig, inReach, placeFiller } from '../skills/blocks.ts'
 import { fillBucket, pourWater } from '../skills/bucket.ts'
+import { eat, pickFood } from '../skills/eat.ts'
 import { isBracing } from '../skills/combat.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { count } from '../skills/inventory.ts'
@@ -35,11 +36,12 @@ export const lava: Interrupt = {
     const inside = [f, f.offset(0, -1, 0)].some((p) => isLava(at(bot, p))) || HARMFUL.has(at(bot, f)?.name ?? '')
     if (!inside) {
       // 이미 나왔는데 몸에 불이 남아 있으면, 옆의 용암보다 불이 먼저 죽인다
-      if (fire.should(ctx)) return fire.run(ctx)
+      if (dimensionOf(bot) !== 'the_nether' && fire.should(ctx)) return fire.run(ctx)
       for (const d of DIRS) for (const y of [0, 1]) {
         const p = f.plus(d).offset(0, y, 0)
         if (isLava(at(bot, p))) await attempt(placeFiller(ctx, p))
       }
+      if (fire.should(ctx)) return fire.run(ctx)
       if (!this.should(ctx)) return
     }
     if (inside) return escapeLava(ctx)
@@ -106,11 +108,13 @@ let douseRetryAt = 0
 export const fire: Interrupt = {
   name: '불 끄기',
   priority: 98,
-  should: (ctx) => burning(ctx.bot) && !inWater(ctx.bot) && Date.now() > douseRetryAt && dimensionOf(ctx.bot) !== 'the_nether' &&
-    (count(ctx.bot, 'water_bucket') > 0 || !!nearWater(ctx)),
+  should: (ctx) => burning(ctx.bot) && !inWater(ctx.bot) && Date.now() > douseRetryAt &&
+    (dimensionOf(ctx.bot) === 'the_nether' ? ctx.bot.food < 20 && !!pickFood(ctx.bot) : count(ctx.bot, 'water_bucket') > 0 || !!nearWater(ctx)),
   async run(ctx) {
     const { bot } = ctx
     douseRetryAt = Date.now() + 2000 // 실패해도 도망·전투가 막히지 않게
+    // 네더에서는 물이 바로 마른다. 허기를 가득 채우면 0.5초에 1씩 차서, 1초에 1씩 깎는 불을 이긴다
+    if (dimensionOf(bot) === 'the_nether') return eat(ctx, 20)
     const f = feet(bot)
     if (count(bot, 'water_bucket') && isAir(at(bot, f)) && isSolid(at(bot, f.offset(0, -1, 0)))) {
       if (await attempt(pourWater(ctx, f))) {

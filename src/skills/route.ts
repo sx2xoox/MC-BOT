@@ -179,14 +179,19 @@ async function encase(ctx: Ctx, from: Vec3, dir: Vec3, dy: -1 | 0 | 1) {
 /** 블록을 캘 수 있던 마지막 자리 */
 let lastRock: Vec3 | null = null
 
+const QUARRY_RADIUS = 14
 /** 바위 속으로 파고들며 막을 블록을 want개까지 모은다. */
 export async function quarry(ctx: Ctx, want: number) {
   const { bot } = ctx
   let last: Vec3 | undefined
+  const start = feet(bot)
   for (let n = 0; n < want && fillerCount(bot) < want; n++) {
     const from = feet(bot)
     const back = last?.scaled(-1)
-    const dirs = [...(last ? [last] : []), ...DIRS].filter((d) => !back || !d.equals(back))
+    // 곧게만 파면 포탈에서 백 칸 넘게 멀어진다. 어느 정도 나갔으면 시작한 자리에 가까워지는 쪽부터 본다
+    const away = from.distanceTo(start) > QUARRY_RADIUS
+    const near = [...DIRS].sort((a, b) => from.plus(a).distanceTo(start) - from.plus(b).distanceTo(start))
+    const dirs = (away ? near : [...(last ? [last] : []), ...DIRS]).filter((d) => !back || !d.equals(back))
     const dir = dirs.find((d) => inRock(bot, from, d, 0))
     if (!dir || !(await tunnelStep(ctx, dir, 0))) break
     last = dir
