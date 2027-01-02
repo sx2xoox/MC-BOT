@@ -28,6 +28,7 @@ export async function beds(ctx: Ctx) {
     const have = bedCount(snapshot(bot)), spent = Date.now() - since
     return have >= BEDS || (spent > 4 * 60_000 && have >= 4) || (spent > 7 * 60_000 && have >= 3) || (have >= 3 && arrived())
   }
+  await weave(ctx)
   await shears(ctx)
   await ensureSurface(ctx)
   for (let explored = 0; !enough() && explored < (bedCount(snapshot(bot)) < FEW_BEDS ? BARE_EXPLORE : MAX_EXPLORE);) {
@@ -44,6 +45,12 @@ export async function beds(ctx: Ctx) {
   log.event('beds', { have }, `침대 ${have}개`)
   if (have >= BEDS) memory.bedsReady = true
   if (have < BEDS) memory.deferred.set('BEDS', Date.now() + 60 * 60_000)
+}
+
+/** 피글린에게 받은 실 넷이 양털 하나다. 활시위 셋은 남긴다 */
+async function weave(ctx: Ctx) {
+  const spare = () => count(ctx.bot, 'string') - (find(ctx.bot, 'bow') ? 0 : 3)
+  for (let n = 0; n < BEDS * 3 && spare() >= 4; n++) if (!(await attempt(craft(ctx, 'white_wool')))) break
 }
 
 async function sew(ctx: Ctx) {

@@ -8,7 +8,7 @@ import { mergeNine } from '../skills/clicks.ts'
 import { gilded, threats, truced, visible } from '../skills/combat.ts'
 import { craft, openStation, reclaimStations, uninterrupted } from '../skills/craft.ts'
 import { findBlocks, mineVein } from '../skills/gather.ts'
-import { count, equipBestGear, find, snapshot } from '../skills/inventory.ts'
+import { count, dropJunk, equipBestGear, find, snapshot } from '../skills/inventory.ts'
 import { goNear } from '../skills/move.ts'
 import { routeTo } from '../skills/route.ts'
 import { DIRS, touchesLava } from '../skills/world.ts'
@@ -51,6 +51,7 @@ export async function barter(ctx: Ctx) {
   // 금 없이 눈에 띄면 떼로 덤비므로, 부츠 몫이 모이는 대로 먼저 신는다
   if (!gilded(bot) && gold(ctx) >= BOOTS && !threats(bot).length) await attempt(mint(ctx))
   if (!trading && gold(ctx) < want) return mineGold(ctx, want)
+  await dropJunk(ctx, 6)
   await mint(ctx)
   if (!gilded(bot)) throw new SkillFailed('금 부츠를 신지 못함')
   // 금을 신기 전에 나를 보고 화난 놈은 30초가 지나야 가라앉는다
@@ -137,6 +138,8 @@ async function trade(ctx: Ctx) {
     while (pearlCount(snapshot(bot)) < PEARLS) {
       ctx.check(); ctx.progress()
       const crowd = near(), left = lying(crowd)
+      // 받은 자갈과 벽돌로 가방이 차면 정작 진주를 줍지 못한다
+      if (bot.inventory.emptySlotCount() < 3) { const to = crowd[0] ?? bot.entity; await bot.look(Math.atan2(to.position.x - bot.entity.position.x, to.position.z - bot.entity.position.z), 0, true); await dropJunk(ctx, 5) }
       if (crowd.length) lonely = Date.now()
       if (crowd.some(admiring)) busy = Date.now()
       // 눈앞에 있어도 벽이나 턱에 막혀 금을 집지 못하는 무리가 있다

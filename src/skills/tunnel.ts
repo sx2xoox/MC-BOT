@@ -5,7 +5,7 @@ import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { dig, gatherFiller, inReach, placeFiller, safeToOpen } from './blocks.ts'
 import { equipToolFor, fillerCount, usesLeft, WORN_OUT } from './inventory.ts'
 import { centerOn, stepTo } from './move.ts'
-import { DIRS, FACES, HARMFUL, at, feet, isLava, isLiquid, isPassable, isSolid, touchesLava } from './world.ts'
+import { DIRS, FACES, HARMFUL, at, falls, feet, isLava, isLiquid, isPassable, isSolid, touchesLava } from './world.ts'
 
 /** 발 위치에서 수평 1칸 + 수직 dy(-1·0·1)로 나아갈 때 비워야 할 칸과 바닥 */
 export function stepPlan(from: Vec3, dir: Vec3, dy: -1 | 0 | 1) {
@@ -227,6 +227,8 @@ export async function dash(ctx: Ctx, dir: Vec3, steps: number, stop: () => boole
   const column = (n: number) => { const p = start.plus(dir.scaled(n)); return [p.offset(0, 1, 0), p] }
   const ok = (n: number) => {
     const floor = at(bot, start.plus(dir.scaled(n)).offset(0, -1, 0))
+    // 머리 위의 자갈은 파고 지나가는 동안 쏟아져 몸을 묻는다. 그런 칸은 밖에서 다 치운 뒤 들어가는 한 칸 파기에 맡긴다
+    if (falls(at(bot, start.plus(dir.scaled(n)).offset(0, 2, 0))?.name)) return false
     return isSolid(floor) && !HARMFUL.has(floor!.name) &&
       column(n).every((c) => isPassable(at(bot, c)) ? !touchesLava(bot, c) : isSolid(at(bot, c)) && safeToOpen(ctx, c))
   }

@@ -167,11 +167,17 @@ export async function mergeNine(bot: Bot, table: Block, type: number) {
   const window = (await bot.openBlock(table)) as Window
   const cells = [1, 2, 3, 4, 5, 6, 7, 8, 9]
   const DRAG = 5
+  const stacks = () => window.slots.map((i, slot) => ({ slot, n: slot >= window.inventoryStart && slot < window.inventoryEnd && i?.type === type ? i.count : 0 })).filter((s) => s.n).sort((a, b) => b.n - a.n)
   try {
+    // 주울 때마다 다른 칸에 들어가 아홉이 안 되는 묶음으로만 흩어져 있기도 하다
+    for (let s = stacks(); s.length > 1 && s[0].n < 9; s = stacks()) {
+      await click(bot, window, s[1].slot, LEFT, PICK)
+      await click(bot, window, s[0].slot, LEFT, PICK)
+    }
     for (let n = 0; n < 9; n++) {
       // 나누고 남은 부스러기가 앞 칸에 돌아와 있으므로 많이 든 칸부터 집는다
-      const source = window.slots.map((i, slot) => ({ slot, n: slot >= window.inventoryStart && slot < window.inventoryEnd && i?.type === type ? i.count : 0 })).sort((a, b) => b.n - a.n)[0]
-      if (source.n < 9 || (window.slots[9]?.count ?? 0) + 7 > 64) break
+      const source = stacks()[0]
+      if (!source || source.n < 9 || (window.slots[9]?.count ?? 0) + 7 > 64) break
       await click(bot, window, source.slot, LEFT, PICK)
       await click(bot, window, -999, 0, DRAG)
       for (const c of cells) await click(bot, window, c, 1, DRAG)

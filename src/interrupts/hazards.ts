@@ -10,10 +10,9 @@ import { isBracing, threats } from '../skills/combat.ts'
 import { findBlocks } from '../skills/gather.ts'
 import { count } from '../skills/inventory.ts'
 import { airRoute, cornerSafeAim, explore, goNear, goTo, goals, nearestStandable, stepTo, swimTo } from '../skills/move.ts'
-import { DIRS, HARMFUL, at, dimensionOf, feet, isAir, isLava, isLiquid, isPassable, isSolid, onMagma, touchesLava, touchesLiquid } from '../skills/world.ts'
+import { DIRS, HARMFUL, at, dimensionOf, falls, feet, isAir, isLava, isLiquid, isPassable, isSolid, onMagma, touchesLava, touchesLiquid } from '../skills/world.ts'
 
 const head = (ctx: Ctx) => feet(ctx.bot).offset(0, 1, 0)
-const falling = (name = '') => /sand|gravel|concrete_powder/.test(name)
 
 
 /** 용암·불·선인장 등에 닿음 → 가장 가까운 안전한 칸으로 탈출하고 흘러오는 용암은 막는다. */
@@ -309,7 +308,7 @@ export const embedded: Interrupt = {
   should: ({ bot }) => {
     if (bot.isSleeping) return false // 누운 몸은 침대 블록과 겹친다
     const b = at(bot, feet(bot).offset(0, 1, 0))
-    return (isSolid(b) && !isAir(b) && falling(b!.name)) || inBlock(bot)
+    return (isSolid(b) && !isAir(b) && falls(b!.name)) || inBlock(bot)
   },
   async run(ctx) { await dig(ctx, ctx.bot.entity.position.offset(0, 1.62, 0).floored()); await attempt(dig(ctx, head(ctx))); await attempt(dig(ctx, feet(ctx.bot))) },
 }
