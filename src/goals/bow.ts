@@ -63,6 +63,19 @@ export async function bow(ctx: Ctx) {
   if (!(await attempt(wander(ctx)))) throw new SkillFailed('활 재료를 찾지 못함')
 }
 
+/** 화살이 떨어졌어도 깃털과 부싯돌(또는 자갈)이 남았으면 그 자리에서 더 만든다. 탑을 기둥으로 오르다 드래곤에 받히는 것보다 안전하다 */
+export async function fletch(ctx: Ctx): Promise<boolean> {
+  const { bot, memory } = ctx
+  const have = (n: string) => count(bot, n)
+  if (!hasBow(bot) || have('arrow') || !have('feather') || !(have('flint') || have('gravel')) || memory.banned('fletch')) return false
+  memory.ban('fletch', 30_000)
+  if (!have('flint')) await attempt(getFlint(ctx, 1))
+  for (let n = Math.min(have('flint'), have('feather')); n > 0; n--) if (!(await attempt(ensureSticks(ctx, 1).then(() => craft(ctx, 'arrow'))))) break
+  await reclaimStations(ctx)
+  ctx.log.event('bow', { arrows: have('arrow') }, `화살을 더 만듦 (${have('arrow')}개)`)
+  return have('arrow') > 0
+}
+
 function nearest({ bot, memory }: Ctx, names: string[]): Entity | undefined {
   const far = (e: Entity) => e.position.distanceTo(bot.entity.position)
   return Object.values(bot.entities)

@@ -7,6 +7,7 @@ import { setLuring, threats } from '../skills/combat.ts'
 import { leap } from '../skills/leap.ts'
 import { burst, escapeSmoke, smokeNear, inSmoke } from '../skills/smoke.ts'
 import { eat, pickFood } from '../skills/eat.ts'
+import { fletch } from './bow.ts'
 import { dig, placeFiller } from '../skills/blocks.ts'
 import { bestBow, count, equip, equipWeapon, fillerCount, hasShield } from '../skills/inventory.ts'
 import { goals, goTo } from '../skills/move.ts'
@@ -315,6 +316,7 @@ export async function shootCrystal(ctx: Ctx) {
   if (menaced(bot)) return evade(ctx)
   const shot = canShoot(bot) ? pick(ctx, alive.filter((e) => !memory.banned(key(e)))) : undefined
   if (!shot) {
+    if (!threats(bot).length && await fletch(ctx)) return
     const next = alive.filter((e) => climbable(ctx, e)).sort((a, b) => a.position.y - b.position.y)[0]
     if (next) {
       if (!(await attempt(smash(ctx, next)))) memory.ban(`cage${key(next)}`, 60_000)
