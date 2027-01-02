@@ -196,6 +196,8 @@ async function quarry(ctx: Ctx, want: number) {
   if (process.env.DEBUG_BOT) console.debug(`  · 블록 ${fillerCount(bot)}/${want}개까지 캠`)
 }
 
+/** 네더 숲의 바닥은 캐면 네더랙이 된다. 이것을 빼면 온통 숲 바닥인 데서 90초를 헤매고 네 개를 모은다 */
+const SURFACE = [...FILLER_BLOCKS, 'warped_nylium', 'crimson_nylium']
 /** 둘레에 바위가 없으면 요새 벽돌이든 쌓아 둔 길이든 드러난 블록을 걸어 다니며 캔다. 하나도 못 늘리면 false */
 export async function scavenge(ctx: Ctx, want: number, stop: () => boolean = () => false): Promise<boolean> {
   const { bot, memory } = ctx
@@ -204,7 +206,7 @@ export async function scavenge(ctx: Ctx, want: number, stop: () => boolean = () 
   const usable = (p: Vec3) => !memory.banned(p) && p.y >= feet(bot).y - 12 && isSolid(at(bot, p.offset(0, -1, 0))) && !isSolid(at(bot, p.offset(0, 1, 0))) && safeToOpen(ctx, p)
   for (let fails = 0; fillerCount(bot) < want && fails < 6 && Date.now() < end && !stop();) {
     const under = feet(bot).offset(0, -1, 0)
-    const p = findBlocks(ctx, [...FILLER_BLOCKS], 32, (q) => !q.equals(under) && usable(q), 1500)[0]
+    const p = findBlocks(ctx, SURFACE, 32, (q) => !q.equals(under) && usable(q), 1500)[0]
     if (!p) break
     if (!((inReach(ctx, p) || await attempt(goNear(ctx, p, 3, 10_000))) && await attempt(dig(ctx, p)))) { memory.ban(p, 120_000); fails++; continue }
     await attempt(pickup(ctx, 4, undefined, 1500))

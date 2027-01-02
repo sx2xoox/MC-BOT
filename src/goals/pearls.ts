@@ -90,6 +90,8 @@ const MAX_STEPS = 14
 
 /** 발판을 까는 데와 한 마리를 잡는 데 드는 시간(초) */
 const SETUP_S = 10, KILL_S = 12
+/** 안 보이는 놈 하나의 값. 크게 잡으면 다른 층에 수십 마리가 숨은 빈자리만 고르게 된다 */
+const UNSEEN = 0.08
 /** 이보다 먼 자리는 천장까지 올라가 질러가므로 1분이 더 든다 */
 const FAR_S = 60
 
@@ -113,7 +115,7 @@ async function pickSpot(ctx: Ctx, floor: Vec3[]): Promise<Vec3 | undefined> {
     if (ledges > 8 || !level(bot, spot) || !open(bot, spot) || lavaNear(bot, spot)) continue
     const eye = spot.offset(0.5, HEIGHT + 1.62, 0.5)
     // 지금은 안 보여도 같은 층에 있으면 곧 걸어 나오곤 한다
-    const count = men.reduce((n, e) => n + (e.position.distanceTo(eye) > STARE_RANGE ? 0 : clearLine(bot, eye, face(e)) ? 1 : flat(e.position, spot) < 28 && Math.abs(e.position.y - spot.y) < 8 ? 0.3 : 0), 0.1)
+    const count = men.reduce((n, e) => n + (e.position.distanceTo(eye) > STARE_RANGE ? 0 : clearLine(bot, eye, face(e)) ? 1 : flat(e.position, spot) < 28 && Math.abs(e.position.y - spot.y) < 8 ? UNSEEN : 0), 0.1)
     // 벼랑 곁은 떨어질 수 있으니 다른 데가 세 배 멀 때나 쓴다
     const rate = count / (secs + ledges * 1.5 + count * KILL_S) / (cliffNear(bot, spot) ? 3 : 1)
     if (rate > bestRate) { best = spot; bestRate = rate }
