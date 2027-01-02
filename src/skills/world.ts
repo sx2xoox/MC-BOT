@@ -48,6 +48,8 @@ const skyCache = new WeakMap<Bot, { at: number; pos: string; open: boolean }>()
  * 머리 위치에서 통과 가능한 칸을 따라가며 가까운 곳에 하늘이 뚫려 있는지 본다.
  * 나무 그늘은 지상, 입구를 막은 굴은 지하로 정확히 구분된다.
  */
+/** 그 칸 위로 하늘까지 막힌 것이 없는가 */
+export const openAbove = (bot: Bot, p: Vec3) => { for (let h = 1; h <= 48; h++) { const b = at(bot, p.offset(0, h, 0)); if (!b) return true; if (b.boundingBox !== 'empty') return false } return true }
 export function reachesSky(bot: Bot): boolean {
   if (!inOverworld(bot)) return false
   const start = feet(bot).offset(0, 1, 0)

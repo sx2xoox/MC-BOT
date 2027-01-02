@@ -171,9 +171,12 @@ export async function gatherFiller(ctx: Ctx, want = 2) {
   // 발밑과 디디고 선 층은 건드리지 않는다
   for (let x = -2; x <= 2; x++) for (let y = 0; y <= 2; y++) for (let z = -2; z <= 2; z++) if (x || z) cells.push(from.offset(x, y, z))
   cells.sort((a, b) => a.distanceTo(from) - b.distanceTo(from))
+  // 맨손으로 돌을 캐면 7초가 걸리고 나오는 것도 없다
+  const bare = !bot.inventory.items().some((i) => i.name.endsWith('_pickaxe'))
   let tries = 0
   for (const p of cells) {
     if (fillerCount(bot) >= want || tries >= 8) return
+    if (bare && !/^(dirt|grass_block|soul_sand|soul_soil)$/.test(at(bot, p)?.name ?? '')) continue
     if (!GIVES_FILLER.test(at(bot, p)?.name ?? '') || !FACES.some((f) => !isSolid(at(bot, p.plus(f)))) || !safeToOpen(ctx, p)) continue
     tries++
     if (await attempt(dig(ctx, p))) await pickup(ctx, 3, undefined, 2000)
