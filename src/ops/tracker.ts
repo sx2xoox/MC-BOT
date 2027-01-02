@@ -4,6 +4,7 @@ import { bump, type Ctx } from '../core/context.ts'
 import { BLAZE_RODS, PEARLS, pearlCount, rodCount, diamondToolsReady, gearComplete, gearWorn, missingDiamond, PORTAL_OBSIDIAN, type Snapshot } from '../core/planner.ts'
 import { attacked, isHostile } from '../skills/combat.ts'
 import type { Records } from './logger.ts'
+import { findBlocks } from '../skills/gather.ts'
 import { snapshot } from '../skills/inventory.ts'
 import { dimensionOf, isNight } from '../skills/world.ts'
 
@@ -34,6 +35,8 @@ export function attachTracker(ctx: Ctx, onDeath: (cause: string) => void) {
   memory.fromScratch ??= Object.keys(initial.items).length === 0
   // 네더에 막 들어온 참에 껐다 켰으면 포탈 틀을 마저 캔다
   if (speedrun && initial.dimension === 'the_nether' && !rodCount(initial)) memory.salvage = true
+  // 나갈 포탈의 자리도 잊었으니, 둘레에 보이면 다시 적어 둔다
+  if (initial.dimension === 'the_nether') setTimeout(() => { if (dimensionOf(bot) === 'the_nether') memory.entry ??= findBlocks(ctx, ['nether_portal'], 32, undefined, 1)[0] ?? null }, 5000).unref()
   for (const [key, , reached] of GEAR_MILESTONES) if (reached(initial)) memory.milestones.add(key)
   const achieve = (key: keyof Records, label: string) => {
     if (memory.milestones.has(key)) return
