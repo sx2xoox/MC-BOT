@@ -4,7 +4,7 @@ import type { Vec3 } from 'vec3'
 import { attempt, bump, SkillFailed, type Ctx, type Station } from '../core/context.ts'
 import { isLog, isPlanks, STONE_MATERIALS, STONE_TIER, toolTier } from '../core/items.ts'
 import { stoneCount, woodNeeded, woodUnits } from '../core/planner.ts'
-import { dig, findStationSpot, inReach, pickup, placeAt } from './blocks.ts'
+import { dig, findStationSpot, inReach, pickup, placeAt, resyncInventory } from './blocks.ts'
 import { craftByClicks } from './clicks.ts'
 import { count, dropJunk, find, snapshot } from './inventory.ts'
 import { distance, goNear } from './move.ts'
@@ -89,6 +89,7 @@ export async function craftOnce(ctx: Ctx, name: string, table?: Block) {
     ctx.check()
     if (count(ctx.bot, name) > before) break
     await recoverGrid(ctx)
+    await resyncInventory(ctx.bot) // 가방이 어긋난 채로는 몇 번을 눌러도 거부된다
     if (tries >= 2) throw new SkillFailed(`${name} 제작 실패(서버 거부)`)
   }
   bump(ctx.stats.crafted, name)
