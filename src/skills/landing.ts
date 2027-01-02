@@ -65,7 +65,10 @@ export function attachWaterLanding(bot: Bot, note: (fell: number, on: string) =>
     bot.setQuickBarSlot(slot)
     const d = target.minus(eye)
     const deg = 180 / Math.PI
-    bot._client.write('use_item', { hand: 0, sequence: (bot as unknown as { _nextSequence(): number })._nextSequence(), rotation: { x: Math.atan2(-d.x, d.z) * deg, y: Math.atan2(-d.y, Math.hypot(d.x, d.z)) * deg } })
+    const rotation = { x: Math.atan2(-d.x, d.z) * deg, y: Math.atan2(-d.y, Math.hypot(d.x, d.z)) * deg }
+    // 1.21 전에는 쓰는 패킷에 시선이 실리지 않아 서버가 마지막으로 받은 시선대로 붓는다
+    if (!bot.registry.version['>=']('1.21')) bot._client.write('look', { yaw: rotation.x, pitch: rotation.y, onGround: false })
+    bot._client.write('use_item', { hand: 0, sequence: (bot as unknown as { _nextSequence(): number })._nextSequence(), rotation })
     return true
   }
   const tick = () => {
