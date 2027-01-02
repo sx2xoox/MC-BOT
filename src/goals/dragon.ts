@@ -2,7 +2,7 @@ import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { shootCrystal, shootable } from './crystals.ts'
+import { menaced, shootCrystal, shootable } from './crystals.ts'
 import { isBed } from '../core/items.ts'
 import { dig, placeAt, placeFiller } from '../skills/blocks.ts'
 import { enraged, enragedAtMe, setBracing, setLuring, swingMs } from '../skills/combat.ts'
@@ -10,10 +10,11 @@ import { leap } from '../skills/leap.ts'
 import { escapeSmoke, smokeNear } from '../skills/smoke.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { findBlocks } from '../skills/gather.ts'
-import { count, equip, equipToolFor, equipWeapon, find, hasShield } from '../skills/inventory.ts'
+import { count, equip, equipToolFor, equipWeapon, fillerCount, find, hasShield } from '../skills/inventory.ts'
 import { centerOn, goals, goTo, stepTo } from '../skills/move.ts'
 import { pillar } from './pearls.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
+import { scavenge } from '../skills/route.ts'
 import { runStraight } from '../skills/run.ts'
 import { isEnclosed, at, DIRS, dimensionOf, feet, isPassable, isSolid } from '../skills/world.ts'
 
@@ -68,8 +69,9 @@ async function getDown(ctx: Ctx, column: boolean) {
   }
 }
 
+const MIN_FILLER = 24
 export async function dragon(ctx: Ctx) {
-  const { bot } = ctx
+  const { bot, memory } = ctx
   lowerGaze(bot)
   await getDown(ctx, !shootable(ctx))
   const rim = fountain(ctx)
@@ -77,6 +79,11 @@ export async function dragon(ctx: Ctx) {
   const d = dragonOf(ctx)
   // 칠 자리가 아직 없으면 내려앉아 있는 동안에도 수정을 쏘는 편이 낫다
   const down = !!d && (SITTING.has(phaseOf(d)) || phaseOf(d) === LANDING)
+  // 쌓을 블록이 없으면 탑에 오르지도 벽을 세우지도 못해, 드래곤이 앉아도 구경만 한다
+  if (rim && !down && fillerCount(bot) < MIN_FILLER && !memory.banned('scavenge') && !menaced(bot) && !smokeNear(bot, bot.entity.position)) {
+    if (!(await scavenge(ctx, MIN_FILLER * 2, () => menaced(bot) || smokeNear(bot, bot.entity.position)))) memory.ban('scavenge', 30_000)
+    return
+  }
   if (rim && shootable(ctx) && !(down && built(bot, postFor(EAST, rim.y + 2)))) return shootCrystal(ctx)
   if (!rim || Math.hypot(bot.entity.position.x, bot.entity.position.z) > WAIT_RADIUS + 6) return approach(ctx)
   await fight(ctx, rim.y + 2)

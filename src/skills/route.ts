@@ -197,12 +197,12 @@ async function quarry(ctx: Ctx, want: number) {
 }
 
 /** 둘레에 바위가 없으면 요새 벽돌이든 쌓아 둔 길이든 드러난 블록을 걸어 다니며 캔다. 하나도 못 늘리면 false */
-export async function scavenge(ctx: Ctx, want: number): Promise<boolean> {
+export async function scavenge(ctx: Ctx, want: number, stop: () => boolean = () => false): Promise<boolean> {
   const { bot, memory } = ctx
   const before = fillerCount(bot), end = Date.now() + 90_000
   // 캔 것이 밑으로 떨어져 버리지 않게 바로 밑이 막힌 것만 캔다
   const usable = (p: Vec3) => !memory.banned(p) && p.y >= feet(bot).y - 12 && isSolid(at(bot, p.offset(0, -1, 0))) && !isSolid(at(bot, p.offset(0, 1, 0))) && safeToOpen(ctx, p)
-  for (let fails = 0; fillerCount(bot) < want && fails < 6 && Date.now() < end;) {
+  for (let fails = 0; fillerCount(bot) < want && fails < 6 && Date.now() < end && !stop();) {
     const under = feet(bot).offset(0, -1, 0)
     const p = findBlocks(ctx, [...FILLER_BLOCKS], 32, (q) => !q.equals(under) && usable(q), 1500)[0]
     if (!p) break

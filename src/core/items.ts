@@ -9,7 +9,7 @@ export const STONE_MATERIALS = ['cobblestone', 'cobbled_deepslate', 'blackstone'
 /** 캐면 STONE_MATERIALS가 나오는 블록 */
 export const STONE_BLOCKS = ['stone', 'cobblestone', 'mossy_cobblestone', 'deepslate', 'cobbled_deepslate', 'blackstone']
 /** 벙커·다리·용암 봉쇄에 쓰는 블록 (먼저 버려도 아깝지 않은 것부터) */
-export const FILLER_BLOCKS = ['dirt', 'andesite', 'diorite', 'granite', 'tuff', 'netherrack', 'nether_bricks', 'soul_sand', 'soul_soil', 'basalt', 'blackstone', 'nether_wart_block', 'warped_wart_block', 'cobbled_deepslate', 'cobblestone']
+export const FILLER_BLOCKS = ['dirt', 'andesite', 'diorite', 'granite', 'tuff', 'netherrack', 'nether_bricks', 'soul_sand', 'soul_soil', 'basalt', 'blackstone', 'nether_wart_block', 'warped_wart_block', 'end_stone', 'cobbled_deepslate', 'cobblestone']
 
 export const IRON_ORES = ['iron_ore', 'deepslate_iron_ore']
 export const DIAMOND_ORES = ['diamond_ore', 'deepslate_diamond_ore']
