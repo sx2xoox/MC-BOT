@@ -234,6 +234,7 @@ const ADRIFT_MS = 4000
 export function adrift(): Interrupt {
   let anchor: Vec3 | null = null
   let since = 0
+  let rescues: { at: number; pos: Vec3 }[] = []
   return {
     name: '물에서 나가기',
     priority: 65, // 물에 뜬 채 밤 대피를 하면 물속에 자신을 가두므로 그보다 먼저
@@ -247,7 +248,11 @@ export function adrift(): Interrupt {
     async run(ctx) {
       since = Date.now()
       const tired = () => (ctx.bot.oxygenLevel ?? 20) <= 12
+      // 나와도 하던 일이 같은 웅덩이로 도로 데려간다. 되풀이되면 다른 데로 자리를 옮긴다
+      const spot = ctx.bot.entity.position.clone()
+      rescues = [...rescues.filter((r) => Date.now() - r.at < 40_000 && r.pos.distanceTo(spot) < 6), { at: Date.now(), pos: spot }]
       if (!(await swimAshore(ctx, tired))) throw new SkillFailed('올라설 뭍을 찾지 못함')
+      if (rescues.length >= 4) { rescues = []; await explore(ctx) }
     },
   }
 }

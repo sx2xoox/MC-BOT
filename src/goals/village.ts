@@ -29,11 +29,12 @@ export async function village(ctx: Ctx) {
       const hay = count(bot, 'hay_block') < HAY ? findBlocks(ctx, ['hay_block'], SIGHT, undefined, 32) : []
       return [...chest, ...bed, ...hay].sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position))[0]
     }
+    const missed = new Set<string>()
     while (Date.now() - since < MAX_MS) {
       ctx.check(); ctx.progress()
       const p = next()
       if (!p) break
-      if (!(await attempt(goNear(ctx, p, 2, 12_000)))) { memory.ban(p, 600_000); continue }
+      if (!(await attempt(goNear(ctx, p, 2, 12_000)))) { memory.ban(p, missed.has(String(p)) ? 600_000 : 15_000); missed.add(String(p)); continue } // 집을 돌아 들어가야 하는 것은 다른 쪽에서 한 번 더 가 본다
       if (at(bot, p)?.name === 'chest') { memory.ban(p, 600_000); memory.chests++; await attempt(loot(ctx, p)); continue }
       if (!(await attempt(dig(ctx, p)))) { memory.ban(p, 600_000); continue }
       await pickup(ctx, 4, (n) => isBed(n) || n === 'hay_block', 2500)
