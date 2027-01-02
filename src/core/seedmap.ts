@@ -36,8 +36,9 @@ export function spots(seed: bigint, g: Grid, from: Spot = { x: 0, z: 0 }): Spot[
   return AROUND.flatMap((rx) => AROUND.map((rz) => { const { x, z } = spotIn(seed, g, rx, rz); return { x, z } })).sort((a, b) => far(a, from) - far(b, from))
 }
 /** 네더에서는 한 자리에 요새 아니면 보루가 선다 */
-export function netherSpots(seed: bigint): { fortresses: Spot[]; bastions: Spot[] } {
-  const all = AROUND.flatMap((rx) => AROUND.map((rz) => { const { x, z, rnd } = spotIn(seed, GRIDS.nether, rx, rz); return { x, z, fortress: rnd.nextInt(5) < 2 } })).sort((a, b) => far(a) - far(b))
+export function netherSpots(seed: bigint, from: Spot = { x: 0, z: 0 }): { fortresses: Spot[]; bastions: Spot[] } {
+  const size = GRIDS.nether.spacing * 16, cx = Math.round(from.x / size), cz = Math.round(from.z / size)
+  const all = AROUND.flatMap((rx) => AROUND.map((rz) => { const { x, z, rnd } = spotIn(seed, GRIDS.nether, cx + rx, cz + rz); return { x, z, fortress: rnd.nextInt(5) < 2 } })).sort((a, b) => far(a, from) - far(b, from))
   return { fortresses: all.filter((s) => s.fortress), bastions: all.filter((s) => !s.fortress) }
 }
 /** 엔더 포탈이 있는 첫 고리의 요새 셋. 실제 자리는 바이옴에 맞춰 백 칸쯤 옮겨진다 */

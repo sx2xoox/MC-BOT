@@ -34,7 +34,7 @@ export async function blazeRods(ctx: Ctx) {
   if (spawner) return farm(ctx, spawner)
   const bricks = findBlocks(ctx, ['nether_bricks'], SIGHT, undefined, 2000)
   if (bricks.length) return searchFortress(ctx, bricks)
-  const hint = ctx.config.seed === null ? undefined : netherSpots(ctx.config.seed).fortresses.map((s) => new Vec3(s.x + 8, TRAVEL_Y, s.z + 8))
+  const hint = ctx.config.seed === null ? undefined : netherSpots(ctx.config.seed, ctx.bot.entity.position).fortresses.map((s) => new Vec3(s.x + 8, TRAVEL_Y, s.z + 8))
     .filter((p) => !ctx.memory.banned(`fort${p}`)).sort((a, b) => a.distanceTo(ctx.bot.entity.position) - b.distanceTo(ctx.bot.entity.position))[0]
   await travel(ctx, hint, ['nether_bricks'], true)
   if (hint && Math.hypot(hint.x - ctx.bot.entity.position.x, hint.z - ctx.bot.entity.position.z) < ROUTE_RANGE) ctx.memory.ban(`fort${hint}`, 60 * 60_000)

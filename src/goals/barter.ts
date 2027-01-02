@@ -1,7 +1,8 @@
 import type { Entity } from 'prismarine-entity'
-import type { Vec3 } from 'vec3'
+import { Vec3 } from 'vec3'
 import { dropName, meta } from '../core/compat.ts'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
+import { netherSpots } from '../core/seedmap.ts'
 import { PEARLS, pearlCount, woodUnits } from '../core/planner.ts'
 import { pickup } from '../skills/blocks.ts'
 import { mergeNine } from '../skills/clicks.ts'
@@ -96,7 +97,9 @@ function homeland(ctx: Ctx): Vec3 | undefined {
   if (near && fresh(near)) visited.push(near)
   for (const p of findBlocks(ctx, ['crimson_nylium'], SIGHT, undefined, 200)) if (!homes.some((h) => level(h, p) < HOME_RANGE)) homes.push(p)
   for (const e of piglins(ctx)) if (!homes.some((h) => level(h, e.position) < HOME_RANGE)) homes.push(e.position.floored())
-  return homes.filter((p) => fresh(p) && level(p, here) >= ROUTE_NEAR).sort((a, b) => level(a, here) - level(b, here))[0]
+  const nearest = (all: Vec3[]) => all.filter((p) => fresh(p) && level(p, here) >= ROUTE_NEAR).sort((a, b) => level(a, here) - level(b, here))[0]
+  // 시드를 알면 보루 자리도 안다. 1.16.1의 보루에는 금을 보고도 덤비는 난폭한 피글린이 없다
+  return nearest(homes) ?? (ctx.config.seed === null ? undefined : nearest(netherSpots(ctx.config.seed, here).bastions.map((s) => new Vec3(s.x + 8, 117, s.z + 8))))
 }
 const ROUTE_NEAR = 24
 const STEMS = ['crimson_stem', 'warped_stem']
