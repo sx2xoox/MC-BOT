@@ -25,6 +25,7 @@ export interface Station { pos: Vec3; kind: string; tries: number }
 /** 재접속해도 유지되는 기억. 진행도는 저장하지 않는다(항상 인벤토리에서 재계산). */
 export class Memory implements PlanMemory {
   foodSecured = false
+  provisioned = false
   nightsSurvived = 0
   /** 설치 후 아직 회수하지 못한 작업대·화로 */
   stations: Station[] = []
@@ -109,6 +110,7 @@ export class Memory implements PlanMemory {
     this.eyesUsed = false
     this.den = null
     this.foodSecured = false
+    this.provisioned = false
     this.nightsSurvived = 0
     this.waterPoured = false
     this.stations = []

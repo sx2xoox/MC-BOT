@@ -35,6 +35,8 @@ export interface PlanMemory {
   obsidianPlaced?: number
   /** 포탈 거푸집을 파기 시작했는가 */
   castSite?: unknown
+  /** 네더에 가져갈 식량과 나무를 지상에서 이미 채웠는가 → 땅속에서 조금 쓸 때마다 올라오지 않게 */
+  provisioned?: boolean
   /** 엔더의 눈을 던지거나 틀에 끼우기 시작했는가 */
   eyesUsed?: boolean
   /** 방금 나온 포탈의 흑요석을 아직 캐지 않았는가 */
@@ -197,21 +199,23 @@ export const ARROWS = 12
 const armed = (s: Snapshot) => has(s, 'bow') && (s.items.arrow ?? 0) >= ARROWS
 export const eyesReady = (s: Snapshot, m: PlanMemory) => m.eyesUsed || has(s, 'ender_eye') || (has(s, 'ender_pearl') && has(s, 'blaze_powder')) || (isStageDone('BLAZE_RODS', s, m) && isStageDone('PEARLS', s, m))
 
-/** 포탈을 굳히러 가기만 하면 되는가 */
-const castable = (s: Snapshot) => bucketCount(s) >= 2 && has(s, 'water_bucket') && has(s, 'flint_and_steel') && diamondToolsReady(s)
+/** 포탈을 굳힐 준비물이 있는가. 다이아와 용암은 땅속에 있으므로, 낮이면 내려가기 전에 지상의 것을 챙긴다 */
+const castable = (s: Snapshot) => bucketCount(s) >= 2 && has(s, 'water_bucket') && has(s, 'flint_and_steel') && (!s.night || diamondToolsReady(s))
 const obsidianReady = (s: Snapshot, m: PlanMemory) => (s.items.obsidian ?? 0) + (m.obsidianPlaced ?? 0) >= PORTAL_OBSIDIAN
 
 export const beforeNether = (s: Snapshot, m: PlanMemory) => s.route === 'speedrun' && !m.castSite && (obsidianReady(s, m) || castable(s)) && !m.obsidianPlaced && s.dimension !== 'the_nether'
 
+export const provisionedNow = (s: Snapshot, m: PlanMemory) => beforeNether(s, m) && isStageDone('GET_FOOD', s, m) && woodUnits(s) >= NETHER_WOOD_MIN
+
 export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
   switch (stage) {
-    case 'GET_WOOD': return woodUnits(s) >= woodNeeded(s) && !(beforeNether(s, m) && !s.night && woodUnits(s) < NETHER_WOOD_MIN)
+    case 'GET_WOOD': return woodUnits(s) >= woodNeeded(s) && !(beforeNether(s, m) && !s.night && woodUnits(s) < (m.provisioned ? NETHER_WOOD_MIN / 2 : NETHER_WOOD_MIN))
     case 'STONE_TOOLS':
       return bestTool(s, 'pickaxe') >= STONE_TIER && bestTool(s, 'sword') >= STONE_TIER &&
         bestTool(s, 'axe') >= STONE_TIER && has(s, 'furnace') && has(s, 'crafting_table')
     case 'GET_FOOD':
       // 네더에는 먹을 것이 거의 없다. 다친 뒤 낫지 못하고 굶어 죽으므로, 밤이어도 들어가기 전에 채운다
-      if (beforeNether(s, m)) return cookedCount(s) >= NETHER_FOOD
+      if (beforeNether(s, m)) return cookedCount(s) >= (m.provisioned ? NETHER_FOOD / 2 : NETHER_FOOD)
       // 그 전에는 밤이면 굴착을 이어 가고 아침에 구한다
       if (s.route === 'speedrun' && s.night) return true
       // 철을 캐고 있었다면 식량은 이미 확보했던 것 (봇을 껐다 켜도 사냥으로 되돌아가지 않게)

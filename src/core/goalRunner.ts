@@ -11,7 +11,7 @@ import { DIRS, at, dimensionOf, feet, isEnclosed, isNight, reachesSky } from '..
 import { inDen } from '../skills/den.ts'
 import type { Ctx } from './context.ts'
 import type { EngineHooks, Task } from './engine.ts'
-import { nextStage, type Stage } from './planner.ts'
+import { nextStage, provisionedNow, type Stage } from './planner.ts'
 
 const LOOP_MS = 40_000
 const LOOP_STARTS = 12
@@ -59,6 +59,7 @@ export function createGoalRunner(): EngineHooks {
     // 다쳤는데 먹을 것이 없으면 저절로 낫지 않는다. 미뤄 둔 사냥을 앞당긴다
     const until = ctx.memory.deferred.get('GET_FOOD') ?? 0
     if (ctx.bot.health <= 10 && !canHeal(ctx.bot) && until > Date.now() + 2 * 60_000) ctx.memory.deferred.delete('GET_FOOD')
+    if (provisionedNow(s, ctx.memory)) ctx.memory.provisioned = true
     const stage = nextStage(s, ctx.memory, ctx.memory.deferredStages())
     // 미뤄 둔 단계가 남았는데 클리어로 치지 않는다
     return stage === 'CLEAR' ? nextStage(s, ctx.memory) : stage

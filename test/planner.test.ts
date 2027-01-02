@@ -137,6 +137,16 @@ test('네더에 들어가기 전에 식량을 채운다', () => {
   assert.equal(isStageDone('GET_FOOD', s(1), mem({ foodSecured: true, obsidianPlaced: 4 })), true) // 짓던 포탈은 마저 짓는다
 })
 
+test('다이아를 캐러 내려가기 전에 지상에서 식량과 나무를 채우고, 채운 뒤에는 조금 써도 올라오지 않는다', () => {
+  const s = (food: number, planks: number): Snapshot => ({ ...snap({ ...STONE, iron_pickaxe: 1, shield: 1, iron_chestplate: 1, bucket: 1, water_bucket: 1, flint_and_steel: 1, cooked_beef: food, oak_planks: planks }, ['shield', 'iron_chestplate']), route: 'speedrun' })
+  const m = mem({ foodSecured: true })
+  assert.equal(nextStage(s(3, 30), m), 'GET_FOOD')
+  assert.equal(nextStage(s(8, 10), m), 'GET_WOOD')
+  assert.equal(nextStage(s(8, 30), m), 'DIAMOND_TOOLS')
+  assert.equal(nextStage({ ...s(3, 10), night: true }, m), 'DIAMOND_TOOLS')
+  assert.equal(nextStage(s(5, 14), { ...m, provisioned: true }), 'DIAMOND_TOOLS')
+})
+
 test('피글린이 진주를 주는 버전에서는 막대보다 진주를 먼저 모은다', () => {
   const s = { route: 'speedrun' as const, dimension: 'the_nether', items: {}, tools: [], worn: [] }
   const m = { foodSecured: true, nightsSurvived: 0 }
