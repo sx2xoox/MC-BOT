@@ -4,7 +4,7 @@ import { attempt } from '../core/context.ts'
 import { sealSelf } from '../skills/blocks.ts'
 import { smokeNear } from '../skills/smoke.ts'
 import { menaced, underHead } from '../goals/crystals.ts'
-import { NEAR_CHARGE, blockVolley, canHeal, defend, incoming, isBracing, lowHp, setLuring, strikeNear, threats } from '../skills/combat.ts'
+import { NEAR_CHARGE, blockVolley, canHeal, defend, enragedAtMe, incoming, isBracing, lowHp, setLuring, strikeNear, threats } from '../skills/combat.ts'
 import { canPuddle, puddle } from '../skills/bucket.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { fleeFrom } from '../skills/move.ts'
@@ -58,6 +58,9 @@ export const threat: Interrupt = {
   },
 }
 
+/** 부르는 중이라 적으로 치지 않더라도, 맨땅에서 화난 엔더맨이 팔이 닿는 데 있으면 먹거나 딴 데를 보다 4초 만에 죽는다 */
+const grabbed = (bot: Bot) => !!bot.nearestEntity((e) => enragedAtMe(e) && e.position.distanceTo(bot.entity.position) < 4.5 && Math.abs(e.position.y - bot.entity.position.y) < 1.5)
+
 /** 요새로 다가가는 동안에도 멀리서 불덩이가 날아온다. 맞으면 5에 화상 4가 더해지므로 멈춰서 막고 간다. */
 export const volley: Interrupt = {
   name: '불덩이 막기',
@@ -65,7 +68,7 @@ export const volley: Interrupt = {
   // 뛰어오르는 중에 조작을 끊으면 다리 옆으로 떨어지므로 발이 닿아 있을 때만 끼어든다
   should: ({ bot }) => dimensionOf(bot) === 'the_nether' && bot.entity.onGround && hasShield(bot) && !isEnclosed(bot) &&
     // 붙은 적이 있으면 그쪽을 봐야 한다
-    !threats(bot).some((e) => e.position.distanceTo(bot.entity.position) < 4) && !!incoming(bot, NEAR_CHARGE),
+    !threats(bot).some((e) => e.position.distanceTo(bot.entity.position) < 4) && !grabbed(bot) && !!incoming(bot, NEAR_CHARGE),
   run: blockVolley,
 }
 
@@ -91,6 +94,6 @@ export const hunger: Interrupt = {
   name: '식사',
   priority: 60,
   // 허기 18 미만이면 자연 회복이 멈추므로, 다쳤을 때는 더 일찍 먹는다
-  should: ({ bot, memory }) => (bot.food <= 14 || (bot.health <= (inDen(bot, memory.den) ? 17 : 14) && bot.food < 18)) && !!pickFood(bot) && !smokeNear(bot, bot.entity.position) && !isBracing() && !underHead(bot),
+  should: ({ bot, memory }) => (bot.food <= 14 || (bot.health <= (inDen(bot, memory.den) ? 17 : 14) && bot.food < 18)) && !!pickFood(bot) && !grabbed(bot) && !smokeNear(bot, bot.entity.position) && !isBracing() && !underHead(bot),
   run: (ctx) => eat(ctx, 18),
 }

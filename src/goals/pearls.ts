@@ -255,6 +255,15 @@ async function lure(ctx: Ctx, cell: Vec3) {
         await ctx.sleep(50)
         continue
       }
+      // 맨땅에서 코앞까지 온 놈을 두고 기둥을 쌓으면 등 뒤에서 맞는다. 방패를 그쪽으로 들고 팔이 닿기를 기다린다
+      const rush = aloft(bot) || !hasShield(bot) ? [] : men.filter((e) => enraged(e) && e.position.distanceTo(bot.entity.position) < 5 && Math.abs(e.position.y - bot.entity.position.y) < 1.5)
+      if (rush.length) {
+        lastSeen = Date.now()
+        if (!guarding) { bot.activateItem(true); guarding = true }
+        await bot.lookAt(rush.reduce((sum, e) => sum.plus(e.position), new Vec3(0, 0, 0)).scaled(1 / rush.length).offset(0, 0.3, 0), true)
+        await ctx.sleep(50)
+        continue
+      }
       if (guarding) { bot.deactivateItem(); guarding = false }
       // 구덩이에 빠져 오지 못하는 놈을 마냥 기다리지 않는다
       for (const e of men) if (!enraged(e)) angrySince.delete(e.id); else if (!angrySince.has(e.id)) angrySince.set(e.id, Date.now())
