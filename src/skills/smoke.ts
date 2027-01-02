@@ -1,4 +1,5 @@
 import type { Bot } from 'mineflayer'
+import { meta } from '../core/compat.ts'
 import type { Vec3 } from 'vec3'
 import { attempt, type Ctx } from '../core/context.ts'
 import { dig, placeFiller } from './blocks.ts'
@@ -13,7 +14,7 @@ const SMOKE_RADIUS = 3, SMOKE_MARGIN = 1.5
 const SMOKE_HEIGHT = 0.5
 const cloudsAt = (bot: Bot, p: { x: number; z: number }) => Object.values(bot.entities).filter((e) => {
   if (!e.isValid || !/^(area_effect_cloud|dragon_fireball)$/.test(e.name ?? '')) return false
-  const radius = e.name === 'area_effect_cloud' ? Number((e.metadata as unknown[])?.[8] ?? SMOKE_RADIUS) : SMOKE_RADIUS
+  const radius = e.name === 'area_effect_cloud' ? Number(meta(e, 8) ?? SMOKE_RADIUS) : SMOKE_RADIUS
   return Math.hypot(e.position.x - p.x, e.position.z - p.z) < radius + SMOKE_MARGIN
 })
 /** 그 자리에 연기가 깔렸거나 곧 깔리는가. 높이는 따지지 않는다 */

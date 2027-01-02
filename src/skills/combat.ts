@@ -1,4 +1,5 @@
 import type { Bot } from 'mineflayer'
+import { meta } from '../core/compat.ts'
 import type { Entity } from 'prismarine-entity'
 import type { Vec3 } from 'vec3'
 import { attempt, type Ctx } from '../core/context.ts'
@@ -35,12 +36,12 @@ let bracingUntil = 0
 export const setBracing = (ms: number) => { bracingUntil = Date.now() + ms }
 export const isBracing = () => Date.now() < bracingUntil
 export const angryEnderman = (e: Entity) => Date.now() > luringUntil && enragedAtMe(e)
-export const enraged = (e: Entity) => e.name === 'enderman' && (e.metadata as unknown[])?.[17] === true
+export const enraged = (e: Entity) => e.name === 'enderman' && meta(e, 17) === true
 /**
  * 나에게 화난 엔더맨인가. 드래곤 날개에 맞아 드래곤에게 화난 놈도 겉보기는 같다. 그런 놈을 건드리면 그때부터 정말 나를 쫓는다.
  * 쳐다봐서 화난 놈은 서버가 따로 표시해 주고, 나머지는 내가 때렸거나 나를 때린 놈만 친다.
  */
-export const enragedAtMe = (e: Entity) => enraged(e) && (!tellsAssailant || (e.metadata as unknown[])?.[18] === true || attacked.has(e.id) || hitMe.has(e.id))
+export const enragedAtMe = (e: Entity) => enraged(e) && (!tellsAssailant || meta(e, 18) === true || attacked.has(e.id) || hitMe.has(e.id))
 const hitMe = new Set<number>()
 /** 누가 때렸는지 알려 주는 버전인가(1.19.4부터). 아니면 화난 놈은 다 나에게 화난 것으로 본다 */
 let tellsAssailant = false
@@ -49,16 +50,26 @@ export function attachAssailants(bot: Bot): () => void {
   const note = (p: { entityId: number; sourceCauseId: number }) => { if (p.entityId === bot.entity?.id && p.sourceCauseId > 0) hitMe.add(p.sourceCauseId - 1) }
   tellsAssailant = bot.registry.version['>=']('1.19.4')
   bot._client.on('damage_event', note)
-  return () => { bot._client.removeListener('damage_event', note) }
+  // 옛 서버는 누가 때렸는지 알려 주지 않는다. 맞은 순간 곁에 붙어 있던 놈으로 친다
+  const guess = (e: Entity) => {
+    if (tellsAssailant || e !== bot.entity) return
+    for (const m of Object.values(bot.entities)) if (GRUDGING.test(m.name ?? '') && m.position.distanceTo(bot.entity.position) < 3.5) hitMe.add(m.id)
+  }
+  bot.on('entityHurt', guess)
+  return () => { bot.removeListener('entityHurt', guess); bot._client.removeListener('damage_event', note) }
 }
 /** 포탈 방의 좀벌레는 하나하나 상대하면 끝이 없다. 한 번에 1밖에 못 깎으므로 체력이 넉넉하면 무시하고 할 일을 한다 */
 let brushingUntil = 0
 export const brushOff = (bot: Bot, ms = 3000) => { brushingUntil = bot.health > 11 ? Date.now() + ms : 0 }
 /** 먼저 덤비지 않지만 새끼 곁이나 맞은 뒤에는 쫓아와 때리는 동물. 나를 때린 놈만 적으로 친다 */
-const GRUDGING = /^(polar_bear|wolf|llama|trader_llama|panda|goat|zombified_piglin)$/
+const GRUDGING = /^(polar_bear|wolf|llama|trader_llama|panda|goat|zombified_piglin|piglin)$/
 const grudge = (e: Entity) => hitMe.has(e.id) && GRUDGING.test(e.name ?? '')
-const rangeOf = (e: Entity) => (e.name === 'silverfish' && Date.now() < brushingUntil ? 0 : hasTrident(e) ? 18 : angryEnderman(e) ? 16 : HOSTILE[e.name ?? ''] ?? (grudge(e) ? 12 : 0))
-export const isHostile = (e: Entity) => (e.name ?? '') in HOSTILE || grudge(e) || angryEnderman(e)
+/** 금을 걸쳤는가. 피글린은 금을 걸친 사람을 건드리지 않는다 */
+export const gilded = (bot: Bot) => [5, 6, 7, 8].some((slot) => bot.inventory?.slots[slot]?.name.startsWith('golden_'))
+let truce = false
+const peaceful = (e: Entity) => truce && e.name === 'piglin' && !hitMe.has(e.id)
+const rangeOf = (e: Entity) => (peaceful(e) ? 0 : e.name === 'silverfish' && Date.now() < brushingUntil ? 0 : hasTrident(e) ? 18 : angryEnderman(e) ? 16 : HOSTILE[e.name ?? ''] ?? (grudge(e) ? 12 : 0))
+export const isHostile = (e: Entity) => ((e.name ?? '') in HOSTILE && !peaceful(e)) || grudge(e) || angryEnderman(e)
 
 const eye = (bot: Bot) => bot.entity.position.offset(0, 1.62, 0)
 const dist = (bot: Bot, e: Entity) => bot.entity.position.distanceTo(e.position)
@@ -79,6 +90,7 @@ export const endStandoffs = () => ignored.clear()
 
 export function threats(bot: Bot, scale = 1): Entity[] {
   // 사방을 막았으면 틈으로 보이는 적은 위협이 아니다. 같은 칸까지 들어온 적만 상대한다
+  truce = gilded(bot)
   const sealed = isEnclosed(bot)
   return Object.values(bot.entities)
     .filter((e) => {
@@ -91,7 +103,7 @@ export function threats(bot: Bot, scale = 1): Entity[] {
 /** 부풀기 시작한 크리퍼. 1.5초 뒤 터지는데, 방패를 들고 마주 보면 피해가 0이고 등지고 있으면 흉갑을 입고도 17이다. */
 const BLAST_RANGE = 7
 export const swelling = (bot: Bot) => Object.values(bot.entities)
-  .filter((e) => e.name === 'creeper' && e.isValid && (e.metadata as unknown[])?.[16] === 1 && dist(bot, e) < BLAST_RANGE)
+  .filter((e) => e.name === 'creeper' && e.isValid && meta(e, 16) === 1 && dist(bot, e) < BLAST_RANGE)
   .sort((a, b) => dist(bot, a) - dist(bot, b))[0] as Entity | undefined
 
 /** 부푼 크리퍼가 터지거나 가라앉을 때까지 방패를 들고 마주 본다 */
@@ -174,7 +186,7 @@ export function incoming(bot: Bot, chargeRange = BLAZE_SIGHT): { at: Vec3; close
   if (flying.size > 64) flying.clear()
   if (ball) return { at: ball.position.offset(0, 0.2, 0), close: dist(bot, ball), ball: true }
   const blaze = near.filter((e) => e.name === 'blaze' && dist(bot, e) < chargeRange).filter((e) => {
-    if (((Number((e.metadata as unknown[])?.[16]) || 0) & 1) === 0) { charging.delete(e.id); return false }
+    if (((Number(meta(e, 16)) || 0) & 1) === 0) { charging.delete(e.id); return false }
     if (!charging.has(e.id)) charging.set(e.id, now)
     const t = now - charging.get(e.id)!
     return t > CHARGE_MS && t < VOLLEY_MS && visible(bot, e)

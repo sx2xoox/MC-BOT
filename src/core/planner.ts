@@ -16,6 +16,8 @@ export interface Snapshot {
   /** 없으면 overworld */
   dimension?: string
   night?: boolean
+  /** 피글린이 진주를 넉넉히 주는 버전(1.16, 1.16.1)인가 */
+  barter?: boolean
   /** 인벤토리 + 장착 슬롯 전체 합계 */
   items: Record<string, number>
   /** 내구도가 거의 바닥나 곧 깨질 도구는 제외한 사용 가능 도구 */
@@ -233,7 +235,7 @@ export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
 
 export function nextStage(s: Snapshot, m: PlanMemory, deferred: ReadonlySet<Stage> = new Set()): Stage {
   // 네더에는 나무도 동물도 없으므로 지상 단계로 되돌아가지 않는다
-  if (s.dimension === 'the_nether') return s.route !== 'speedrun' ? 'CLEAR' : (['SALVAGE', 'BLAZE_RODS', 'PEARLS', 'LEAVE_NETHER'] as const).find((st) => !isStageDone(st, s, m)) ?? 'CLEAR'
+  if (s.dimension === 'the_nether') return s.route !== 'speedrun' ? 'CLEAR' : (s.barter ? (['SALVAGE', 'PEARLS', 'BLAZE_RODS', 'LEAVE_NETHER'] as const) : (['SALVAGE', 'BLAZE_RODS', 'PEARLS', 'LEAVE_NETHER'] as const)).find((st) => !isStageDone(st, s, m)) ?? 'CLEAR'
   if (s.dimension === 'the_end') return m.dragonDead || s.route !== 'speedrun' ? 'CLEAR' : 'DRAGON'
   // 눈은 요새를 찾을 때에야 만든다. 봇을 껐다 켜도 눈이 있으면 이어서 간다
   // 막대와 진주를 다 모았으면 지상으로 돌아와도 포탈을 다시 짓지 않는다

@@ -5,6 +5,8 @@ import { blazeRods } from './blazeRods.ts'
 import { beds } from './beds.ts'
 import { bow } from './bow.ts'
 import { salvage } from './salvage.ts'
+import { barter } from './barter.ts'
+import { paysPearls } from '../skills/inventory.ts'
 import { pearls } from './pearls.ts'
 import { leaveNether } from './leaveNether.ts'
 import { dragon } from './dragon.ts'
@@ -39,7 +41,7 @@ export const GOALS: Record<Exclude<Stage, 'CLEAR'>, (ctx: Ctx) => Promise<void>>
   ENTER_NETHER: enterNether,
   SALVAGE: salvage,
   BLAZE_RODS: blazeRods,
-  PEARLS: pearls,
+  PEARLS: (ctx) => (paysPearls(ctx.bot) ? barter(ctx) : pearls(ctx)),
   LEAVE_NETHER: leaveNether,
   STRONGHOLD: stronghold,
   DRAGON: dragon,

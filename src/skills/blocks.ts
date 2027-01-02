@@ -1,6 +1,7 @@
 import type { Block } from 'prismarine-block'
 import type { Bot } from 'mineflayer'
 import type { Vec3 } from 'vec3'
+import { requestInventory } from './clicks.ts'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { FILLER_BLOCKS } from '../core/items.ts'
 import { equip, equipToolFor, fillerCount, find } from './inventory.ts'
@@ -56,7 +57,7 @@ let refused = 0
 async function resyncInventory(bot: Bot) {
   if (bot.currentWindow) return
   const fresh = new Promise<void>((done) => { bot._client.once('window_items', () => done()); setTimeout(done, 500) })
-  bot._client.write('window_click', { windowId: 0, stateId: -1, slot: -999, mouseButton: 0, mode: 0, changedSlots: [], cursorItem: { itemCount: 0 } })
+  requestInventory(bot)
   await fresh
   if (process.env.DEBUG_BOT) console.debug(`  · 가방을 다시 맞춤, 손에 ${bot.heldItem?.name}x${bot.heldItem?.count}`)
 }

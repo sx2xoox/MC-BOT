@@ -1,4 +1,5 @@
 import type { Entity } from 'prismarine-entity'
+import { BABY, meta } from '../core/compat.ts'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { toolTier } from '../core/items.ts'
 import { pickup } from './blocks.ts'
@@ -21,11 +22,7 @@ export function findPrey(ctx: Ctx, radius = 64): Entity | undefined {
     .sort((a, b) => cost(a) - cost(b))[0]
 }
 
-function isBaby(ctx: Ctx, e: Entity): boolean {
-  const keys = ctx.bot.registry.entitiesByName[e.name!]?.metadataKeys as string[] | undefined
-  const index = keys?.indexOf('baby') ?? -1
-  return index >= 0 && (e.metadata as unknown[])[index] === true
-}
+const isBaby = (_: Ctx, e: Entity): boolean => meta(e, BABY) === true
 
 const HUNGRY = 12
 /** 동물 한 마리를 쫓아가 잡고 드롭을 줍는다. */

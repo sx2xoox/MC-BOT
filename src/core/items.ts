@@ -50,7 +50,7 @@ export function armorTier(name: string, piece: ArmorPiece): number {
 
 /** 인벤토리가 찰 때 버려도 되는 것과 남길 개수 */
 export const JUNK_KEEP: Record<string, number> = {
-  netherrack: 256, nether_bricks: 64, soul_sand: 32, soul_soil: 0, basalt: 32, blackstone: 32, quartz: 0, gold_nugget: 0, warped_wart_block: 32, nether_wart_block: 32,
+  netherrack: 256, nether_bricks: 64, soul_sand: 32, soul_soil: 0, basalt: 32, blackstone: 32, quartz: 0, warped_wart_block: 32, nether_wart_block: 32,
   dirt: 64, cobblestone: 128, cobbled_deepslate: 64, andesite: 0, diorite: 0, granite: 0, tuff: 0, calcite: 0,
   gravel: 4, sand: 0, red_sand: 0, flint: 5, wheat_seeds: 0, rotten_flesh: 0, bone: 0, string: 3, arrow: 64,
   gunpowder: 0, spider_eye: 0, feather: 8, leather: 0, egg: 0, pointed_dripstone: 0, dripstone_block: 0,
@@ -58,6 +58,6 @@ export const JUNK_KEEP: Record<string, number> = {
   clay_ball: 0, raw_copper: 0, redstone: 0, lapis_lazuli: 0, copper_ingot: 0, raw_gold: 0, rabbit_hide: 0, moss_block: 0, sandstone: 0, short_grass: 0, stick: 32,
 }
 
-const USEFUL = /_(pickaxe|sword|axe|shovel|helmet|chestplate|leggings|boots|log|stem|planks|wool|bed)$|^(bow|arrow|shield|shears|string|feather|flint|gravel|flint_and_steel|stick|crafting_table|furnace|coal|charcoal|raw_iron|iron_ingot|raw_gold|gold_ingot|diamond|obsidian|ender_pearl|ender_eye|blaze_rod|blaze_powder|bread)$|bucket$/
+const USEFUL = /_(pickaxe|sword|axe|shovel|helmet|chestplate|leggings|boots|log|stem|planks|wool|bed)$|^(bow|arrow|shield|shears|string|feather|flint|gravel|flint_and_steel|stick|crafting_table|furnace|coal|charcoal|raw_iron|iron_ingot|raw_gold|gold_ingot|gold_nugget|golden_boots|diamond|obsidian|ender_pearl|ender_eye|blaze_rod|blaze_powder|bread)$|bucket$/
 /** 어느 단계에서든 쓸 데가 있는 것인가 */
 export const isUseful = (n: string) => USEFUL.test(n) || n in COOKABLE || COOKED.includes(n) || FILLER_BLOCKS.includes(n)

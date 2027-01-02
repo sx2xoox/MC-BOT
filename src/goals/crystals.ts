@@ -1,4 +1,5 @@
 import type { Bot } from 'mineflayer'
+import { meta } from '../core/compat.ts'
 import type { Entity } from 'prismarine-entity'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
@@ -68,7 +69,7 @@ const DIVE = 24
 /** 내려앉아 있는 상태 번호. 그때는 몸이 움직이지 않는다 */
 const PERCHED = new Set([5, 6, 7])
 const dragonOf = (bot: Bot) => Object.values(bot.entities).find((e) => e.name === 'ender_dragon' && e.isValid)
-const diving = (bot: Bot) => { const d = dragonOf(bot); return !!d && !PERCHED.has(Number((d.metadata as unknown[])?.[16])) && hasShield(bot) && d.position.y - bot.entity.position.y < 12 && d.position.distanceTo(bot.entity.position) < DIVE }
+const diving = (bot: Bot) => { const d = dragonOf(bot); return !!d && !PERCHED.has(Number(meta(d, 16))) && hasShield(bot) && d.position.y - bot.entity.position.y < 12 && d.position.distanceTo(bot.entity.position) < DIVE }
 /**
  * 수정이 깨지면 드래곤은 불을 쏘러 곧장 날아와 그대로 몸을 스친다. 날개에 치이면 방패를 들어도 수십 칸을 날아가 떨어져 죽는다.
  * 낮게 이쪽으로 머리를 두고 오는 중인가
@@ -76,7 +77,7 @@ const diving = (bot: Bot) => { const d = dragonOf(bot); return !!d && !PERCHED.h
 const CHARGE = 45
 const charging = (bot: Bot) => {
   const d = dragonOf(bot)
-  if (!d || PERCHED.has(Number((d.metadata as unknown[])?.[16]))) return false
+  if (!d || PERCHED.has(Number(meta(d, 16)))) return false
   const p = bot.entity.position, dx = p.x - d.position.x, dz = p.z - d.position.z, far = Math.hypot(dx, dz)
   return far > 6 && far < CHARGE && d.position.y - p.y < 16 && (Math.sin(d.yaw) * dx + Math.cos(d.yaw) * dz) / far > 0.8
 }
@@ -123,7 +124,7 @@ async function dash(ctx: Ctx, to: Vec3, within: number): Promise<number> {
 /** 앉은 드래곤의 머리 가까이인가. 거기서 먹거나 숨으면 머리에 받혀 죽는다. 드래곤 단계가 알아서 물러나 쉰다 */
 export const underHead = (bot: Bot) => {
   const d = dragonOf(bot)
-  return !!d && [5, 6, 7].includes(Number((d.metadata as unknown[])?.[16] ?? 0)) && Math.hypot(d.position.x - bot.entity.position.x, d.position.z - bot.entity.position.z) < 20
+  return !!d && [5, 6, 7].includes(Number(meta(d, 16) ?? 0)) && Math.hypot(d.position.x - bot.entity.position.x, d.position.z - bot.entity.position.z) < 20
 }
 export const menaced = (bot: Bot) => charging(bot) || diving(bot)
 

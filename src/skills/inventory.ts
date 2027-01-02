@@ -30,8 +30,10 @@ const BOW_USES = 14
 export const bestBow = (bot: Bot) => bot.inventory.items().filter((i) => i.name === 'bow').sort((a, b) => usesLeft(b) - usesLeft(a))[0] as Item | undefined
 export const hasBow = (bot: Bot) => { const b = bestBow(bot); return !!b && usesLeft(b) >= BOW_USES }
 
+/** 1.16.2부터는 진주가 반의반도 나오지 않는다 */
+export const paysPearls = (bot: Bot) => bot.registry.version['>=']('1.16') && !bot.registry.version['>=']('1.16.2')
 export function snapshot(bot: Bot): Snapshot {
-  const s: Snapshot = { items: {}, tools: [], worn: [], route: routes.get(bot), dimension: dimensionOf(bot), night: isNight(bot) }
+  const s: Snapshot = { items: {}, tools: [], worn: [], route: routes.get(bot), dimension: dimensionOf(bot), night: isNight(bot), barter: paysPearls(bot) }
   bot.inventory.slots.forEach((item, slot) => {
     if (!item || slot < 5 || (item.name === 'bow' && usesLeft(item) < BOW_USES)) return
     s.items[item.name] = (s.items[item.name] ?? 0) + item.count

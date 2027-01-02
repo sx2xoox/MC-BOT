@@ -1,4 +1,5 @@
 import type { Entity } from 'prismarine-entity'
+import { BABY, WOOL, meta } from '../core/compat.ts'
 import { attempt, type Ctx } from '../core/context.ts'
 import { BEDS, bedCount, woodUnits } from '../core/planner.ts'
 import { pickup } from '../skills/blocks.ts'
@@ -75,18 +76,16 @@ async function shears(ctx: Ctx) {
 
 /** 양의 메타데이터: 아래 4비트가 색, 다음 비트가 이미 깎였는지 */
 const fleece = (ctx: Ctx, e: Entity): { color: string; shorn: boolean } => {
-  const index = (ctx.bot.registry.entitiesByName.sheep.metadataKeys as string[]).indexOf('wool')
-  const v = Number((e.metadata as unknown[])[index] ?? 0)
+  const v = Number(meta(e, WOOL) ?? 0)
   return { color: COLORS[v & 15], shorn: (v & 16) !== 0 }
 }
 
 function findSheep(ctx: Ctx): Entity | undefined {
   const { bot, memory } = ctx
-  const baby = (ctx.bot.registry.entitiesByName.sheep.metadataKeys as string[]).indexOf('baby')
   // 침대 하나에는 같은 색 세 개가 든다. 이미 모으던 색을 먼저 고른다
   const cost = (e: Entity) => distance(bot, e.position) - 8 * (wool(ctx, fleece(ctx, e).color) % 3)
   return Object.values(bot.entities)
-    .filter((e) => e.name === 'sheep' && e.isValid && !memory.banned(`prey${e.id}`) && !fleece(ctx, e).shorn && (e.metadata as unknown[])[baby] !== true)
+    .filter((e) => e.name === 'sheep' && e.isValid && !memory.banned(`prey${e.id}`) && !fleece(ctx, e).shorn && meta(e, BABY) !== true)
     .sort((a, b) => cost(a) - cost(b))[0]
 }
 

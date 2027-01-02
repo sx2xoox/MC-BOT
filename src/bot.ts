@@ -2,6 +2,7 @@ import mineflayer, { type Bot } from 'mineflayer'
 import pathfinderPkg from 'mineflayer-pathfinder'
 import collectBlockPkg from 'mineflayer-collectblock'
 import type { Config } from './config.ts'
+import { adaptRegistry } from './core/compat.ts'
 import { Ctx, type Memory, type Stats } from './core/context.ts'
 import { Engine } from './core/engine.ts'
 import { fixCollisions } from './core/physicsFix.ts'
@@ -35,7 +36,7 @@ export function startSession(config: Config, log: RunLogger, memory: Memory, sta
     version: config.version as string, checkTimeoutInterval: 60_000,
   })
   setRoute(bot, config.route)
-  bot.once('inject_allowed', () => fixPickaxeBlocks(bot.registry))
+  bot.once('inject_allowed', () => { fixPickaxeBlocks(bot.registry); adaptRegistry(bot.registry as never) })
   bot.loadPlugin(pathfinderPkg.pathfinder)
   bot.loadPlugin(collectBlockPkg.plugin)
   let engine: Engine | null = null

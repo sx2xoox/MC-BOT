@@ -1,4 +1,5 @@
 import type { Bot } from 'mineflayer'
+import { meta } from '../core/compat.ts'
 import { bump, type Ctx } from '../core/context.ts'
 import { BLAZE_RODS, PEARLS, pearlCount, rodCount, diamondToolsReady, gearComplete, gearWorn, missingDiamond, PORTAL_OBSIDIAN, type Snapshot } from '../core/planner.ts'
 import { attacked, isHostile } from '../skills/combat.ts'
@@ -88,8 +89,7 @@ export function attachTracker(ctx: Ctx, onDeath: (cause: string) => void) {
   // 날다가 죽으면 체력이 1로 묶인 채 9번 상태가 되고, 앉은 채 죽으면 상태는 그대로인데 체력이 0이 된다
   bot.on('entityUpdate', (e) => {
     if (e.name !== 'ender_dragon' || memory.dragonDead) return
-    const meta = e.metadata as unknown[] | undefined
-    if (Number(meta?.[16]) !== 9 && Number(meta?.[9] ?? 1) > 0) return
+    if (Number(meta(e, 16)) !== 9 && Number(meta(e, 9) ?? 1) > 0) return
     memory.dragonDead = true
     achieve('dragonMs', '구간 10: 드래곤 처치')
   })

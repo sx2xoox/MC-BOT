@@ -130,3 +130,11 @@ test('네더에 들어가기 전에 식량을 채운다', () => {
   assert.equal(isStageDone('GET_FOOD', s(2, { night: true }), m), false) // 굶으며 들어가느니 밤에도 사냥한다
   assert.equal(isStageDone('GET_FOOD', s(1), mem({ foodSecured: true, obsidianPlaced: 4 })), true) // 짓던 포탈은 마저 짓는다
 })
+
+test('피글린이 진주를 주는 버전에서는 막대보다 진주를 먼저 모은다', () => {
+  const s = { route: 'speedrun' as const, dimension: 'the_nether', items: {}, tools: [], worn: [] }
+  const m = { foodSecured: true, nightsSurvived: 0 }
+  assert.equal(nextStage({ ...s, barter: true }, m), 'PEARLS')
+  assert.equal(nextStage(s, m), 'BLAZE_RODS')
+  assert.equal(nextStage({ ...s, barter: true, items: { ender_pearl: 14 } }, m), 'BLAZE_RODS')
+})

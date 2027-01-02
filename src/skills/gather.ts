@@ -82,7 +82,7 @@ export async function mineVein(ctx: Ctx, start: Vec3) {
     mined++
     await pickup(ctx, 4, undefined, 3000)
   }
-  if (mined) { await ctx.sleep(200); await pickup(ctx, 8, (n) => /raw_|coal|diamond/.test(n)) }
+  if (mined) { await ctx.sleep(200); await pickup(ctx, 8, (n) => /raw_|coal|diamond|gold_nugget/.test(n)) }
   return mined
 }
 

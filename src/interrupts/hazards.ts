@@ -1,4 +1,5 @@
 import type { Bot } from 'mineflayer'
+import { meta } from '../core/compat.ts'
 import { Vec3 } from 'vec3'
 import type { Interrupt } from '../core/engine.ts'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
@@ -98,7 +99,7 @@ async function escapeLava(ctx: Ctx) {
   }
 }
 
-const burning = (bot: Bot) => ((Number((bot.entity.metadata as unknown[])?.[0]) || 0) & 1) === 1
+const burning = (bot: Bot) => ((Number(meta(bot.entity, 0)) || 0) & 1) === 1
 const inWater = (bot: Bot) => at(bot, feet(bot))?.name === 'water'
 const WATER_RUN = 10
 const nearWater = (ctx: Ctx) => findBlocks(ctx, ['water'], WATER_RUN, (p) => isSolid(at(ctx.bot, p.offset(0, -1, 0))) && !isSolid(at(ctx.bot, p.offset(0, 1, 0))))[0]

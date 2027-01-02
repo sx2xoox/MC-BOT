@@ -2,6 +2,7 @@ import type { Bot } from 'mineflayer'
 import type { Block } from 'prismarine-block'
 import type { Recipe } from 'prismarine-recipe'
 import type { Window } from 'prismarine-windows'
+import itemLoader from 'prismarine-item'
 import { SkillFailed } from '../core/context.ts'
 
 /**
@@ -15,6 +16,7 @@ const PICK = 0
 const SHIFT = 1
 
 async function click(bot: Bot, window: Window, slot: number, button: number, mode: number) {
+  if (legacy(bot)) return legacyClick(bot, window, slot, button, mode)
   const event = `setWindowItems:${window.id}`
   let timer: NodeJS.Timeout | undefined
   let done = () => {}
@@ -27,6 +29,35 @@ async function click(bot: Bot, window: Window, slot: number, button: number, mod
   bot._client.write('window_click', { windowId: window.id, stateId: -1, slot, mouseButton: button, mode, changedSlots: [], cursorItem: emptyCursor(bot) })
   try { await synced } finally { clearTimeout(timer); bot.removeListener(event as never, done as never) }
 }
+
+const legacy = (bot: Bot) => bot.registry.supportFeature('transactionPacketExists')
+/** 내용이 틀린 클릭. 1.16 이하의 서버는 누른 대로 처리한 뒤, 내 말과 결과가 다르면 창 전체를 다시 보내 준다 */
+const WRONG = { present: true, itemId: 1, itemCount: 99, nbtData: undefined }
+// 라이브러리가 1부터 쓰는 번호와 겹치지 않게 한다. 모르는 번호의 거절에는 라이브러리가 대신 답해 준다
+let action = 20_000
+const sendLegacy = (bot: Bot, windowId: number, slot: number, mouseButton: number, mode: number) => {
+  action = action >= 30_000 ? 20_000 : action + 1
+  bot._client.write('window_click', { windowId, slot, mouseButton, action, mode, item: WRONG })
+}
+/** 창 내용이 온 다음, 커서에 든 것이 따로 온다 */
+async function legacyClick(bot: Bot, window: Window, slot: number, button: number, mode: number) {
+  const Item = (itemLoader as unknown as (r: unknown) => { fromNotch(i: unknown): Window['selectedItem'] })(bot.registry)
+  let timer: NodeJS.Timeout | undefined
+  let heard = (_: { windowId: number; item: unknown }) => {}
+  const synced = new Promise<void>((resolve, reject) => {
+    heard = (p) => { if (p.windowId === -1) { window.selectedItem = Item.fromNotch(p.item); resolve() } }
+    bot._client.on('set_slot', heard)
+    timer = setTimeout(() => reject(new SkillFailed('창 클릭에 서버가 응답하지 않음')), 5000)
+  })
+  sendLegacy(bot, window.id, slot, button, mode)
+  try { await synced } finally { clearTimeout(timer); bot._client.removeListener('set_slot', heard) }
+}
+/** 가방 전체를 서버에서 다시 받는다 */
+export function requestInventory(bot: Bot) {
+  if (legacy(bot)) return sendLegacy(bot, 0, -999, 0, 0)
+  bot._client.write('window_click', { windowId: 0, stateId: -1, slot: -999, mouseButton: 0, mode: 0, changedSlots: [], cursorItem: emptyCursor(bot) })
+}
+
 /** 빈 커서의 표현이 프로토콜 버전마다 다르다. */
 function emptyCursor({ registry }: Bot) {
   if (registry.version['>=']('1.21.5')) return undefined
@@ -35,6 +66,7 @@ function emptyCursor({ registry }: Bot) {
 
 /** 가방 안쪽 칸을 손에 든 빠른 칸과 바꾼다. 떨어지는 중처럼 기다릴 틈이 없을 때 쓴다 */
 export function swapToHand(bot: Bot, slot: number) {
+  if (legacy(bot)) return sendLegacy(bot, 0, slot, bot.quickBarSlot, 2)
   bot._client.write('window_click', { windowId: 0, stateId: -1, slot, mouseButton: bot.quickBarSlot, mode: 2, changedSlots: [], cursorItem: emptyCursor(bot) })
 }
 
@@ -81,6 +113,29 @@ export async function craftByClicks(bot: Bot, recipe: Recipe, table?: Block) {
     if (table) bot.closeWindow(window)
     else bot._client.write('close_window', { windowId: 0 })
   }
+}
+
+/** 작은 조각 아홉을 하나로 뭉치는 것을 한꺼번에 한다. 묶음을 들고 아홉 칸에 끌어 고르게 나눈 뒤 결과를 통째로 꺼낸다 */
+export async function mergeNine(bot: Bot, table: Block, type: number) {
+  standUp(bot)
+  const window = (await bot.openBlock(table)) as Window
+  const cells = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+  const DRAG = 5
+  try {
+    for (let n = 0; n < 9; n++) {
+      const source = window.slots.findIndex((i, slot) => slot >= window.inventoryStart && slot < window.inventoryEnd && i?.type === type)
+      if (source < 0 || (window.slots[9]?.count ?? 0) + 7 > 64) break
+      if (!n || window.slots[source]!.count >= 9) {
+        await click(bot, window, source, LEFT, PICK)
+        await click(bot, window, -999, 0, DRAG)
+        for (const c of cells) await click(bot, window, c, 1, DRAG)
+        await click(bot, window, -999, 2, DRAG)
+        if (window.selectedItem) await click(bot, window, source, LEFT, PICK)
+      } else break
+    }
+    if (!window.slots[0]) throw new SkillFailed('뭉친 결과가 나오지 않음')
+    await takeAll(bot, window, 0)
+  } finally { bot.closeWindow(window) }
 }
 
 /** 낡은 것 둘을 겹쳐 하나로 고친다. 남은 내구도를 더하고 5%를 덤으로 받는다 */

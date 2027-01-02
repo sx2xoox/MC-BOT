@@ -1,4 +1,5 @@
 import type { Bot } from 'mineflayer'
+import { meta } from '../core/compat.ts'
 import type { Entity } from 'prismarine-entity'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
@@ -31,8 +32,8 @@ const SIT_LIMIT = 50, SWORD_DAMAGE = 7
 /** 포효는 2초 이어진다. 불을 뿜기 전에 터뜨리기 시작한다 */
 const ROAR_MS = 1600
 const STRAFE = 1, LANDING = 3, BREATH = 5, SCAN = 6, ROAR = 7
-const phaseOf = (e: Entity) => Number((e.metadata as unknown[])?.[16] ?? 0)
-const healthOf = (e: Entity) => Number((e.metadata as unknown[])?.[9] ?? 200)
+const phaseOf = (e: Entity) => Number(meta(e, 16) ?? 0)
+const healthOf = (e: Entity) => Number(meta(e, 9) ?? 200)
 /** 머리는 몸 한가운데서 이만큼 앞에 있고, 앉으면 지면에서 한 칸 반쯤 위에 온다 */
 const NECK = 6.5
 /** 드래곤이 내려앉기를 기다리는 거리. 불을 뿜어도 연기가 닿지 않고, 드래곤이 봇을 찾는 20칸 안이다 */

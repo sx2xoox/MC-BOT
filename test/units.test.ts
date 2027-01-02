@@ -174,3 +174,17 @@ test('떨어질 자리: 옆으로 날아가며 떨어져도 닿을 블록과 틱
   assert.deepEqual([ledge.spot.x, ledge.spot.y], [1, 66], '몸 모서리가 턱에 걸린다')
   assert.equal(predictLanding(() => false, new Vec3(0, 73, 0), new Vec3(0, 0, 0), 40), undefined)
 })
+
+test('1.16에서는 철광석을 원석으로 읽고, 몹 상태 번호를 하나 당긴다', async () => {
+  const { adaptRegistry, meta } = await import('../src/core/compat.ts')
+  const load = (await import('prismarine-registry')).default as unknown as (v: string) => never
+  const old = load('1.16.1') as { itemsByName: Record<string, { name: string; id: number }> }
+  const ore = old.itemsByName.iron_ore.id
+  adaptRegistry(old as never)
+  assert.equal(old.itemsByName.raw_iron.id, ore)
+  const e = { metadata: Array.from({ length: 20 }, (_, i) => i) } as never
+  assert.equal(meta(e, 16), 15)
+  assert.equal(meta(e, 0), 0)
+  adaptRegistry(load('1.21.4'))
+  assert.equal(meta(e, 16), 16)
+})
