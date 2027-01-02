@@ -1,8 +1,10 @@
 #!/bin/bash
-# 로컬 전용 마인크래프트 1.21.4 서버
+# 로컬 전용 마인크래프트 1.16.1 서버
 . "$(dirname "$0")/common.sh"
 
-JAR_SHA1=4707d00eb834b446575d89a61a11b5d548d8c001
+JAR_SHA1=a412fd69db1f81db3f511c1463fd304675244077
+# 1.16.1의 로그 기능에 있는 보안 결함(Log4Shell)을 막는 Mojang의 설정
+LOG_SHA1=02937d122c86ce73319ef9975b58896fc1b491d1
 JAVA_BASE="https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2"
 if [ "$CPU" = arm ]; then
   JAVA_FILE=OpenJDK21U-jre_aarch64_mac_hotspot_21.0.13.1_2.tar.gz
@@ -22,8 +24,10 @@ if ! grep -qs '^eula=true' "$SERVER_DIR/eula.txt"; then
 fi
 
 install_runtime java "$JAVA_BASE/$JAVA_FILE" "$JAVA_SHA"
-[ -f "$SERVER_DIR/server-1.21.4.jar" ] || download "서버 1.21.4" \
-  "https://piston-data.mojang.com/v1/objects/$JAR_SHA1/server.jar" 1 "$JAR_SHA1" "$SERVER_DIR/server-1.21.4.jar"
+[ -f "$SERVER_DIR/server-$MC.jar" ] || download "서버 $MC" \
+  "https://piston-data.mojang.com/v1/objects/$JAR_SHA1/server.jar" 1 "$JAR_SHA1" "$SERVER_DIR/server-$MC.jar"
+[ -f "$SERVER_DIR/log4j2.xml" ] || download "로그 보안 설정" \
+  "https://launcher.mojang.com/v1/objects/$LOG_SHA1/log4j2_112-116.xml" 1 "$LOG_SHA1" "$SERVER_DIR/log4j2.xml"
 
 # server-ip: 정품 인증이 꺼져 있어 닉네임을 사칭할 수 있으므로 이 맥에서만 접속되게 한다
 [ -f "$SERVER_DIR/server.properties" ] || cat > "$SERVER_DIR/server.properties" <<'P'
@@ -35,13 +39,8 @@ difficulty=normal
 gamemode=survival
 motd=MC-BOT
 P
-# 이전 패키지가 정품 인증을 자동으로 켰던 서버만 한 번 되돌린다. 직접 고친 값은 건드리지 않는다
-if [ -f "$SERVER_DIR/.online-mode-applied" ]; then
-  sed -i.bak 's/^online-mode=.*/online-mode=false/' "$SERVER_DIR/server.properties"
-  rm -f "$SERVER_DIR/server.properties.bak" "$SERVER_DIR/.online-mode-applied"
-fi
-
 echo
 echo "서버를 켭니다. 'Done' 이 나오면 준비 완료입니다. 끌 때는 이 창에 stop 을 입력하세요."
+echo "처음에 나오는 log4j ERROR 두 줄은 서버 창을 띄우지 않아서 생기는 것이니 무시해도 됩니다."
 cd "$SERVER_DIR"
-exec "$RUNTIME_DIR/java/Contents/Home/bin/java" -Xmx2G -jar server-1.21.4.jar nogui
+exec "$RUNTIME_DIR/java/Contents/Home/bin/java" -Xmx2G -Dlog4j.configurationFile=log4j2.xml -jar "server-$MC.jar" nogui

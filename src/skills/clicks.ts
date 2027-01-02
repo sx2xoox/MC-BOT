@@ -38,23 +38,27 @@ let action = 20_000
 const sendLegacy = (bot: Bot, windowId: number, slot: number, mouseButton: number, mode: number) => {
   action = action >= 30_000 ? 20_000 : action + 1
   bot._client.write('window_click', { windowId, slot, mouseButton, action, mode, item: WRONG })
+  return action
 }
-/** 창 내용이 온 다음, 커서에 든 것이 따로 온다 */
+/** 내 번호의 답, 창 내용, 커서에 든 것이 차례로 온다. 창을 열 때도 커서가 한 번 오므로 번호를 본 뒤의 것만 내 클릭의 결과다 */
 async function legacyClick(bot: Bot, window: Window, slot: number, button: number, mode: number) {
   const Item = (itemLoader as unknown as (r: unknown) => { fromNotch(i: unknown): Window['selectedItem'] })(bot.registry)
   let timer: NodeJS.Timeout | undefined
+  let answered = false, mine = 0
+  const answer = (p: { action: number }) => { if (p.action === mine) answered = true }
   let heard = (_: { windowId: number; item: unknown }) => {}
   const synced = new Promise<void>((resolve, reject) => {
-    heard = (p) => { if (p.windowId === -1) { window.selectedItem = Item.fromNotch(p.item); resolve() } }
+    heard = (p) => { if (answered && p.windowId === -1) { window.selectedItem = Item.fromNotch(p.item); resolve() } }
+    bot._client.on('transaction', answer)
     bot._client.on('set_slot', heard)
     timer = setTimeout(() => reject(new SkillFailed('창 클릭에 서버가 응답하지 않음')), 5000)
   })
-  sendLegacy(bot, window.id, slot, button, mode)
-  try { await synced } finally { clearTimeout(timer); bot._client.removeListener('set_slot', heard) }
+  mine = sendLegacy(bot, window.id, slot, button, mode)
+  try { await synced } finally { clearTimeout(timer); bot._client.removeListener('transaction', answer); bot._client.removeListener('set_slot', heard) }
 }
 /** 가방 전체를 서버에서 다시 받는다 */
 export function requestInventory(bot: Bot) {
-  if (legacy(bot)) return sendLegacy(bot, 0, -999, 0, 0)
+  if (legacy(bot)) { sendLegacy(bot, 0, -999, 0, 0); return }
   bot._client.write('window_click', { windowId: 0, stateId: -1, slot: -999, mouseButton: 0, mode: 0, changedSlots: [], cursorItem: emptyCursor(bot) })
 }
 
@@ -66,7 +70,7 @@ function emptyCursor({ registry }: Bot) {
 
 /** 가방 안쪽 칸을 손에 든 빠른 칸과 바꾼다. 떨어지는 중처럼 기다릴 틈이 없을 때 쓴다 */
 export function swapToHand(bot: Bot, slot: number) {
-  if (legacy(bot)) return sendLegacy(bot, 0, slot, bot.quickBarSlot, 2)
+  if (legacy(bot)) { sendLegacy(bot, 0, slot, bot.quickBarSlot, 2); return }
   bot._client.write('window_click', { windowId: 0, stateId: -1, slot, mouseButton: bot.quickBarSlot, mode: 2, changedSlots: [], cursorItem: emptyCursor(bot) })
 }
 

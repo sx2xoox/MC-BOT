@@ -4,7 +4,9 @@ set -eu
 MAC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$MAC_DIR/.." && pwd)"
 RUNTIME_DIR="$MAC_DIR/runtime"
-SERVER_DIR="$MAC_DIR/server"
+MC=1.16.1
+# 다른 버전에서 만든 월드를 열면 망가지므로 버전마다 폴더를 따로 쓴다
+SERVER_DIR="$MAC_DIR/server-$MC"
 
 die() { echo; echo "[오류] $*" >&2; exit 1; }
 
