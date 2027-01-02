@@ -1,5 +1,6 @@
 import type { Stage } from '../core/planner.ts'
 import type { Ctx } from '../core/context.ts'
+import { village } from './village.ts'
 import { getWood } from './getWood.ts'
 import { blazeRods } from './blazeRods.ts'
 import { beds } from './beds.ts'
@@ -27,6 +28,7 @@ import { surviveNight } from './surviveNight.ts'
  * 새 단계는 planner.STAGES에 이름을 추가하고 여기에 함수를 등록하면 된다.
  */
 export const GOALS: Record<Exclude<Stage, 'CLEAR'>, (ctx: Ctx) => Promise<void>> = {
+  VILLAGE: village,
   GET_WOOD: getWood,
   STONE_TOOLS: stoneTools,
   GET_FOOD: getFood,

@@ -2,6 +2,7 @@ import { attempt, type Ctx } from '../core/context.ts'
 import { COOKABLE } from '../core/items.ts'
 import { cookedCount, foodTarget, gearComplete, NETHER_FOOD } from '../core/planner.ts'
 import { count, dropJunk, snapshot } from '../skills/inventory.ts'
+import { craft, craftOnce, reclaimStations } from '../skills/craft.ts'
 import { findPrey, hunt } from '../skills/hunt.ts'
 import { explore } from '../skills/move.ts'
 import { ensureFuel, plankFuel, smelt } from '../skills/smelt.ts'
@@ -19,6 +20,7 @@ const LEAN = 6, LEAN_EXPLORE = 24
 /** 사냥 → 목탄/석탄으로 굽기. 동물이 없으면 이 단계를 잠시 미루고 다음 단계로 넘어간다. */
 export async function getFood(ctx: Ctx) {
   const { bot, memory, log } = ctx
+  await bake(ctx)
   const target = foodTarget(snapshot(bot))
   const missing = () => target - cookedCount(snapshot(bot)) - rawCount(ctx)
   if (missing() > 0) await ensureSurface(ctx)
@@ -51,6 +53,14 @@ export async function getFood(ctx: Ctx) {
 
   await cookRaw(ctx)
   if (cookedCount(snapshot(bot)) >= target) memory.foodSecured = true
+}
+
+/** 마을에서 챙긴 건초로 빵을 만든다. 건초 하나가 밀 아홉, 밀 셋이 빵 하나다 */
+async function bake(ctx: Ctx) {
+  const { bot } = ctx
+  while (count(bot, 'hay_block')) if (!(await attempt(craftOnce(ctx, 'wheat')))) break
+  for (let n = 0; n < 16 && count(bot, 'wheat') >= 3; n++) if (!(await attempt(craft(ctx, 'bread')))) break
+  await reclaimStations(ctx)
 }
 
 /** 가진 날고기를 모두 굽는다. 구우면 허기를 세 배, 회복에 드는 포만감은 여덟 배 준다 */

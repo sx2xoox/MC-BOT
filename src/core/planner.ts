@@ -42,17 +42,19 @@ export interface PlanMemory {
   /** 방금 나온 포탈의 흑요석을 아직 캐지 않았는가 */
   salvage?: boolean
   bedsReady?: boolean
+  /** 시작점 곁의 마을을 털었거나 없음을 확인했는가 */
+  looted?: boolean
   /** 드래곤을 잡았는가 */
   dragonDead?: boolean
   /** 흑요석을 만들려고 물을 부어 둔 상태인가 */
   waterPoured?: boolean
 }
 
-export type Stage = 'GET_WOOD' | 'STONE_TOOLS' | 'GET_FOOD' | 'GET_IRON' | 'SMELT_AND_GEAR' | 'NETHER_KIT' | 'DIAMOND_TOOLS' | 'DIAMOND_ARMOR' | 'OBSIDIAN' | 'BEDS' | 'BOW' | 'ENTER_NETHER' | 'SALVAGE' | 'BLAZE_RODS' | 'PEARLS' | 'LEAVE_NETHER' | 'STRONGHOLD' | 'DRAGON' | 'SURVIVE_NIGHT' | 'CLEAR'
+export type Stage = 'VILLAGE' | 'GET_WOOD' | 'STONE_TOOLS' | 'GET_FOOD' | 'GET_IRON' | 'SMELT_AND_GEAR' | 'NETHER_KIT' | 'DIAMOND_TOOLS' | 'DIAMOND_ARMOR' | 'OBSIDIAN' | 'BEDS' | 'BOW' | 'ENTER_NETHER' | 'SALVAGE' | 'BLAZE_RODS' | 'PEARLS' | 'LEAVE_NETHER' | 'STRONGHOLD' | 'DRAGON' | 'SURVIVE_NIGHT' | 'CLEAR'
 /** 밤은 다이아를 캐며 땅속에서 넘기므로 SURVIVE_NIGHT은 대개 이미 끝나 있다. */
 export const STAGES: Record<Route, Stage[]> = {
   survival: ['GET_WOOD', 'STONE_TOOLS', 'GET_FOOD', 'GET_IRON', 'SMELT_AND_GEAR', 'DIAMOND_TOOLS', 'DIAMOND_ARMOR', 'SURVIVE_NIGHT', 'CLEAR'],
-  speedrun: ['GET_WOOD', 'STONE_TOOLS', 'GET_FOOD', 'GET_IRON', 'SMELT_AND_GEAR', 'NETHER_KIT', 'DIAMOND_TOOLS', 'OBSIDIAN', 'ENTER_NETHER', 'SALVAGE', 'BLAZE_RODS', 'PEARLS', 'LEAVE_NETHER', 'BEDS', 'BOW', 'STRONGHOLD', 'DRAGON', 'CLEAR'],
+  speedrun: ['VILLAGE', 'GET_WOOD', 'STONE_TOOLS', 'GET_FOOD', 'GET_IRON', 'SMELT_AND_GEAR', 'NETHER_KIT', 'DIAMOND_TOOLS', 'OBSIDIAN', 'ENTER_NETHER', 'SALVAGE', 'BLAZE_RODS', 'PEARLS', 'LEAVE_NETHER', 'BEDS', 'BOW', 'STRONGHOLD', 'DRAGON', 'CLEAR'],
 }
 
 export const FOOD_TARGET = 6
@@ -214,6 +216,7 @@ export const provisionedNow = (s: Snapshot, m: PlanMemory) => beforeNether(s, m)
 
 export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
   switch (stage) {
+    case 'VILLAGE': return m.looted !== false || s.night || bestTool(s, 'pickaxe') >= STONE_TIER
     case 'GET_WOOD': return woodUnits(s) >= woodNeeded(s) && !(beforeNether(s, m) && !s.night && woodUnits(s) < (m.provisioned ? NETHER_WOOD_MIN / 2 : NETHER_WOOD_MIN))
     case 'STONE_TOOLS':
       return bestTool(s, 'pickaxe') >= STONE_TIER && bestTool(s, 'sword') >= STONE_TIER &&

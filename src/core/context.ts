@@ -75,6 +75,9 @@ export class Memory implements PlanMemory {
   /** 네더에 들어와 처음 선 자리. 흑요석이 없으면 이리로 되돌아와 나간다 */
   entry: Vec3 | null = null
   diamondsSince?: number
+  looted = false
+  villageSince?: number
+  chests = 0
   /** 활 재료를 구하기 시작한 때 */
   bowSince?: number
   bedsSince?: number
