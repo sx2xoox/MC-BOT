@@ -65,7 +65,16 @@ async function settle(ctx: Ctx, spot: Vec3) {
     const inForest = findBlocks(ctx, [FLOOR], 6, undefined, 1).length > 0 && flat(spot, bot.entity.position) < 64
     // 화난 놈이 남았으면 높이 두 칸짜리 굴로 빠져나간다. 키가 커서 따라 들어오지 못한다
     const chased = Object.values(bot.entities).some((e) => enraged(e) && e.position.distanceTo(bot.entity.position) < 32)
-    const walked = inForest && !chased && await attempt(goTo(ctx, new goals.GoalBlock(spot.x, spot.y, spot.z), 30_000))
+    // 숲은 여러 층이라 한자리에서는 거의 안 보인다. 걷다가 보이면 더 가지 말고 그 자리에 발판을 쌓는다
+    let glimpsed = false
+    const watch = setInterval(() => { if (!glimpsed && inForest && !chased && flat(spot, bot.entity.position) > 6 && canPerch(ctx) && glimpse(ctx)) { glimpsed = true; bot.pathfinder.setGoal(null) } }, 250)
+    let walked = false
+    try { walked = inForest && !chased && await attempt(goTo(ctx, new goals.GoalBlock(spot.x, spot.y, spot.z), 30_000)) } finally { clearInterval(watch) }
+    if (glimpsed) {
+      memory.hide = spot = feet(bot)
+      ctx.log.event('forest', { pos: spot }, `걷다가 엔더맨이 보여 여기에 자리 잡음 @ ${spot}`)
+      walked = true
+    }
     if (!walked && !(await attempt(routeTo(ctx, spot)))) { memory.ban(spot, 10 * 60_000); memory.hide = null; return }
     arrived = true
   }
@@ -85,6 +94,13 @@ const open = (bot: Bot, spot: Vec3) => [-5, 0, 5].flatMap((x) => [-5, 0, 5].map(
 const lavaNear = (bot: Bot, spot: Vec3) => [-4, -2, 0, 2, 4].some((x) => [-4, -2, 0, 2, 4].some((z) => [1, 0, -1, -2, -3, -4].some((y) => isLava(at(bot, spot.offset(x, y, z))))))
 /** 밀려나면 떨어져 죽을 벼랑이 곁에 있는가 */
 const cliffNear = (bot: Bot, spot: Vec3) => [-4, -2, 0, 2, 4].some((x) => [-4, -2, 0, 2, 4].some((z) => badDrop(bot, spot.offset(x, 0, z), 12)))
+/** 지금 선 자리에 발판을 쌓으면 눈을 맞출 수 있는 엔더맨이 가까이 있는가 */
+function glimpse({ bot, memory }: Ctx): boolean {
+  const here = feet(bot), eye = here.offset(0.5, HEIGHT + 1.62, 0.5)
+  if (!bot.entity.onGround || memory.usedHides.some((q) => memory.banned(`hide${q}`) && q.distanceTo(here) < 8)) return false
+  if (!Object.values(bot.entities).some((e) => e.name === 'enderman' && e.isValid && !enraged(e) && e.position.distanceTo(eye) < 28 && clearLine(bot, eye, face(e)))) return false
+  return level(bot, here) && steps(bot, here).length <= 4 && open(bot, here) && !lavaNear(bot, here) && !cliffNear(bot, here)
+}
 /** 이만큼까지는 자리를 옮기느니 치운다 */
 const MAX_STEPS = 14
 
