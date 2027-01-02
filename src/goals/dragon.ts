@@ -2,7 +2,7 @@ import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { fillerShort, menaced, shootCrystal, shootable } from './crystals.ts'
+import { fillerShort, menaced, shootCrystal, shootable, sitOut } from './crystals.ts'
 import { cookRaw, rawCount } from './getFood.ts'
 import { isBed } from '../core/items.ts'
 import { dig, placeAt, placeFiller } from '../skills/blocks.ts'
@@ -76,6 +76,7 @@ export async function dragon(ctx: Ctx) {
   const { bot, memory } = ctx
   lowerGaze(bot)
   if (inSmoke(bot)) { await escapeSmoke(ctx, bot.health > RUN_HP && Math.hypot(bot.entity.position.x, bot.entity.position.z) < WAIT_RADIUS + 6); return }
+  if (await sitOut(ctx)) return
   await getDown(ctx, !shootable(ctx))
   // 날고기로는 몇 번 다치면 동난다. 드래곤이 잘 오지 않는 섬 바깥에 있을 때 구워 둔다
   if (Math.hypot(bot.entity.position.x, bot.entity.position.z) > 70 && rawCount(ctx) >= 4 && count(bot, 'furnace') && !memory.banned('cook') && !threats(bot).length && !menaced(bot)) {
@@ -319,6 +320,7 @@ async function fight(ctx: Ctx, y: number) {
     if (!(built(bot, post) && (sitting || phase === LANDING)) && shootable(ctx)) return
     if (!sitting) {
       if (inSmoke(bot)) { guard(false); await escapeSmoke(ctx, bot.health > RUN_HP); await ctx.sleep(50); continue }
+      if (smoky(bot.entity.position)) { guard(false); await sitOut(ctx); await ctx.sleep(50); continue }
       // 날아다니는 몸에 부딪히면 9씩 깎이고 밀려난다
       const charging = d.position.distanceTo(bot.entity.position) < 16 && hasShield(bot)
       guard(charging)

@@ -12,12 +12,12 @@ import { eat, pickFood } from '../skills/eat.ts'
 import { findPrey, hunt } from '../skills/hunt.ts'
 import { plankFuel, smelt } from '../skills/smelt.ts'
 import { dig, pickup } from '../skills/blocks.ts'
-import { stockPicks, stockShovel } from '../skills/picks.ts'
-import { count, dropJunk, equip, equipToolFor, find, snapshot } from '../skills/inventory.ts'
+import { hasPick, stockPicks, stockShovel } from '../skills/picks.ts'
+import { count, dropJunk, equip, equipToolFor, fillerCount, find, snapshot } from '../skills/inventory.ts'
 import { fillBucket, findWater } from '../skills/bucket.ts'
 import { diveIn } from '../skills/dive.ts'
 import { crossWater, explore, goals, goTo, nearestStandable } from '../skills/move.ts'
-import { routeTo } from '../skills/route.ts'
+import { quarry, routeTo } from '../skills/route.ts'
 import { runStraight } from '../skills/run.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
 import { bedsOnTheWay } from './beds.ts'
@@ -25,6 +25,7 @@ import { ensureSurface } from './surface.ts'
 import { isLiquid, isPassable, DIRS, at, dimensionOf, feet, isNight, reachesSky } from '../skills/world.ts'
 
 const SIGHT = 128
+const END_FILLER = 260
 const flat = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z)
 /** 두 번 던지는 사이에 옆으로 비키는 거리. 눈이 나는 방향은 아주 정확해서 이만큼이면 충분하다 */
 const SIDESTEP = 16
@@ -46,6 +47,12 @@ export async function stronghold(ctx: Ctx) {
     await attempt(fillBucket(ctx))
   }
   const frames = findBlocks(ctx, ['end_portal_frame'], SIGHT, undefined, 12)
+  // 수정 열 개에 오르는 데 블록이 이백 개 넘게 든다. 엔드에서는 얼마 없는 것을 드래곤을 피해 가며 캐야 하니 여기 바위에서 채운다
+  if (frames.length && fillerCount(bot) < END_FILLER && hasPick(bot) && bot.entity.position.y < 55 && !reachesSky(bot) && !memory.banned('endFiller')) {
+    memory.ban('endFiller', 10 * 60_000)
+    await attempt(quarry(ctx, END_FILLER))
+    return
+  }
   if (frames.length) return openPortal(ctx, frames)
   if (!memory.stronghold) memory.stronghold = await triangulate(ctx)
   const target = memory.stronghold

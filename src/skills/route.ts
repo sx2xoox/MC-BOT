@@ -180,7 +180,7 @@ async function encase(ctx: Ctx, from: Vec3, dir: Vec3, dy: -1 | 0 | 1) {
 let lastRock: Vec3 | null = null
 
 /** 바위 속으로 파고들며 막을 블록을 want개까지 모은다. */
-async function quarry(ctx: Ctx, want: number) {
+export async function quarry(ctx: Ctx, want: number) {
   const { bot } = ctx
   let last: Vec3 | undefined
   for (let n = 0; n < want && fillerCount(bot) < want; n++) {

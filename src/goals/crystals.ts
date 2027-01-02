@@ -261,6 +261,20 @@ async function climb(ctx: Ctx, crystal: Entity) {
   }
 }
 
+/** 연기 위에 올라서 있으면 걷힐 때까지 그대로 선다. 내려서서 가로질러 가면 다시 맞는다. 서 있을 까닭이 없었으면 false */
+export async function sitOut(ctx: Ctx): Promise<boolean> {
+  const { bot } = ctx
+  const above = () => smokeNear(bot, bot.entity.position) && !inSmoke(bot)
+  if (!above()) return false
+  if (bot.food < 20 && bot.health < 20 && pickFood(bot)) await attempt(eat(ctx, 20))
+  for (let t = 0; t < 100 && above(); t++) {
+    ctx.progress()
+    if (diving(bot)) await shieldUp(ctx)
+    await ctx.sleep(100)
+  }
+  return true
+}
+
 export async function shootCrystal(ctx: Ctx) {
   const { bot, memory, log } = ctx
   const alive = Object.values(bot.entities).filter((e) => e.name === 'end_crystal' && e.isValid && (!memory.banned(key(e)) || climbable(ctx, e)))
@@ -268,16 +282,7 @@ export async function shootCrystal(ctx: Ctx) {
     await escapeSmoke(ctx) // 연기가 옅어지기를 기다리면 죽는다
     if (inSmoke(bot)) return
   }
-  // 연기 위에 올라서 있으면 걷힐 때까지 그대로 선다. 내려서면 다시 맞는다
-  if (smokeNear(bot, bot.entity.position)) {
-    if (bot.food < 20 && bot.health < 20 && pickFood(bot)) await attempt(eat(ctx, 20))
-    for (let t = 0; t < 100 && smokeNear(bot, bot.entity.position) && !inSmoke(bot); t++) {
-      ctx.progress()
-      if (diving(bot)) await shieldUp(ctx)
-      await ctx.sleep(100)
-    }
-    return
-  }
+  if (await sitOut(ctx)) return
   if (bot.health < SAFE_HP && pickFood(bot) && !inSmoke(bot)) {
     if (bot.food < 20) await attempt(eat(ctx, 20))
     for (let t = 0; t < 200 && bot.health < SAFE_HP && !menaced(bot) && !threats(bot).length && !inSmoke(bot); t++) { ctx.progress(); await ctx.sleep(100) }
