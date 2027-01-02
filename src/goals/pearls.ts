@@ -232,6 +232,8 @@ const REACH = 2.95
 const STARE_RANGE = 48
 /** 눈이 마주쳐 화나는 데 0.25초가 걸린다 */
 const STARE_MS = 400
+/** 사이에 무엇이 가렸는지 몇 번을 쳐다봐도 모르는 놈이 있다. 그런 놈만 보고 있으면 1분씩 헛되이 선다 */
+const MAX_STARES = 4
 /** 보이는 엔더맨이 이만큼 없으면 자리를 옮긴다 */
 const EMPTY_MS = 7000
 const MAX_CALLED = 3
@@ -254,7 +256,7 @@ async function lure(ctx: Ctx, cell: Vec3) {
   const leave = (why: string) => { log.event('forest', { pos: cell }, `${why} 자리를 옮김`); moveOn(memory, cell) }
   let guarding = false
   let noted = 0, lastSwing = 0, lastSeen = Date.now()
-  const stared = new Map<number, number>(), hits = new Map<number, number>()
+  const stared = new Map<number, number>(), stares = new Map<number, number>(), hits = new Map<number, number>()
   const angrySince = new Map<number, number>()
   const from = have()
   try {
@@ -314,13 +316,14 @@ async function lure(ctx: Ctx, cell: Vec3) {
       // 배가 차 있으면 금방 낫는다. 그때까지는 새로 부르지 않는다
       if (!angry && bot.health < CALM_HP && bot.food >= 18) { lastSeen = Date.now(); await ctx.sleep(200); continue }
       const eye = bot.entity.position.offset(0, 1.62, 0)
-      const target = men.filter((e) => !enraged(e) && e.position.distanceTo(eye) < STARE_RANGE && clearLine(bot, eye, face(e)))
+      const target = men.filter((e) => !enraged(e) && (stares.get(e.id) ?? 0) < MAX_STARES && e.position.distanceTo(eye) < STARE_RANGE && clearLine(bot, eye, face(e)))
         .sort((a, b) => a.position.distanceTo(eye) - b.position.distanceTo(eye))[0]
       if (target || angry) lastSeen = Date.now()
       // 불러 놓은 놈이 오는 동안에도 몸이 성하면 몇 마리까지는 더 부른다. 발판 위에서는 밑에 온 놈이 닿지 못한다
       const called = men.filter((e) => enraged(e) && e.position.distanceTo(bot.entity.position) < 24).length
       if (target && (!angry || (!drop && called < MAX_CALLED && bot.health >= 17)) && Date.now() > (stared.get(target.id) ?? 0)) {
         stared.set(target.id, Date.now() + 3000)
+        stares.set(target.id, (stares.get(target.id) ?? 0) + 1)
         for (const t = Date.now() + STARE_MS; Date.now() < t && target.isValid;) { await bot.lookAt(face(target), true); await ctx.sleep(50) }
       }
       await bot.lookAt(eye.offset(0.01, -1, 0.01), true) // 눈을 떼야 다가온다
