@@ -44,25 +44,32 @@ const WORTH = 10
 let noticedBy = -1
 const dragonOf = ({ bot }: Ctx) => Object.values(bot.entities).find((e) => e.name === 'ender_dragon' && e.isValid)
 
-/** 떨어지다 허공에 놓은 블록 위에 섰으면 걸어서는 못 내려온다. 그 블록을 캐고 떨어지며 물로 받는다 */
-async function getDown(ctx: Ctx) {
+const PERCHED = 5
+/**
+ * 탑 옆에 쌓은 기둥이나 허공에 놓은 블록 위에 남았으면 걸어서는 못 내려온다. 높은 데서 길을 찾으면 다리를 놓아 가며
+ * 헤매고, 거기 브레스가 깔리면 피할 데도 없다. 기둥은 캐며 내려오고, 허공이면 떨어지며 물로 받는다.
+ */
+async function getDown(ctx: Ctx, column: boolean) {
   const { bot } = ctx
-  const under = feet(bot).offset(0, -1, 0)
-  if (!bot.entity.onGround || !isSolid(at(bot, under)) || !count(bot, 'water_bucket') || Math.hypot(under.x, under.z) > 60) return
-  const drop = Array.from({ length: 70 }, (_, k) => k + 1).find((k) => isSolid(at(bot, under.offset(0, -k, 0))))
-  const island = [1, 2, 3, 4].some((k) => DIRS.some((v) => isSolid(at(bot, under.plus(v.scaled(k))))))
-  if (!drop || drop < 5 || island) return
-  ctx.log.event('descend', { drop, pos: under }, `허공의 블록에서 내려감 (${drop}칸)`)
-  await centerOn(ctx, feet(bot))
-  await equipToolFor(ctx, at(bot, under)!)
-  await ctx.guard(bot.dig(at(bot, under)!, true), 15_000, '발밑 캐기')
-  for (let t = 0; t < 100 && (!bot.entity.onGround || feet(bot).y > under.y); t++) { ctx.progress(); await ctx.sleep(50) }
+  for (let n = 0; n < 60; n++) {
+    const under = feet(bot).offset(0, -1, 0), b = at(bot, under)
+    if (!bot.entity.onGround || !b || !isSolid(b) || /end_stone|obsidian|bedrock/.test(b.name) || Math.hypot(under.x, under.z) > 60) return
+    const depth = (p: Vec3) => { for (let k = 1; k < 80; k++) if (isSolid(at(bot, p.offset(0, -k, 0)))) return k; return 0 }
+    const drop = depth(under), floats = drop >= PERCHED
+    if (!floats && !(column && drop === 1 && DIRS.filter((v) => { const k = depth(under.plus(v)); return !k || k >= PERCHED }).length >= 3)) return
+    if (!drop || (floats && !count(bot, 'water_bucket'))) return
+    if (!n) ctx.log.event('descend', { drop, pos: under }, floats ? `허공의 블록에서 내려감 (${drop}칸)` : '기둥을 캐며 내려감')
+    await centerOn(ctx, feet(bot))
+    await equipToolFor(ctx, b)
+    await ctx.guard(bot.dig(b, true), 15_000, '발밑 캐기')
+    for (let t = 0; t < 100 && (!bot.entity.onGround || feet(bot).y > under.y); t++) { ctx.progress(); await ctx.sleep(50) }
+  }
 }
 
 export async function dragon(ctx: Ctx) {
   const { bot } = ctx
   lowerGaze(bot)
-  await getDown(ctx)
+  await getDown(ctx, !shootable(ctx))
   const rim = fountain(ctx)
   // 드래곤이 내려앉은 동안은 드래곤이 먼저다. 그 밖에는 수정부터 없앤다
   const d = dragonOf(ctx)
