@@ -1,6 +1,7 @@
 import type { Item } from 'prismarine-item'
 import type { Block } from 'prismarine-block'
 import type { Bot } from 'mineflayer'
+import { gatherStacks } from './clicks.ts'
 import { attempt, type Ctx } from '../core/context.ts'
 import { ARMOR_PIECES, armorTier, COOKABLE, COOKED, FILLER_BLOCKS, isUseful, JUNK_KEEP, STONE_MATERIALS, toolTier } from '../core/items.ts'
 import { BEDS, BLAZE_RODS, PEARLS, rodCount, type Route, type Snapshot } from '../core/planner.ts'
@@ -132,6 +133,8 @@ const SPENT = ['gold_nugget', 'gold_ingot', 'raw_gold', 'golden_sword', 'golden_
 const FILLER_STACKS = 3, LAST_FILLER_STACKS = 1
 export async function dropJunk(ctx: Ctx, minFree = 4) {
   const { bot } = ctx
+  if (bot.inventory.emptySlotCount() >= minFree) return
+  if (!bot.currentWindow) await attempt(ctx.guard(gatherStacks(bot), 6000, '가방 정리'))
   if (bot.inventory.emptySlotCount() >= minFree) return
   for (const item of outclassed(bot)) await attempt(ctx.guard(bot.tossStack(item), 5000, `${item.name} 버리기`))
   for (const [name, keep] of Object.entries(JUNK_KEEP)) {

@@ -161,6 +161,19 @@ export async function craftByClicks(bot: Bot, recipe: Recipe, table?: Block) {
   }
 }
 
+/** 같은 것이 여러 칸에 흩어져 있으면 한 묶음으로 모은다. 금 조각은 캘 때마다 다른 칸에 들어가 가방을 채운다 */
+export async function gatherStacks(bot: Bot) {
+  const window = bot.inventory as Window
+  for (let n = 0; n < 12; n++) {
+    const items = bot.inventory.items().filter((i) => i.count < i.stackSize && !i.nbt)
+    const pair = items.flatMap((a) => items.filter((b) => b.slot !== a.slot && b.type === a.type && b.metadata === a.metadata && a.count + b.count <= a.stackSize).map((b) => [b, a]))[0]
+    if (!pair) return
+    await click(bot, window, pair[0].slot, LEFT, PICK)
+    await click(bot, window, pair[1].slot, LEFT, PICK)
+    if (window.selectedItem) await click(bot, window, pair[0].slot, LEFT, PICK)
+  }
+}
+
 /** 작은 조각 아홉을 하나로 뭉치는 것을 한꺼번에 한다. 묶음을 들고 아홉 칸에 끌어 고르게 나눈 뒤 결과를 통째로 꺼낸다 */
 export async function mergeNine(bot: Bot, table: Block, type: number) {
   standUp(bot)
