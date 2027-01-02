@@ -195,7 +195,11 @@ function perch(bot: Bot, c: Vec3): Vec3 | undefined {
   for (const d of [...DIRS].sort((a, b) => inward(b) - inward(a))) for (let k = CAGE + 1; k <= 6; k++) {
     const p = c.floored().plus(d.scaled(k))
     if (isPassable(at(bot, new Vec3(p.x, perchY(c), p.z))) && isPassable(at(bot, new Vec3(p.x, perchY(c) + 1, p.z)))) {
-      if (groundY(bot, p.x, p.z) !== undefined || groundY(bot, p.x + d.x, p.z + d.z) !== undefined) return p
+      const ground = groundY(bot, p.x, p.z) ?? groundY(bot, p.x + d.x, p.z + d.z)
+      // 전에 쌓다 만 기둥이 남은 자리에서 다시 오르면 한 칸마다 그것을 캐느라 곡괭이를 다 쓰고 몇 분을 매달린다
+      const mine = feet(bot).x === p.x && feet(bot).z === p.z
+      const clear = ground !== undefined && !Array.from({ length: Math.max(0, perchY(c) - Math.max(ground + 1, mine ? feet(bot).y : 0)) }, (_, n) => perchY(c) - 1 - n).some((y) => isSolid(at(bot, new Vec3(p.x, y, p.z))))
+      if (clear) return p
       break
     }
   }
