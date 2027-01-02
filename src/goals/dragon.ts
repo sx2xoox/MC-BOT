@@ -12,6 +12,7 @@ import { craft, reclaimStations } from '../skills/craft.ts'
 import { smelt } from '../skills/smelt.ts'
 import { enraged, enragedAtMe, setBracing, setLuring, swingMs, threats } from '../skills/combat.ts'
 import { leap } from '../skills/leap.ts'
+import { hasPick, stockPicks } from '../skills/picks.ts'
 import { escapeSmoke, smokeNear, inSmoke } from '../skills/smoke.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { findBlocks } from '../skills/gather.ts'
@@ -128,6 +129,12 @@ export async function dragon(ctx: Ctx) {
     memory.ban('shield', 2 * 60_000)
     await attempt((async () => { if (!count(bot, 'iron_ingot')) await smelt(ctx, 'raw_iron', 1); await craft(ctx, 'shield') })())
     return
+  }
+  // 곡괭이 없이는 엔드 돌 한 칸에 15초가 걸려 블록을 못 모으고, 그러면 드래곤이 앉아도 다가가지 못한다
+  if (!hasPick(bot) && !memory.banned('endPick') && !threats(bot).length && !menaced(bot) && !(far && SITTING.has(phaseOf(far)))) {
+    memory.ban('endPick', 30_000)
+    await attempt(stockPicks(ctx))
+    if (hasPick(bot)) return
   }
   const rim = fountain(ctx)
   // 드래곤이 내려앉은 동안은 드래곤이 먼저다. 그 밖에는 수정부터 없앤다
