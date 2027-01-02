@@ -7,7 +7,8 @@ import { diamondDepth, findBlocks, huntOre } from '../skills/gather.ts'
 import { count, equipBestGear, snapshot } from '../skills/inventory.ts'
 import { bunker } from '../skills/shelter.ts'
 
-const DIAMOND_MS = 3 * 60_000
+/** 장화 몫의 금을 이만큼 찾아도 없으면 그냥 간다. 네더에는 금이 흔해 들어가서도 만든다 */
+const DIAMOND_MS = 80_000
 
 /** 다이아를 캐서 모이는 대로 곡괭이 → 검 → 갑옷을 만든다. */
 export async function getDiamonds(ctx: Ctx) {

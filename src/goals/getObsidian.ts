@@ -4,7 +4,7 @@ import { castPortal } from './castPortal.ts'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { PORTAL_OBSIDIAN } from '../core/planner.ts'
 import { dig, inReach, pickup, placeFiller, safeToOpen } from '../skills/blocks.ts'
-import { fillBucket, isSource, pourWater } from '../skills/bucket.ts'
+import { fillBucket, findLavaPool, isSource, pourWater } from '../skills/bucket.ts'
 import { diamondDepth, findBlocks, SCULK_RADIUS, steerFromSculk } from '../skills/gather.ts'
 import { count, dropJunk, equipToolFor } from '../skills/inventory.ts'
 import { goals, goTo, holdPosition, nearestStandable, setLavaside, swimTo } from '../skills/move.ts'
@@ -15,7 +15,7 @@ import { DIRS, FACES, HARMFUL, at, feet, isAir, isLava, isLiquid, isPassable, is
 const CAST_BELOW = 6
 /** 이보다 작은 용암 웅덩이는 한 번 부어도 흑요석이 모자란다 */
 const MIN_POOL = 8
-const LAVA_RECALL = 160
+const LAVA_RECALL = 160, POOL_RANGE = 112
 
 /** 용암 호숫가에 물을 부어 굳힌 뒤 흑요석을 캔다. 물을 틀어 둔 채 캐야 아래층 용암도 굳고 떨어진 흑요석이 타지 않는다. */
 export async function getObsidian(ctx: Ctx) {
@@ -83,6 +83,9 @@ async function work(ctx: Ctx) {
 /** 전에 본 용암으로 가거나, 용암이 흔한 깊이까지 내려가 굴을 판다 */
 export async function seekLava(ctx: Ctx) {
   const { bot, memory } = ctx
+  // 기록을 잴 때는 무작정 파 나가지 않고, 읽어 둔 청크에서 가장 가까운 용암 호수로 곧장 간다
+  const far = ctx.config.route === 'speedrun' && !memory.knownLava(bot.entity.position) ? findLavaPool(ctx, POOL_RANGE) : undefined
+  if (far) memory.noteLava(far)
   const seen = memory.knownLava(bot.entity.position)
   if (seen && Math.hypot(seen.x - bot.entity.position.x, seen.z - bot.entity.position.z) < LAVA_RECALL) {
     ctx.log.event('lava', { pos: seen }, `전에 본 용암으로 이동 @ ${seen}`)
