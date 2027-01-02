@@ -174,7 +174,8 @@ export async function tunnelTo(ctx: Ctx, pos: Vec3, range = 2, opts: TunnelOptio
     // 목표와 가까워지는 방향 우선, 수평이 맞으면 제자리 나선 계단
     const score = (v: Vec3) => {
       const toward = v.x * d.x + v.z * d.z
-      return (horizontal <= 1 ? 0 : toward) + (v.equals(lastDir) ? 0.5 : 0)
+      // 꼭 그 칸에 서야 하면 바로 옆까지 와서도 그쪽을 본다
+      return (horizontal <= 1 && (range > 0 || dy !== 0) ? 0 : toward) + (v.equals(lastDir) ? 0.5 : 0)
     }
     const dirs = [...DIRS].sort((a, b) => score(b) - score(a))
     if (horizontal <= 1 && dy !== 0) { // 나선: 매번 90도 회전

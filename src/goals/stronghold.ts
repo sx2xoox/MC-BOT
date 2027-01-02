@@ -79,7 +79,7 @@ export async function stronghold(ctx: Ctx) {
 }
 
 /** 엔드에서는 먹을 것이 나지 않는다. 가는 길에 보이는 동물을 잡고, 모자라면 찾아다녀서라도 채워 굽는다 */
-const END_FOOD = 14, NEAR_FOOD = 10, LOW_FOOD = 6, PREY_RANGE = 24, NEARBY = 200
+const END_FOOD = 9, NEAR_FOOD = 7, LOW_FOOD = 4, PREY_RANGE = 24, NEARBY = 200
 const raw = (ctx: Ctx) => Object.keys(COOKABLE).filter((n) => count(ctx.bot, n) > 0)
 const meat = (ctx: Ctx) => cookedCount(snapshot(ctx.bot)) + count(ctx.bot, (n) => n in COOKABLE)
 async function forage(ctx: Ctx) {
