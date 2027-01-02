@@ -105,6 +105,10 @@ export const ironCount = (s: Snapshot) => (s.items.raw_iron ?? 0) + (s.items.iro
 
 const bucketCount = (s: Snapshot) => ['bucket', 'water_bucket', 'lava_bucket'].reduce((n, b) => n + (s.items[b] ?? 0), 0)
 
+/** 상자에서 얻은 철 갑옷이 흉갑 하나만큼 막아 주는가. 그러면 철 여덟 개를 더 캐지 않는다 */
+const IRON_GUARD: Record<ArmorPiece, number> = { helmet: 2, chestplate: 6, leggings: 5, boots: 2 }
+const clad = (s: Snapshot) => ARMOR_PIECES.reduce((n, p) => n + ([...s.worn, ...Object.keys(s.items).filter((k) => s.items[k] > 0)].some((k) => armorTier(k, p) >= IRON_ARMOR_TIER) ? IRON_GUARD[p] : 0), 0) >= IRON_GUARD.chestplate
+
 /** 아직 없는 철 장비 목록. 앞쪽부터 제작한다(생존 기여도 순). */
 export function missingGear(s: Snapshot): { item: string; iron: number }[] {
   const out: { item: string; iron: number }[] = []
@@ -114,7 +118,7 @@ export function missingGear(s: Snapshot): { item: string; iron: number }[] {
   }
   if (s.route === 'speedrun') {
     if (!has(s, 'shield')) out.push({ item: 'shield', iron: 1 })
-    armor('chestplate') // 첫 철 9개로 방패와 흉갑부터. 맨몸으로 동굴에서 마주친 궁수 둘이면 죽는다
+    if (!clad(s)) armor('chestplate') // 첫 철 9개로 방패와 흉갑부터. 맨몸으로 동굴에서 마주친 궁수 둘이면 죽는다
     if (bestTool(s, 'pickaxe') < IRON_TIER) out.push({ item: 'iron_pickaxe', iron: 3 })
     // 하나는 물, 하나는 용암. 포탈을 그 자리에서 굳히는 데 쓴다
     for (let n = bucketCount(s); n < 2; n++) out.push({ item: 'bucket', iron: 3 })
@@ -174,7 +178,7 @@ const foodCount = (s: Snapshot) => cookedCount(s) + (s.route === 'speedrun' ? ra
 
 export const gearComplete = (s: Snapshot) => missingGear(s).length === 0
 export function gearWorn(s: Snapshot): boolean {
-  return s.worn.includes('shield') && (s.route === 'speedrun' ? ['chestplate'] as const : ARMOR_PIECES).every((p) => s.worn.some((n) => armorTier(n, p) >= IRON_ARMOR_TIER))
+  return s.worn.includes('shield') && (s.route === 'speedrun' ? (clad(s) ? [] : ['chestplate'] as const) : ARMOR_PIECES).every((p) => s.worn.some((n) => armorTier(n, p) >= IRON_ARMOR_TIER))
 }
 
 /** 앞으로 만들 도구·방패·작업대 몫으로 남겨 둘 나무(판자 단위) */

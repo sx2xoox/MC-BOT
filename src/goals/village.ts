@@ -5,7 +5,7 @@ import { isBed } from '../core/items.ts'
 import { dig, pickup } from '../skills/blocks.ts'
 import { standUp, takeAll } from '../skills/clicks.ts'
 import { findBlocks } from '../skills/gather.ts'
-import { count, snapshot } from '../skills/inventory.ts'
+import { count, equipBestGear, snapshot } from '../skills/inventory.ts'
 import { goNear } from '../skills/move.ts'
 import { at } from '../skills/world.ts'
 
@@ -56,5 +56,6 @@ async function loot(ctx: Ctx, pos: ReturnType<typeof findBlocks>[number]) {
       await takeAll(bot, window, slot)
     }
   } finally { bot.closeWindow(window) }
+  if (got.length) await equipBestGear(ctx)
   ctx.log.event('chest', { pos, got }, `상자에서 ${got.join(', ') || '쓸 것 없음'}`)
 }
