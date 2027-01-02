@@ -25,8 +25,12 @@ const WITNESS = 20
 /** 천장 가까이를 파고 다니므로 수평으로 잰다 */
 const PIGLIN_RANGE = 72
 const GIVE_RANGE = 5
+/** 이 안의 피글린은 따라붙는다 */
+const CHASE_RANGE = 20
 /** 이만큼 아무도 없으면 다른 피글린을 찾는다 */
 const LONELY_MS = 4000
+/** 금을 줘도 이만큼 아무도 집지 않으면 닿지 못하는 무리다 */
+const IDLE_MS = 12_000
 /** 마지막 금괴의 답이 땅에 떨어질 때까지 */
 const SETTLE_MS = 2000
 const ORE = 'nether_gold_ore'
@@ -92,41 +96,57 @@ async function mint(ctx: Ctx) {
   await attempt(reclaimStations(ctx))
 }
 
-async function approach(ctx: Ctx, target: Entity) {
+/** 피글린은 쉬지 않고 돌아다니므로, 멀면 길을 내어 가고 가까우면 지금 있는 자리로 조금씩 따라붙는다 */
+async function approach(ctx: Ctx, first: Entity) {
   const { bot, memory } = ctx
-  if (target.position.distanceTo(bot.entity.position) < 7 && visible(bot, target)) return
-  const goal = target.position.floored()
-  if (!(await attempt(routeTo(ctx, goal, undefined, 2))) && !(await attempt(goNear(ctx, goal, 4, 15_000)))) memory.ban(`piglin${target.id}`, 60_000)
+  let target = first
+  for (let fails = 0; fails < 3;) {
+    ctx.check(); ctx.progress()
+    target = piglins(ctx, CHASE_RANGE)[0] ?? target
+    if (!target.isValid) return
+    const d = target.position.distanceTo(bot.entity.position)
+    if (d < GIVE_RANGE && visible(bot, target)) return
+    const at = target.position.floored()
+    if (d < CHASE_RANGE && await attempt(goNear(ctx, at, 2, 4000))) continue
+    fails++
+    if (await attempt(routeTo(ctx, at, undefined, 2))) continue
+    memory.ban(`piglin${target.id}`, 60_000)
+    return
+  }
 }
 
 /** 금을 왼손에 들고 들여다보는 중인가 */
 const admiring = (e: Entity) => (e.equipment ?? []).some((i) => i?.name === 'gold_ingot')
 
 async function trade(ctx: Ctx) {
-  const { bot, log } = ctx
+  const { bot, memory, log } = ctx
   const pearls = () => count(bot, 'ender_pearl')
   const start = { pearls: pearls(), gold: count(bot, 'gold_ingot'), at: Date.now() }
   const near = () => piglins(ctx, 9).filter((e) => visible(bot, e))
-  const lying = () => Object.values(bot.entities).filter((e) => e.name === 'item' && e.position.distanceTo(bot.entity.position) < 10 && dropName(e) === 'gold_ingot').length
+  // 턱 아래로 굴러가 아무도 줍지 못하는 금괴는 준 것이 아니다
+  const lying = (crowd: Entity[]) => Object.values(bot.entities).filter((e) => e.name === 'item' && dropName(e) === 'gold_ingot' &&
+    crowd.some((m) => Math.abs(m.position.y - e.position.y) < 1.6 && m.position.distanceTo(e.position) < 5)).length
   // 다 들여다본 피글린이 곧바로 다음 것을 집도록 한 마리에 하나씩 바닥에 미리 깔아 둔다
   const give = async (crowd: Entity[]) => {
     const to = crowd.find((e) => !admiring(e)) ?? crowd[0]
     await bot.lookAt(to.position.offset(0, 0.4, 0), true)
     await attempt(ctx.guard(bot.toss(find(bot, 'gold_ingot')!.type, null, 1), 3000, '금괴 던지기'))
   }
-  let lonely = Date.now(), busy = Date.now()
+  let lonely = Date.now(), busy = Date.now(), lastGive = Date.now()
   try {
     while (pearlCount(snapshot(bot)) < PEARLS) {
       ctx.check(); ctx.progress()
-      const crowd = near(), left = lying()
+      const crowd = near(), left = lying(crowd)
       if (crowd.length) lonely = Date.now()
-      if (left || crowd.some(admiring)) busy = Date.now()
+      if (crowd.some(admiring)) busy = Date.now()
+      // 눈앞에 있어도 벽이나 턱에 막혀 금을 집지 못하는 무리가 있다
+      if (crowd.length && Date.now() - busy > IDLE_MS) { for (const e of crowd) memory.ban(`piglin${e.id}`, 45_000); return }
       if (Date.now() - lonely > LONELY_MS) return
       if (!count(bot, 'gold_ingot') && Date.now() - busy > SETTLE_MS) return
-      const idle = crowd.filter((e) => !admiring(e))
       // 먼 데로 던지면 주우러 걸어오느라 몇 초씩 놀린다. 팔이 닿을 만큼 다가가서 준다
-      if (!left && idle.length === crowd.length && idle[0] && idle[0].position.distanceTo(bot.entity.position) > GIVE_RANGE && count(bot, 'gold_ingot')) await attempt(goNear(ctx, idle[0].position.floored(), 3, 4000))
-      if (crowd.length && left < crowd.length && count(bot, 'gold_ingot')) await give(crowd)
+      const loose = piglins(ctx, CHASE_RANGE)
+      if (!crowd.some(admiring) && !left && loose[0] && (loose[0].position.distanceTo(bot.entity.position) > GIVE_RANGE || !visible(bot, loose[0])) && count(bot, 'gold_ingot')) await approach(ctx, loose[0])
+      if (crowd.length && left < crowd.length && count(bot, 'gold_ingot') && Date.now() - lastGive > 400) { await give(crowd); lastGive = Date.now() }
       else if (!threats(bot).length) await attempt(pickup(ctx, 9, (n) => WANTED.test(n), 2000))
       await ctx.sleep(150)
     }
