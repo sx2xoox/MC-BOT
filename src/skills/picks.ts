@@ -93,9 +93,9 @@ let shovelRetryAt = 0
 /** 네더에서 나무가 떨어져 가면 숲의 줄기를 몇 개 캔다. 자루가 없으면 바위가 아무리 많아도 곡괭이도 검도 못 만든다 */
 /** 굴로 150칸을 갈 때마다 돌 곡괭이 셋이 든다 */
 const STEMS = 8, STEMS_BELOW = 16
-async function stockStems(ctx: Ctx) {
+export async function stockStems(ctx: Ctx, now = false) {
   const { bot } = ctx
-  if (dimensionOf(bot) !== 'the_nether' || woodUnits(snapshot(bot)) >= STEMS_BELOW || Date.now() < stemsRetryAt) return
+  if (dimensionOf(bot) !== 'the_nether' || woodUnits(snapshot(bot)) >= STEMS_BELOW || (!now && Date.now() < stemsRetryAt)) return
   for (let i = 0; i < STEMS; i++) {
     const stem = findBlocks(ctx, ['warped_stem', 'crimson_stem'], 32, (p) => p.y <= bot.entity.position.y + 3 && !ctx.memory.dangerous(p))[0]
     if (!stem || !(await attempt(collect(ctx, stem)))) break

@@ -2,7 +2,7 @@ import type { Entity } from 'prismarine-entity'
 import type { Vec3 } from 'vec3'
 import { dropName, meta } from '../core/compat.ts'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { PEARLS, pearlCount } from '../core/planner.ts'
+import { PEARLS, pearlCount, woodUnits } from '../core/planner.ts'
 import { pickup } from '../skills/blocks.ts'
 import { mergeNine } from '../skills/clicks.ts'
 import { gilded, threats, truced, visible } from '../skills/combat.ts'
@@ -13,7 +13,7 @@ import { goNear } from '../skills/move.ts'
 import { routeTo } from '../skills/route.ts'
 import { DIRS, at, piglinWithin, isLava, touchesLava } from '../skills/world.ts'
 import { SIGHT, stockUp, travel } from './blazeRods.ts'
-import { stockPicks } from '../skills/picks.ts'
+import { stockPicks, stockStems } from '../skills/picks.ts'
 
 /** 1.16.1에서 금괴 하나가 주는 진주의 기댓값 (423번에 20번, 4~8개) */
 const PEARLS_PER_INGOT = 0.284
@@ -62,6 +62,16 @@ export async function barter(ctx: Ctx) {
   // 금 없이 눈에 띄면 떼로 덤비므로, 부츠 몫이 모이는 대로 먼저 신는다
   if (!gilded(bot) && gold(ctx) >= BOOTS && !threats(bot).length) await attempt(mint(ctx))
   if (!trading && gold(ctx) < want) return mineGold(ctx, want)
+  // 작업대를 잃고 나무도 없으면 금괴를 만들지 못한다. 숲의 줄기부터 캔다
+  if ((count(bot, 'gold_nugget') >= 9 || !gilded(bot)) && !count(bot, 'crafting_table') && !bot.findBlock({ matching: bot.registry.blocksByName.crafting_table.id, maxDistance: 4 }) && woodUnits(snapshot(bot)) < 5) {
+    await stockStems(ctx, true)
+    if (woodUnits(snapshot(bot)) < 5) {
+      const stem = findBlocks(ctx, STEMS, SIGHT, undefined, 1)[0]
+      if (stem && level(stem, bot.entity.position) < 30) { await attempt(routeTo(ctx, stem)); await stockStems(ctx, true) }
+      else await travel(ctx, stem ?? homeland(ctx), STEMS, true)
+      return
+    }
+  }
   await dropJunk(ctx, 6)
   await mint(ctx)
   if (!gilded(bot)) throw new SkillFailed('금 부츠를 신지 못함')
@@ -89,6 +99,7 @@ function homeland(ctx: Ctx): Vec3 | undefined {
   return homes.filter((p) => fresh(p) && level(p, here) >= ROUTE_NEAR).sort((a, b) => level(a, here) - level(b, here))[0]
 }
 const ROUTE_NEAR = 24
+const STEMS = ['crimson_stem', 'warped_stem']
 async function seekHome(ctx: Ctx) {
   const home = homeland(ctx)
   if (!home) return travel(ctx)
