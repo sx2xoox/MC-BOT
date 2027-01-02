@@ -41,8 +41,14 @@ export function snapshot(bot: Bot): Snapshot {
   return s
 }
 
+/** 늦게 열린 화로 창이 남아 있으면 칸 번호가 어긋나 아무것도 쥐지도 먹지도 못한 채 그 자리에 멈춘다 */
+export function closeStray(bot: Bot) {
+  if (bot.currentWindow) bot.closeWindow(bot.currentWindow)
+}
+
 export async function equip(ctx: Ctx, item: Item, dest: 'hand' | 'off-hand' | 'head' | 'torso' | 'legs' | 'feet' = 'hand') {
   while (dest === 'hand' && isCatching(ctx.bot)) await ctx.sleep(50)
+  closeStray(ctx.bot)
   if (dest === 'hand' && ctx.bot.heldItem?.slot === item.slot) return
   await ctx.guard(ctx.bot.equip(item, dest), 3000, `${item.name} 장착`)
 }
