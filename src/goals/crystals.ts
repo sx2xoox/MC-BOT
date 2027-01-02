@@ -180,6 +180,15 @@ const canShoot = (bot: Bot) => count(bot, 'bow') > 0 && count(bot, 'arrow') > 0
 const perchY = (c: Vec3) => Math.floor(c.y) - 3
 /** 섬 땅바닥 높이는 60 안팎이다 */
 const climbable = (ctx: Ctx, e: Entity) => !ctx.memory.banned(`cage${key(e)}`) && fillerCount(ctx.bot) >= perchY(e.position) - 58
+/**
+ * 블록이 모자라 오르지 못하는 수정까지 다 없애려면 몇 개가 더 있어야 하는가. 하나라도 남으면 드래곤이 침대로 깎은 체력을 도로 채운다.
+ * 가장 높은 탑 둘에는 마흔 개쯤씩 든다.
+ */
+export function fillerShort(ctx: Ctx): number {
+  const have = fillerCount(ctx.bot)
+  const needs = Object.values(ctx.bot.entities).filter((e) => e.name === 'end_crystal' && e.isValid && !ctx.memory.banned(`cage${key(e)}`)).map((e) => perchY(e.position) - 58)
+  return needs.some((n) => n > have) ? Math.min(...needs.filter((n) => n > have)) + 4 : 0
+}
 /** 지금 없앨 수 있는 수정이 남았는가 */
 export const shootable = (ctx: Ctx) => !ctx.memory.banned('crystals') && Object.values(ctx.bot.entities).some((e) => e.name === 'end_crystal' && e.isValid &&
   ((canShoot(ctx.bot) && !ctx.memory.banned(key(e))) || climbable(ctx, e)))

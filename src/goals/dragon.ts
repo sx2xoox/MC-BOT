@@ -2,9 +2,11 @@ import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { menaced, shootCrystal, shootable } from './crystals.ts'
+import { fillerShort, menaced, shootCrystal, shootable } from './crystals.ts'
+import { cookRaw, rawCount } from './getFood.ts'
 import { isBed } from '../core/items.ts'
 import { dig, placeAt, placeFiller } from '../skills/blocks.ts'
+import { reclaimStations } from '../skills/craft.ts'
 import { enraged, enragedAtMe, setBracing, setLuring, swingMs, threats } from '../skills/combat.ts'
 import { leap } from '../skills/leap.ts'
 import { escapeSmoke, smokeNear, inSmoke } from '../skills/smoke.ts'
@@ -75,14 +77,22 @@ export async function dragon(ctx: Ctx) {
   lowerGaze(bot)
   if (inSmoke(bot)) { await escapeSmoke(ctx, bot.health > RUN_HP && Math.hypot(bot.entity.position.x, bot.entity.position.z) < WAIT_RADIUS + 6); return }
   await getDown(ctx, !shootable(ctx))
+  // 날고기로는 몇 번 다치면 동난다. 드래곤이 잘 오지 않는 섬 바깥에 있을 때 구워 둔다
+  if (Math.hypot(bot.entity.position.x, bot.entity.position.z) > 70 && rawCount(ctx) >= 4 && count(bot, 'furnace') && !memory.banned('cook') && !threats(bot).length && !menaced(bot)) {
+    memory.ban('cook', 10 * 60_000)
+    await attempt(cookRaw(ctx))
+    await attempt(reclaimStations(ctx))
+    return
+  }
   const rim = fountain(ctx)
   // 드래곤이 내려앉은 동안은 드래곤이 먼저다. 그 밖에는 수정부터 없앤다
   const d = dragonOf(ctx)
   // 칠 자리가 아직 없으면 내려앉아 있는 동안에도 수정을 쏘는 편이 낫다
   const down = !!d && (SITTING.has(phaseOf(d)) || phaseOf(d) === LANDING)
   // 쌓을 블록이 없으면 탑에 오르지도 벽을 세우지도 못해, 드래곤이 앉아도 구경만 한다
-  if (rim && !down && fillerCount(bot) < MIN_FILLER && !memory.banned('scavenge') && !menaced(bot) && !inSmoke(bot)) {
-    if (!(await scavenge(ctx, MIN_FILLER * 2, () => menaced(bot) || inSmoke(bot)))) memory.ban('scavenge', 30_000)
+  const short = shootable(ctx) ? 0 : fillerShort(ctx)
+  if (rim && !down && (fillerCount(bot) < MIN_FILLER || short) && !memory.banned('scavenge') && !menaced(bot) && !inSmoke(bot)) {
+    if (!(await scavenge(ctx, Math.max(short, MIN_FILLER * 2), () => menaced(bot) || inSmoke(bot)))) memory.ban('scavenge', 30_000)
     return
   }
   if (rim && shootable(ctx) && !(down && built(bot, postFor(EAST, rim.y + 2)))) return shootCrystal(ctx)
@@ -238,7 +248,7 @@ const ALIGNED = 0.9, STRAIGHT = 0.4
 /** 이보다 크게 등지고 앉으면 끌고 온다. 한 번에 머리보다 LEAD만큼 앞선 데에 선다 */
 const TURNED = 1.1, LEAD = 1.3, LURE_RADIUS = 10
 /** 머리에 한 번 닿고(8) 불을 두 번 맞아도(6) 물러날 수 있는 체력 */
-const HARDY = 15
+const HARDY = 15, SPENT = 9
 /** 분수 둘레에는 되도록 기둥을 남기지 않게 달아나되, 이보다 다쳤으면 그 자리에서 올라선다 */
 const RUN_HP = 14
 const MIN_BEDS = 1, UNSEEN_MS = 1800, LATE_MS = 1500
@@ -345,8 +355,10 @@ async function fight(ctx: Ctx, y: number) {
     // 길목에 서 있지 않으면 돌아가는 사이 포효가 끝나 불길 한가운데에 닿는다
     const gate = bot.entity.position.minus(post.stand.offset(0.5, 0, 0.5))
     const lined = ready(bot, post) || (Math.abs(gate.x * post.dir.z) + Math.abs(gate.z * post.dir.x) < 1.5 && gate.dot(post.dir) > 0 && gate.dot(post.dir) < 8)
+    // 나을 길이 없으면 기다려 봐야 더 약해질 뿐이다
+    const hardy = bot.food >= 18 || pickFood(bot) ? HARDY : SPENT
     const dash = (phase === ROAR || (phase === BREATH && settled)) && lined && bot.health >= 17 && beds >= 2
-    if (!settled || bot.health <= 8 || (!ready(bot, post) && bot.health < HARDY) || !built(bot, post) || !stance(post, d) || off > ALIGNED || (!full && !last && !dash && hp > SIT_LIMIT)) {
+    if (!settled || bot.health <= 8 || (!ready(bot, post) && bot.health < hardy) || !built(bot, post) || !stance(post, d) || off > ALIGNED || (!full && !last && !dash && hp > SIT_LIMIT)) {
       // 네 번째 불이 끝나면 머리 위로 날아오르며 받는다. 방패를 들고 맞는다
       if (phase === BREATH && flames >= 4 && hasShield(bot) && !smoky(bot.entity.position)) { guard(true); await bot.lookAt(d.position.offset(0, 1, 0), true); await ctx.sleep(50); continue }
       // 드래곤은 머리와 가까운 봇일수록 빨리 돌아본다(거리 제곱에 반비례). 불을 뿜는 동안 머리 옆으로 가서 조금씩 동쪽으로 끌고 온다

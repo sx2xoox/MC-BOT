@@ -10,7 +10,7 @@ import { reachesSky } from '../skills/world.ts'
 import { ensureSurface } from './surface.ts'
 
 const rawTypes = (ctx: Ctx) => Object.keys(COOKABLE).filter((n) => count(ctx.bot, n) > 0)
-const rawCount = (ctx: Ctx) => count(ctx.bot, (n) => n in COOKABLE)
+export const rawCount = (ctx: Ctx) => count(ctx.bot, (n) => n in COOKABLE)
 const MAX_EXPLORE = 10
 const MAX_TRAPPED = 4
 /** 고기 서너 개로 블레이즈 방에 들어가면 한두 번 데고 나서 낫지 못해 죽는다. 그만큼도 없으면 더 멀리까지 찾는다 */
@@ -49,6 +49,13 @@ export async function getFood(ctx: Ctx) {
   const s = snapshot(bot)
   if (s.route === 'speedrun' && !gearComplete(s)) { if (missing() <= 0) memory.foodSecured = true; return } // 철을 구울 때 함께 굽는다
 
+  await cookRaw(ctx)
+  if (cookedCount(snapshot(bot)) >= target) memory.foodSecured = true
+}
+
+/** 가진 날고기를 모두 굽는다. 구우면 허기를 세 배, 회복에 드는 포만감은 여덟 배 준다 */
+export async function cookRaw(ctx: Ctx) {
+  const { bot } = ctx
   // 연료: 석탄 → 원목으로 만든 목탄 → 판자
   await attempt(ensureFuel(ctx, rawTypes(ctx).length))
   for (const raw of rawTypes(ctx)) {
@@ -56,5 +63,4 @@ export async function getFood(ctx: Ctx) {
     const coalReady = await attempt(ensureFuel(ctx, 1))
     await smelt(ctx, raw, 64, coalReady ? undefined : await plankFuel(ctx, count(bot, raw)))
   }
-  if (cookedCount(snapshot(bot)) >= target) memory.foodSecured = true
 }
