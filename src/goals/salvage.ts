@@ -1,10 +1,10 @@
 import { Vec3 } from 'vec3'
 import { attempt, type Ctx } from '../core/context.ts'
-import { EXIT_OBSIDIAN } from '../core/planner.ts'
+import { exitObsidian } from '../core/planner.ts'
 import { toolTier, DIAMOND_TIER } from '../core/items.ts'
 import { dig, inReach, pickup, placeFiller } from '../skills/blocks.ts'
 import { findBlocks } from '../skills/gather.ts'
-import { count, fillerCount } from '../skills/inventory.ts'
+import { count, fillerCount, snapshot } from '../skills/inventory.ts'
 import { goNear } from '../skills/move.ts'
 import { at, badDrop, feet, isSolid } from '../skills/world.ts'
 
@@ -13,7 +13,7 @@ const FRAME_RANGE = 8
 const ring = (r: number) => Array.from({ length: (2 * r + 1) ** 2 }, (_, i) => new Vec3((i % (2 * r + 1)) - r, 0, Math.floor(i / (2 * r + 1)) - r)).sort((a, b) => a.norm() - b.norm())
 
 /** 네더에 도착하자마자 나온 포탈의 틀을 캐 간다. 요새 위로 나가는 포탈과 드래곤 앞의 벽에 쓴다. */
-export async function salvage(ctx: Ctx, want = EXIT_OBSIDIAN) {
+export async function salvage(ctx: Ctx, want = exitObsidian(snapshot(ctx.bot))) {
   const { bot, memory, log } = ctx
   const have = () => count(bot, 'obsidian')
   const pick = () => bot.inventory.items().some((i) => toolTier(i.name, 'pickaxe') >= DIAMOND_TIER)

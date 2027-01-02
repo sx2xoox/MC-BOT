@@ -73,6 +73,8 @@ export const START_LOGS = 12
 export const PORTAL_OBSIDIAN = 10
 /** 네더에서 나가는 포탈 몫에 드래곤 앞에 세울 벽 네 칸 */
 export const EXIT_OBSIDIAN = PORTAL_OBSIDIAN + 4
+/** 피글린과 거래하면 벽 몫은 덤으로 나온다. 하나 캐는 데 9초가 넘는다 */
+export const exitObsidian = (s: Snapshot) => (s.barter ? PORTAL_OBSIDIAN : EXIT_OBSIDIAN)
 /** 막대 하나가 눈 두 개. 포탈 틀 12칸에 던져서 방향을 찾을 몫 두 개를 더한다 */
 export const BLAZE_RODS = 7
 /** 엔드 포탈 틀 12칸 몫에 던지다 깨지거나 놓칠 둘. 모자라면 네더까지 되돌아가야 한다 */
@@ -231,7 +233,7 @@ export function isStageDone(stage: Stage, s: Snapshot, m: PlanMemory): boolean {
     case 'BEDS': return !eyesReady(s, m) || count(s, isBed) >= (m.bedsReady ? BEDS_LEFT : BEDS)
     case 'BOW': return !eyesReady(s, m) || armed(s)
     case 'ENTER_NETHER': return s.dimension === 'the_nether'
-    case 'SALVAGE': return !m.salvage || (s.items.obsidian ?? 0) >= EXIT_OBSIDIAN
+    case 'SALVAGE': return !m.salvage || (s.items.obsidian ?? 0) >= exitObsidian(s)
     case 'BLAZE_RODS': return rodCount(s) >= BLAZE_RODS - 0.5
     case 'PEARLS': return pearlCount(s) >= PEARLS
     case 'LEAVE_NETHER': return s.dimension !== 'the_nether'

@@ -128,7 +128,7 @@ async function findSite(ctx: Ctx, bank: Vec3): Promise<Site | null> {
 async function standBy(ctx: Ctx, plan: Cast) {
   const { bot } = ctx
   const s = plan.stand
-  if (!feet(bot).equals(s) && !(await attempt(goTo(ctx, new goals.GoalBlock(s.x, s.y, s.z), 15_000)))) await tunnelTo(ctx, s, 0, { maxSteps: 60 })
+  if (!feet(bot).equals(s) && !(await attempt(goTo(ctx, new goals.GoalBlock(s.x, s.y, s.z), 4000)))) await tunnelTo(ctx, s, 0, { maxSteps: 60 })
   await centerOn(ctx, s)
 }
 
@@ -215,7 +215,7 @@ async function fetchLava(ctx: Ctx, plan: Cast) {
     const bank = findBank(ctx, 1)
     if (!bank) throw new SkillFailed('남은 용암이 없음')
     const s = bank.stand
-    if (!(await attempt(goTo(ctx, new goals.GoalBlock(s.x, s.y, s.z), 20_000))) && !(await attempt(tunnelTo(ctx, s, 0, { maxSteps: 40 })))) {
+    if (!(await attempt(goTo(ctx, new goals.GoalBlock(s.x, s.y, s.z), 6000))) && !(await attempt(tunnelTo(ctx, s, 0, { maxSteps: 40 })))) {
       memory.ban(`bank${bank.pour}`, 120_000)
       throw new SkillFailed('용암에 다가가지 못함')
     }
