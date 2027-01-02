@@ -262,6 +262,15 @@ async function climb(ctx: Ctx, crystal: Entity) {
   }
 }
 
+/** 지금 선 자리에서 바로 쏠 수 있는 수정 */
+export function shotHere(ctx: Ctx): Entity | undefined {
+  const { bot } = ctx
+  if (!canShoot(bot) || Math.hypot(bot.entity.position.x, bot.entity.position.z) < CENTER - 4) return
+  const eye = bot.entity.position.offset(0, EYE, 0)
+  return Object.values(bot.entities).filter((e) => e.name === 'end_crystal' && e.isValid && !ctx.memory.banned(key(e)) && solve(bot, eye, e.position) !== undefined)
+    .sort((a, b) => a.position.distanceTo(eye) - b.position.distanceTo(eye))[0]
+}
+
 /** 연기 위에 올라서 있으면 걷힐 때까지 그대로 선다. 내려서서 가로질러 가면 다시 맞는다. 서 있을 까닭이 없었으면 false */
 export async function sitOut(ctx: Ctx): Promise<boolean> {
   const { bot } = ctx
@@ -271,10 +280,8 @@ export async function sitOut(ctx: Ctx): Promise<boolean> {
   for (let t = 0; t < 100 && above(); t++) {
     ctx.progress()
     // 높이 올라선 김에 보이는 수정을 쏜다. 걷히기만 기다리면 다음 불덩이가 와서 몇 분이고 기둥만 높아진다
-    if (canShoot(bot) && !menaced(bot) && Math.hypot(bot.entity.position.x, bot.entity.position.z) >= CENTER - 4) {
-      const eye = bot.entity.position.offset(0, EYE, 0)
-      const seen = Object.values(bot.entities).filter((e) => e.name === 'end_crystal' && e.isValid && !ctx.memory.banned(key(e)) && solve(bot, eye, e.position) !== undefined)
-        .sort((a, b) => a.position.distanceTo(eye) - b.position.distanceTo(eye))[0]
+    if (!menaced(bot)) {
+      const seen = shotHere(ctx)
       if (seen) { await volley(ctx, seen, bot.entity.position.clone()); continue }
     }
     if (diving(bot)) await shieldUp(ctx)

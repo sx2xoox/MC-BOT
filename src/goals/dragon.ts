@@ -3,7 +3,7 @@ import { meta } from '../core/compat.ts'
 import type { Entity } from 'prismarine-entity'
 import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
-import { crystalsLeft, fillerShort, menaced, shootCrystal, shootable, sitOut } from './crystals.ts'
+import { crystalsLeft, fillerShort, menaced, shootCrystal, shootable, shotHere, sitOut } from './crystals.ts'
 import { cookRaw, rawCount } from './getFood.ts'
 import { isBed } from '../core/items.ts'
 import { dig, inReach, placeAt, placeFiller } from '../skills/blocks.ts'
@@ -109,7 +109,7 @@ export async function dragon(ctx: Ctx) {
   lowerGaze(bot)
   if (inSmoke(bot)) { await escapeSmoke(ctx, bot.health > RUN_HP && Math.hypot(bot.entity.position.x, bot.entity.position.z) < WAIT_RADIUS + 6); return }
   if (await sitOut(ctx)) return
-  await getDown(ctx, !shootable(ctx))
+  await getDown(ctx, !shotHere(ctx)) // 화살이 남았어도 여기서 쏠 것이 없으면 내려간다
   if (!threats(bot).length && !menaced(bot) && await reclaimWater(ctx)) return
   // 굽다가 연기에 끊겼으면 화로 속의 고기부터 꺼낸다
   memory.stations = memory.stations.filter((st) => inReach(ctx, st.pos))
