@@ -211,10 +211,13 @@ async function fetchLava(ctx: Ctx, plan: Cast) {
     const eye = bot.entity.position.offset(0, EYE, 0)
     return findBlocks(ctx, ['lava'], 6, (p) => !memory.banned(`scoop${p}`) && isSource(ctx, p, 'lava') && isAir(at(bot, p.offset(0, 1, 0))) && p.offset(0.5, 0.8, 0.5).distanceTo(eye) < 4.5 && sees(bot, eye, p.offset(0.5, 0.8, 0.5)))[0]
   }
+  let chosen: string | undefined
   if (!near()) {
     const bank = findBank(ctx, 1)
     if (!bank) throw new SkillFailed('남은 용암이 없음')
     const s = bank.stand
+    // 호수 건너편을 골라 가다 용암 피하기에 끊기면 실패로도 잡히지 않아 몇 분을 되풀이한다. 떠날 때 막아 두고 뜨는 데 성공하면 푼다
+    memory.ban(chosen = `bank${bank.pour}`, 60_000)
     if (!(await attempt(goTo(ctx, new goals.GoalBlock(s.x, s.y, s.z), 6000))) && !(await attempt(tunnelTo(ctx, s, 0, { maxSteps: 40 })))) {
       memory.ban(`bank${bank.pour}`, 120_000)
       throw new SkillFailed('용암에 다가가지 못함')
@@ -230,5 +233,6 @@ async function fetchLava(ctx: Ctx, plan: Cast) {
     if (!(await attempt(useBucket(ctx, 'bucket', lava.offset(0.5, 0.8, 0.5), () => count(bot, 'lava_bucket') > before)))) memory.ban(`scoop${lava}`, 60_000)
   }
   if (!count(bot, 'lava_bucket')) throw new SkillFailed('용암을 뜨지 못함')
+  if (chosen) memory.ban(chosen, 0)
   await standBy(ctx, plan)
 }
