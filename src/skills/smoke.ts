@@ -23,13 +23,20 @@ export const inSmoke = (bot: Bot) => cloudsAt(bot, bot.entity.position).some((e)
 /** 이미 깔린 연기만 친다. 날아가는 불덩이는 높이 떠 있을 수도 있다 */
 export const choking = (bot: Bot) => cloudsAt(bot, bot.entity.position).some((e) => e.name === 'area_effect_cloud' && touches(bot, e))
 // 굴속에 있으면 머리 위의 연기는 닿지 않는다
-const touches = (bot: Bot, e: { position: Vec3 }) => bot.entity.position.y < e.position.y + SMOKE_HEIGHT + 0.1 && bot.entity.position.y + 1.8 > e.position.y
+const covers = (e: { position: Vec3 }, y: number) => y < e.position.y + SMOKE_HEIGHT + 0.1 && y + 1.8 > e.position.y
+const touches = (bot: Bot, e: { position: Vec3 }) => covers(e, bot.entity.position.y)
+/** 발밑에 몇 칸을 쌓으면 어느 연기에도 닿지 않는가. 불덩이가 기둥에 맞으면 높은 데도 연기가 깔리므로, 마구 오르면 그 속으로 들어간다 */
+export const liftOver = (clouds: { position: Vec3 }[], y: number, max = 3): number | undefined =>
+  Array.from({ length: max + 1 }, (_, k) => k).find((k) => !clouds.some((e) => covers(e, y + k)))
 
 /** 발밑에 블록을 놓아 연기 위로 올라선다. 밖으로 달아나는 데는 2초 넘게 걸려 그사이 두세 번 맞지만, 이것은 반 초면 된다. */
 async function rise(ctx: Ctx): Promise<boolean> {
   const { bot } = ctx
-  const over = () => Math.max(...cloudsAt(bot, bot.entity.position).filter((e) => e.name === 'area_effect_cloud').map((e) => e.position.y), -Infinity) + SMOKE_HEIGHT + 0.1
-  for (let n = 0; n < 4 && bot.entity.position.y < over(); n++) {
+  const lift = () => liftOver(cloudsAt(bot, bot.entity.position).filter((e) => e.name === 'area_effect_cloud'), feet(bot).y)
+  for (let n = 0; n < 5; n++) {
+    const up = lift()
+    if (up === undefined) return false
+    if (!up) break
     const cell = feet(bot)
     if (fillerCount(bot) < 1) return false
     // 굴속이면 한 칸 올라설 만큼만 천장을 튼다
@@ -42,7 +49,7 @@ async function rise(ctx: Ctx): Promise<boolean> {
     } finally { bot.setControlState('jump', false) }
     for (let t = 0; t < 12 && !bot.entity.onGround; t++) await ctx.sleep(25)
   }
-  return !inSmoke(bot)
+  return !choking(bot) // 날아오는 다음 불덩이는 떨어진 뒤에 다시 본다
 }
 
 /** 연기에서 벗어난다. 블록이 있으면 그 자리에서 올라서고, 없거나 run이면 가운데서 먼 쪽부터 트인 방향으로 뛰어나간다. */
