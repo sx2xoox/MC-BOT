@@ -58,11 +58,12 @@ export function attachWaterLanding(bot: Bot, note: (fell: number, on: string) =>
   let poured: { cell: Vec3; at: number; tries: number } | null = null
   // 빈 양동이가 여럿일 수 있으므로 손에 바로 들 수 있는 칸에서 찾는다
   const slotOf = (name: string) => bot.inventory.slots.slice(HOTBAR, HOTBAR + 9).findIndex((i) => i?.name === name)
-  const use = (name: string, target: Vec3) => {
+  let pending: (() => void) | null = null
+  const use = (name: string, target: Vec3, eye = bot.entity.position.offset(0, EYE, 0)) => {
     const slot = slotOf(name)
     if (slot < 0) return false
     bot.setQuickBarSlot(slot)
-    const d = target.minus(bot.entity.position.offset(0, EYE, 0))
+    const d = target.minus(eye)
     const deg = 180 / Math.PI
     bot._client.write('use_item', { hand: 0, sequence: (bot as unknown as { _nextSequence(): number })._nextSequence(), rotation: { x: Math.atan2(-d.x, d.z) * deg, y: Math.atan2(-d.y, Math.hypot(d.x, d.z)) * deg } })
     return true
@@ -70,6 +71,7 @@ export function attachWaterLanding(bot: Bot, note: (fell: number, on: string) =>
   const tick = () => {
     const e = bot.entity
     if (!e) return
+    pending?.()
     const left = adopted.get(bot)
     if (left) { adopted.delete(bot); poured = { cell: left, at: Date.now() - 150, tries: 0 } }
     if (poured) return scoop()
@@ -94,18 +96,22 @@ export function attachWaterLanding(bot: Bot, note: (fell: number, on: string) =>
       if (inside && Date.now() - swapped > 300) { swapped = Date.now(); swapToHand(bot, inside.slot) }
     }
     if (pad < 0) bot.setQuickBarSlot(slot)
-    // 이번 틱의 위치가 서버에 간 다음에 부어야 손이 닿는다
-    setImmediate(() => {
+    // 이번 틱의 위치가 서버에 간 다음에 부어야 손이 닿는다. 밀린 틱을 몰아서 처리할 때는 다음 틱이 먼저 올 수 있으므로,
+    // 그때는 그 틱의 위치를 보내기 전에 붓는다
+    const body = e.position.clone(), eye = body.offset(0, EYE, 0), fell = peak
+    pending = () => {
+      pending = null
       if (poured || !bot.entity) return
-      const eye = bot.entity.position.offset(0, EYE, 0)
       if (pad >= 0) {
-        if (top.distanceTo(eye) > PLACE_REACH || bot.entity.position.y < top.y + 1.05) return
+        if (top.distanceTo(eye) > PLACE_REACH || body.y < top.y + 1.05) return
         bot.setQuickBarSlot(pad)
         void (bot as unknown as RawPlace)._genericPlace({ position: land!.spot }, new Vec3(0, 1, 0), { forceLook: 'ignore' }).catch(() => {})
         top.y += 1
       } else if (top.distanceTo(eye) > REACH) return
-      if (use('water_bucket', top)) { poured = { cell: top.floored(), at: Date.now(), tries: 0 }; note(peak - top.y, at(bot, land!.spot)?.name ?? '') }
-    })
+      if (use('water_bucket', top, eye)) { poured = { cell: top.floored(), at: Date.now(), tries: 0 }; note(fell - top.y, at(bot, land!.spot)?.name ?? '') }
+    }
+    const job = pending
+    setImmediate(() => { if (pending === job) job() })
   }
   const source = (p: Vec3) => { const b = at(bot, p); return b?.name === 'water' && b.metadata === 0 }
   const strayWater = (c: Vec3) => {
