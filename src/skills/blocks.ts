@@ -7,7 +7,7 @@ import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { FILLER_BLOCKS } from '../core/items.ts'
 import { equip, equipToolFor, fillerCount, find } from './inventory.ts'
 import { cliffAhead, lavaAhead, goals, goTo, centerOn } from './move.ts'
-import { badDrop, FACES, at, center, feet, isAir, isLava, isLiquid, isSolid, openings, spillsLava, touchesLava, touchesLiquid } from './world.ts'
+import { badDrop, FACES, at, center, feet, isAir, isLava, isLiquid, isSolid, openings, provokes, spillsLava, touchesLava, touchesLiquid } from './world.ts'
 
 const REACH = 4.4
 export const inReach = (ctx: Ctx, p: Vec3) =>
@@ -33,6 +33,7 @@ export async function dig(ctx: Ctx, pos: Vec3) {
     // 서버는 이보다 먼 채굴을 말없이 되돌리므로, 캤다고 착각하지 않게 미리 막는다
     if (bot.entity.position.offset(0, 1.62, 0).distanceTo(center(pos)) > 6) throw new SkillFailed('손이 닿지 않음')
     if (!block.diggable || block.name === 'spawner') throw new SkillFailed(`${block.name}은 캘 수 없음`)
+    if (provokes(bot, pos)) throw new SkillFailed('피글린 곁에서 금광석을 캐지 않음')
     if (pos.equals(feet(bot).offset(0, -1, 0)) && badDrop(bot, pos.offset(0, -1, 0))) throw new SkillFailed('발밑을 캐면 떨어짐')
     await equipToolFor(ctx, block)
     await ctx.guard(bot.dig(block, true), bot.digTime(block) + 4000, `${block.name} 캐기`)

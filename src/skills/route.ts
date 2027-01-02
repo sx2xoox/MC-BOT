@@ -128,7 +128,7 @@ export function classifier(ctx: Ctx): (p: Vec3) => Cell {
     if (!kind) {
       const b = at(bot, p)
       kind = !b ? 'unknown' : b.name === 'lava' ? 'lava' : HARMFUL.has(b.name) || b.name === 'nether_portal' || isLiquid(b) ? 'harm'
-        : b.boundingBox === 'empty' ? 'open' : !b.diggable || /obsidian|ancient_debris|spawner/.test(b.name) ? 'hard' : /_(stem|hyphae|log|wood|planks)$/.test(b.name) ? 'wood'
+        : b.boundingBox === 'empty' ? 'open' : !b.diggable || /obsidian|ancient_debris|spawner|nether_gold_ore/.test(b.name) ? 'hard' : /_(stem|hyphae|log|wood|planks)$/.test(b.name) ? 'wood'
         : /_(fence|wall|fence_gate)$/.test(b.name) ? 'fence' : falls(b.name) ? 'loose' : 'soft' // 높이가 1.5칸이라 디디고 설 수 없다
       memo.set(key, kind)
     }

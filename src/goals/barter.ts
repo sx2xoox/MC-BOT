@@ -11,7 +11,7 @@ import { findBlocks, mineVein } from '../skills/gather.ts'
 import { count, dropJunk, equipBestGear, find, snapshot } from '../skills/inventory.ts'
 import { goNear } from '../skills/move.ts'
 import { routeTo } from '../skills/route.ts'
-import { DIRS, at, isLava, touchesLava } from '../skills/world.ts'
+import { DIRS, at, piglinWithin, isLava, touchesLava } from '../skills/world.ts'
 import { SIGHT, stockUp, travel } from './blazeRods.ts'
 import { stockPicks } from '../skills/picks.ts'
 
@@ -110,8 +110,8 @@ async function mineGold(ctx: Ctx, want: number) {
   const before = gold(ctx)
   const reached = await attempt(routeTo(ctx, besides(ctx, ore)))
   // 금을 캐면 열여섯 칸 안의 피글린은 벽 너머에서도, 금 부츠를 신었어도 덤빈다. 가는 사이 다가왔으면 다른 광석부터 캔다
-  if (reached && piglins(ctx, 17).length) { memory.ban(ore, 45_000); return }
-  if (!reached || !(await mineVein(ctx, ore, () => piglins(ctx, 17).length > 0))) { memory.ban(ore, 10 * 60_000); return }
+  if (reached && piglinWithin(bot, 18)) { memory.ban(ore, 45_000); return }
+  if (!reached || !(await mineVein(ctx, ore, () => piglinWithin(bot, 18)))) { memory.ban(ore, 10 * 60_000); return }
   log.event('gold', { have: gold(ctx), want }, `금 ${before} → ${gold(ctx)}/${want}`)
 }
 /** 광석 곁에서 그나마 안전하게 설 칸 */

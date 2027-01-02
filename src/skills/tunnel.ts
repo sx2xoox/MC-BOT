@@ -5,7 +5,7 @@ import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { dig, gatherFiller, inReach, placeFiller, safeToOpen } from './blocks.ts'
 import { equipToolFor, fillerCount, usesLeft, WORN_OUT } from './inventory.ts'
 import { centerOn, stepTo } from './move.ts'
-import { DIRS, FACES, HARMFUL, at, dimensionOf, falls, feet, isLava, isLiquid, isPassable, isSolid, touchesLava } from './world.ts'
+import { DIRS, FACES, HARMFUL, at, dimensionOf, falls, feet, isLava, isLiquid, isPassable, isSolid, provokes, touchesLava } from './world.ts'
 
 /** 발 위치에서 수평 1칸 + 수직 dy(-1·0·1)로 나아갈 때 비워야 할 칸과 바닥 */
 export function stepPlan(from: Vec3, dir: Vec3, dy: -1 | 0 | 1) {
@@ -266,7 +266,7 @@ async function digAll(ctx: Ctx, cells: Vec3[]) {
   if (first && left().length > 1) {
     await equipToolFor(ctx, at(bot, first)!)
     const ticks = left().map((c) => ticksFor(bot, at(bot, c)!))
-    if (bot.heldItem?.name.endsWith('_pickaxe') && usesLeft(bot.heldItem) > WORN_OUT + cells.length && ticks.every((t) => t <= SLOW_TICKS) && left().every((c) => at(bot, c)!.diggable && inReach(ctx, c))) {
+    if (bot.heldItem?.name.endsWith('_pickaxe') && usesLeft(bot.heldItem) > WORN_OUT + cells.length && ticks.every((t) => t <= SLOW_TICKS) && left().every((c) => at(bot, c)!.diggable && inReach(ctx, c) && !provokes(bot, c))) {
       const drill = startDrill(bot)
       drill.aim(left())
       try { for (const end = Date.now() + ticks.reduce((a, b) => a + b, 0) * 50 + 500; left().length && Date.now() < end;) { ctx.check(); await ctx.sleep(25) } } finally { drill.stop() }
