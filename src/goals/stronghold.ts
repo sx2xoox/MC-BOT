@@ -4,7 +4,7 @@ import { Vec3 } from 'vec3'
 import { attempt, SkillFailed, type Ctx } from '../core/context.ts'
 import { locate, type Ray } from '../core/stronghold.ts'
 import { COOKABLE, isLog } from '../core/items.ts'
-import { canBurnPlanks, coalCount, cookedCount } from '../core/planner.ts'
+import { canBurnPlanks, coalCount, cookedCount, woodUnits } from '../core/planner.ts'
 import { craftOnce, reclaimStations } from '../skills/craft.ts'
 import { brushOff, threats } from '../skills/combat.ts'
 import { collect, findBlocks } from '../skills/gather.ts'
@@ -21,10 +21,12 @@ import { quarry, routeTo } from '../skills/route.ts'
 import { runStraight } from '../skills/run.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
 import { bedsOnTheWay } from './beds.ts'
+import { getWood } from './getWood.ts'
 import { ensureSurface } from './surface.ts'
 import { isLiquid, isPassable, DIRS, at, dimensionOf, feet, isNight, reachesSky } from '../skills/world.ts'
 
 const SIGHT = 128
+const LOW_WOOD = 12
 const END_FILLER = 260
 const flat = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z)
 /** 두 번 던지는 사이에 옆으로 비키는 거리. 눈이 나는 방향은 아주 정확해서 이만큼이면 충분하다 */
@@ -41,6 +43,12 @@ export async function stronghold(ctx: Ctx) {
   await stockPicks(ctx)
   if (bot.entity.onGround && !bot.entity.isInWater) await stockShovel(ctx)
   if (!threats(bot).length && bot.entity.onGround && !bot.entity.isInWater) await remakeShield(ctx)
+  // 땅속에서 곡괭이가 다 부러졌는데 나무가 없으면 맨손으로 바위를 판다. 방패도 다시 만들 수 있게 내려가기 전에 채운다
+  const close = !!memory.stronghold && flat(memory.stronghold, bot.entity.position) < NEARBY
+  if (close && woodUnits(snapshot(bot)) < LOW_WOOD && reachesSky(bot) && bot.entity.position.y > 50 && !bot.entity.isInWater && !isNight(bot) && !threats(bot).length && !memory.banned('timber')) {
+    memory.ban('timber', 10 * 60_000)
+    await attempt(getWood(ctx, LOW_WOOD + 4))
+  }
   await forage(ctx)
   // 드래곤에게 튕겨 떨어질 때 받아 줄 물이다. 엔드에는 물이 없으니 가는 길에 떠 간다
   if (count(bot, 'bucket') && !count(bot, 'water_bucket') && !memory.banned('refill') && findWater(ctx)) {
