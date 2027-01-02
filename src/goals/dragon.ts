@@ -9,12 +9,12 @@ import { enraged, enragedAtMe, setBracing, setLuring, swingMs } from '../skills/
 import { escapeSmoke, smokeNear } from '../skills/smoke.ts'
 import { eat, pickFood } from '../skills/eat.ts'
 import { findBlocks } from '../skills/gather.ts'
-import { count, equip, equipWeapon, find, hasShield } from '../skills/inventory.ts'
+import { count, equip, equipToolFor, equipWeapon, find, hasShield } from '../skills/inventory.ts'
 import { centerOn, goals, goTo, stepTo } from '../skills/move.ts'
 import { pillar } from './pearls.ts'
 import { tunnelTo } from '../skills/tunnel.ts'
 import { runStraight } from '../skills/run.ts'
-import { isEnclosed, at, dimensionOf, feet, isPassable, isSolid } from '../skills/world.ts'
+import { isEnclosed, at, DIRS, dimensionOf, feet, isPassable, isSolid } from '../skills/world.ts'
 
 /** 드래곤의 상태 번호(메타데이터 16번) */
 const SITTING = new Set([5, 6, 7])
@@ -44,9 +44,25 @@ const WORTH = 10
 let noticedBy = -1
 const dragonOf = ({ bot }: Ctx) => Object.values(bot.entities).find((e) => e.name === 'ender_dragon' && e.isValid)
 
+/** 떨어지다 허공에 놓은 블록 위에 섰으면 걸어서는 못 내려온다. 그 블록을 캐고 떨어지며 물로 받는다 */
+async function getDown(ctx: Ctx) {
+  const { bot } = ctx
+  const under = feet(bot).offset(0, -1, 0)
+  if (!bot.entity.onGround || !isSolid(at(bot, under)) || !count(bot, 'water_bucket') || Math.hypot(under.x, under.z) > 60) return
+  const drop = Array.from({ length: 70 }, (_, k) => k + 1).find((k) => isSolid(at(bot, under.offset(0, -k, 0))))
+  const island = [1, 2, 3, 4].some((k) => DIRS.some((v) => isSolid(at(bot, under.plus(v.scaled(k))))))
+  if (!drop || drop < 5 || island) return
+  ctx.log.event('descend', { drop, pos: under }, `허공의 블록에서 내려감 (${drop}칸)`)
+  await centerOn(ctx, feet(bot))
+  await equipToolFor(ctx, at(bot, under)!)
+  await ctx.guard(bot.dig(at(bot, under)!, true), 15_000, '발밑 캐기')
+  for (let t = 0; t < 100 && (!bot.entity.onGround || feet(bot).y > under.y); t++) { ctx.progress(); await ctx.sleep(50) }
+}
+
 export async function dragon(ctx: Ctx) {
   const { bot } = ctx
   lowerGaze(bot)
+  await getDown(ctx)
   const rim = fountain(ctx)
   // 드래곤이 내려앉은 동안은 드래곤이 먼저다. 그 밖에는 수정부터 없앤다
   const d = dragonOf(ctx)
